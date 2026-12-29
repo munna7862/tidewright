@@ -2,16 +2,18 @@ import * as THREE from 'three';
 import { smoothstep } from '../core/math.ts';
 import { Ears, type Heard } from '../audio/ears.ts';
 import type { Sound } from '../audio/sound.ts';
+import { Life } from '../gfx/life.ts';
 import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
 import { makeLandmarks } from '../gfx/landmarks.ts';
 import { LightModel } from '../gfx/lightModel.ts';
 import { LANTERN, MillModel } from '../gfx/millModel.ts';
-import { MILL, place } from '../world/layout.ts';
+import { MILL, PASTURES, place } from '../world/layout.ts';
 import { Solids } from '../world/scatter.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
+import { Flock } from './flock.ts';
 import { Input } from './input.ts';
 import { lightSolids } from './light.ts';
 import { millSolids } from './mill.ts';
@@ -40,6 +42,8 @@ export class Game {
   readonly story: Story;
   readonly millModel: MillModel;
   readonly lightModel: LightModel;
+  readonly flocks: Flock[];
+  readonly life: Life;
   readonly mood: Mood;
   readonly ears: Ears;
   /** Null until the player has pressed something, as browsers ask. */
@@ -79,6 +83,16 @@ export class Game {
     millSolids(this.solids);
     lightSolids(this.solids);
     // Beams are light in the air, so they come after everything else.
+    const land = {
+      height: (x: number, z: number) => this.ground.height(x, z),
+      slope: (x: number, z: number) => this.ground.slope(x, z, 2),
+      push: (x: number, z: number, y: number, r: number) => this.solids.push(x, z, y, r),
+    };
+    this.flocks = PASTURES.map((p, i) => new Flock(p, p.count, land, i));
+    this.life = new Life(this.flocks, Math.min(1.5, quality.grass + 0.2));
+    this.engine.built.add(this.life.group);
+    this.engine.builtShadows.add(this.life.shadows);
+    this.engine.water.scene.add(this.life.sparks);
     this.engine.post.beams = this.lightModel.beams;
 
     const start = place('landing');
@@ -139,6 +153,7 @@ export class Game {
     this.time += dt;
     this.hours += (dt * 24 * this.clockRate) / DAY_SECONDS;
     G.uTime.value = this.time;
+    this.engine.aim(heavens(this.hours));
     this.weather(dt);
     const wind = G.uWind.value;
     const [dx, dy] = this.input.takeTurn();
@@ -151,9 +166,11 @@ export class Game {
     if (!this.paused) {
       this.story.step(dt, this.player.x, this.player.z, wind.z, from);
       this.meddle(dt);
+      for (const f of this.flocks) f.step(dt, this.player.x, this.player.z);
       this.listen(dt);
     }
     this.millModel.update(this.story.mill, this.story.taken, G.uNight.value);
+    this.life.update(this.flocks, this.engine.post.exposure);
     this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);
     this.light();
     this.input.endFrame();
@@ -226,6 +243,12 @@ export class Game {
     sound.update(dt, this.heard, mill.sails, mill.speed, mill.state.nut !== null && mill.state.wallower !== null);
     sound.tick(this.story.light.turn, this.heard.clock);
     if (p.grounded) sound.walk(p.stride, this.ears.underfoot(p.x, p.y, p.z, this.waterAt(p.x, p.z)), Math.hypot(p.vx, p.vz), this.heard.walls > 0);
+    for (const { bleat } of this.flocks) {
+      if (!bleat) continue;
+      const [dx, dz] = [bleat.x - p.x, bleat.z - p.z];
+      const far = Math.hypot(dx, dz);
+      if (far < 90) sound.bleat(1 / (1 + far / 9), ((dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) / (far + 2)) * 0.8, bleat.size);
+    }
     if (mood.thunder !== null) sound.thunder(mood.thunder);
   }
 

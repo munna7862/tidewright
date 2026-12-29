@@ -53,5 +53,10 @@ export const VIEWS: Record<string, Shot> = {
   'panel': { x: 114.2, z: -31.2, at: [117.4, 62.7, -34.6], hours: 10 },
   'pier': { x: 603, z: 468.6, at: [609, 2.6, 471.4], up: 5.4, hours: 10 },
   'shed': { x: 552, z: 466, at: [541, 4.2, 451], hours: 16.5 },
+  'sheep': { x: -12.6, z: 547.6, at: [-13.6, 12.6, 543.5], up: 1.5, hours: 9.5 },
+  'sheep-near': { x: -527, z: 309, at: [-530, 45.6, 304.6], up: 1.4, hours: 17 },
+  'butterflies': { x: -60, z: 420, at: [-62, 28.6, 414], up: 1.2, hours: 10.5 },
+  'gulls': { x: 598, z: 486, at: [600, 22, 460], up: 3, hours: 10 },
+  'fireflies': { x: 440, z: -150, yaw: -0.3, pitch: -0.05, hours: 23.2, weather: 'clear' },
   'path-close': { x: -210, z: 566, at: [-268, 24, 500], hours: 9.5 },
 };
