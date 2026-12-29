@@ -139,7 +139,7 @@ async function main(): Promise<void> {
     speak(play);
     if (play) {
       canvas.focus();
-      if (!touched) game.input.grab();
+      game.input.grab();
       return;
     }
     game.input.release();
@@ -170,11 +170,18 @@ async function main(): Promise<void> {
     $('touch').hidden = false;
     $('shut').hidden = false;
     document.querySelector<HTMLElement>('.keys')!.hidden = true;
-    game.input.asKey($('prompt'), 'KeyE');
+    game.input.thumbs = true;
+    const prompt = $('prompt');
+    prompt.setAttribute('role', 'button');
+    prompt.tabIndex = 0;
+    game.input.asKey(prompt, 'KeyE');
     game.input.asKey($('t-jump'), 'Space');
     game.input.asKey($('t-wheel'), 'KeyQ');
-    $('t-menu').addEventListener('click', () => open('menu'));
-    $('t-map').addEventListener('click', () => open('journal'));
+    for (const [id, what] of [['t-menu', 'menu'], ['t-map', 'journal']] as const) {
+      // While one finger walks, the browser makes no click for a second one.
+      $(id).addEventListener('pointerup', () => open(what));
+      $(id).addEventListener('click', (e) => e.detail === 0 && open(what));
+    }
     $('shut').addEventListener('click', () => open('play'));
     const ring = $('thumb');
     game.input.onThumb = (at) => {
@@ -220,10 +227,12 @@ async function main(): Promise<void> {
   const applyMouse = (): void => {
     settings.mouse = Number(mouse.value);
     game.input.sensitivity = 0.0022 * settings.mouse;
-    keepSettings(settings);
   };
   applyMouse();
-  mouse.addEventListener('input', applyMouse);
+  mouse.addEventListener('input', () => {
+    applyMouse();
+    keepSettings(settings);
+  });
 
   const volume = $<HTMLInputElement>('volume');
   volume.value = String(settings.volume);

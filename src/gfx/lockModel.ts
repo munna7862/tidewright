@@ -243,6 +243,7 @@ export class LockModel {
   private wound = 0;
   private level = NaN;
   private rushing = false;
+  private boilsAt: number = lowerGate;
   private readonly ledge: number;
 
   /** `ground` gives the height of the land, for what lies on the summit. */
@@ -292,7 +293,9 @@ export class LockModel {
     if (lock.rush > 0.01 || this.rushing) {
       this.rushing = lock.rush > 0.01;
       const flow = this.water.getAttribute('aFlow') as THREE.BufferAttribute;
-      const from = s.upper ? upperGate : lowerGate;
+      // The water runs on for a moment after a sluice drops, still from the same end.
+      if (s.upper || s.lower) this.boilsAt = s.upper ? upperGate : lowerGate;
+      const from = this.boilsAt;
       for (let i = 0; i < 27; i++) {
         const near = Math.max(0, 1 - Math.abs(this.water.getAttribute('position').getX(i) - from) / 15);
         flow.setXYZ(i, 1, 0, this.rushing ? lock.rush * 5 * near : 0);

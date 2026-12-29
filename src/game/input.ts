@@ -24,6 +24,8 @@ export class Input {
   private looking: { id: number; x: number; y: number } | null = null;
   /** Hears of the walking thumb: where it landed and how far it has slid, or null when it lifts. */
   onThumb: (at: { x: number; y: number; dx: number; dy: number } | null) => void = () => {};
+  /** On for screens worked by fingers: the left thumb walks, and the mouse is never captured. */
+  thumbs = false;
   private settling = 0;
   private turn: [number, number] = [0, 0];
   private again = 0;
@@ -49,7 +51,7 @@ export class Input {
     });
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.active || e.button !== 0) return;
-      if (e.pointerType === 'touch') {
+      if (this.thumbs && e.pointerType === 'touch') {
         if (e.clientX < innerWidth * 0.42 && !this.walking) {
           this.walking = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
           this.onThumb(this.walking);
@@ -64,15 +66,16 @@ export class Input {
     });
     for (const over of ['pointerup', 'pointercancel'] as const) {
       addEventListener(over, (e) => {
-        if (e.pointerType !== 'touch') this.dragging = false;
+        if (e.pointerType !== 'touch' || !this.thumbs) this.dragging = false;
         if (e.pointerId === this.looking?.id) this.looking = null;
         if (e.pointerId !== this.walking?.id) return;
         this.walking = null;
         this.onThumb(null);
       });
     }
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'touch') {
+      if (this.thumbs && e.pointerType === 'touch') {
         const { walking: w, looking: l } = this;
         if (w && e.pointerId === w.id) {
           [w.dx, w.dy] = [e.clientX - w.x, e.clientY - w.y];
@@ -99,6 +102,7 @@ export class Input {
 
   /** Asks to hide the mouse. If the page is not allowed to, dragging still looks around. */
   grab(retry = true): void {
+    if (this.thumbs) return;
     try {
       const asked = this.canvas.requestPointerLock?.() as Promise<void> | undefined;
       asked?.catch?.(() => {
@@ -125,14 +129,25 @@ export class Input {
 
   /** Makes something on the page work like a key, for as long as a finger rests on it. */
   asKey(what: HTMLElement, code: string): void {
+    const on = new Set<number>();
     what.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
       e.preventDefault();
       what.setPointerCapture(e.pointerId);
+      on.add(e.pointerId);
       this.down.add(code);
       this.pressed.add(code);
     });
-    for (const over of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) what.addEventListener(over, () => this.down.delete(code));
+    // A screen reader or a keyboard clicks without any pointer: that is one press.
+    what.addEventListener('click', (e) => {
+      if (this.active && e.detail === 0) this.pressed.add(code);
+    });
+    for (const over of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      what.addEventListener(over, (e) => {
+        on.delete(e.pointerId);
+        if (on.size === 0) this.down.delete(code);
+      });
+    }
   }
 
   takeTurn(): [number, number] {
@@ -156,13 +171,12 @@ export class Input {
 
   steer(): Steer {
     if (!this.active) return { forward: 0, side: 0, run: false, jump: false };
-    const slid = this.walking && thumb(this.walking.dx, this.walking.dy);
-    if (slid) return { ...slid, jump: this.held('Space') || this.took('Space') };
     const axis = (a: boolean, b: boolean): number => Number(a) - Number(b);
+    const slid = thumb(this.walking?.dx ?? 0, this.walking?.dy ?? 0);
     return {
-      forward: axis(this.held('KeyW', 'ArrowUp'), this.held('KeyS', 'ArrowDown')),
-      side: axis(this.held('KeyD', 'ArrowRight'), this.held('KeyA', 'ArrowLeft')),
-      run: this.held('ShiftLeft', 'ShiftRight'),
+      forward: slid.forward + axis(this.held('KeyW', 'ArrowUp'), this.held('KeyS', 'ArrowDown')),
+      side: slid.side + axis(this.held('KeyD', 'ArrowRight'), this.held('KeyA', 'ArrowLeft')),
+      run: slid.run || this.held('ShiftLeft', 'ShiftRight'),
       jump: this.held('Space') || this.took('Space'),
     };
   }
