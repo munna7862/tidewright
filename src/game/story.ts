@@ -1,8 +1,8 @@
 import { clamp, wrapAngle } from '../core/math.ts';
-import { LIGHT, LOCK, MILL, PLACES, THING_SPOTS, WHEEL_SPOTS } from '../world/layout.ts';
+import { LIGHT, LOCK, MILL, QUAY, PLACES, THING_SPOTS, WHEEL_SPOTS } from '../world/layout.ts';
 import { insideMill, Mill, NUT_ROOM, SPINDLE, TAIL, WORKING } from './mill.ts';
 import { Light, NOTCHES, TOWER } from './light.ts';
-import { ADRIFT, BARGE, EQUAL, Lock } from './lock.ts';
+import { ADRIFT, BARGE, EQUAL, Lock, QUAY_LADDER } from './lock.ts';
 import { WHEELS, type Save, type Thing } from './save.ts';
 
 /** Something you can do where you stand. */
@@ -16,6 +16,8 @@ export interface Deed {
   /** Set for things that a wall can hide: on which side of the mill's wall it is. */
   indoors?: boolean;
   label: string;
+  /** How far above or below your eyes it can be; 3 m if not given. */
+  tall?: number;
   /** Only offered to eyes that are lower than this. */
   below?: number;
   /** Works for as long as the key is held. */
@@ -147,6 +149,7 @@ export class Story {
   private get lockAim(): string | null {
     const s = this.lock.state;
     if (s.mended) return 'Harrow Lock works, and the barge lies at the quay.';
+    if (!this.places.has('lock') && this.bag.includes('windlass')) return 'An iron windlass, made to draw the sluices of a canal lock. Boats would want one near the mouth of the river.';
     if (!this.places.has('lock')) return this.places.has('harbour') ? 'North of the quay store, a canal comes down to the river through a lock. A barge lies stranded above it.' : null;
     if (!s.windlass) {
       return this.bag.includes('windlass') ? 'The windlass fits the sluices of Harrow Lock.'
@@ -154,6 +157,8 @@ export class Story {
     }
     if (s.barge >= ADRIFT) return 'The tide has the barge now.';
     if (s.barge < LOCK.upperGate) return 'The barge waits in the pool above the lock. A gate only opens when the water stands level on both sides of it.';
+    if (s.lowerGate === 1 || s.barge > LOCK.lowerGate) return 'The way to the river is open. Haul the barge out to where the tide can take it.';
+    if (this.lock.level - this.lock.sea <= EQUAL) return 'The water in the lock is down to the tide. The lower gates will open now.';
     return 'The barge is in the lock. Shut the gate behind it, and let the water down to the tide.';
   }
 
@@ -336,13 +341,17 @@ export class Story {
       const pool = bow < LOCK.walls.x0 - 3;
       const cut = bow > LOCK.walls.x1;
       list.push({
-        id: 'haul', x: bow, y: Math.max(lock.waterAt(s.barge) + 1, pool ? LOCK.pool.level + 1 : 0), z: LOCK.z + (cut ? 6.4 : pool ? 5.5 : 2.6), near: cut ? 5 : 4.4, hold: true,
+        id: 'haul', x: bow, y: Math.max(lock.waterAt(s.barge) + 1, pool ? LOCK.pool.level + 1 : 0), z: LOCK.z + (cut ? 6.4 : pool ? 5.5 : 2.6), near: cut ? 5 : 4.4, tall: 7.5, hold: true,
         label: 'Hold to haul the barge towards the sea',
         act: (dt) => {
           if (!lock.haul(dt)) this.once('stuck', 'It lies against the gates. They have to stand wide open.');
         },
       });
     }
+    list.push({
+      id: 'ashore', x: QUAY_LADDER.x, y: Math.max(lock.sea + 1.2, 1.4), z: QUAY_LADDER.z, near: 2.8, below: QUAY.y + 0.95, label: 'Climb the ladder to the quay',
+      act: () => (this.lift = { x: QUAY_LADDER.x - 0.9, y: QUAY.y, z: QUAY_LADDER.z }),
+    });
     const wet = { x: (LOCK.upperGate + LOCK.lowerGate) / 2, y: lock.level + 0.6, z: side };
     list.push({
       id: 'ladder', ...wet, near: 3.4, below: LOCK.top + 0.9, label: 'Climb the ladder out of the lock',
@@ -448,7 +457,7 @@ export function pickDeed(
     const dy = y - eye.y;
     const dz = d.z - eye.z;
     const flat = Math.hypot(dx, dz);
-    if (flat > d.near || Math.abs(dy) > 3) continue;
+    if (flat > d.near || Math.abs(dy) > (d.tall ?? 3)) continue;
     const len = Math.hypot(dx, dy, dz) || 1;
     const facing = (dx * look.x + dy * look.y + dz * look.z) / len;
     // Something right at your feet counts even if you look over it.

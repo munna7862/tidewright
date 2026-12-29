@@ -104,6 +104,8 @@ export class Game {
     this.engine.post.beams = this.lightModel.beams;
 
     const start = place('landing');
+    // The barge has to float at the right height before anyone is set down on it.
+    this.story.lock.sea = heavens(save?.hours ?? this.hours).sea;
     this.player = new Player({
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
       water: (x, z) => this.waterAt(x, z),

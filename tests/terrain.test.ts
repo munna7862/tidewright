@@ -16,7 +16,7 @@ test('the same seed always makes the same island', () => {
   assert.deepEqual(a.mask, b.mask);
   // A fixed print of the ground: a different one here means a different island for someone.
   // Changing the island on purpose changes this line.
-  assert.equal(createHash('sha256').update(new Uint8Array(a.height.buffer)).digest('hex').slice(0, 16), '8fefe535cefc4eb1');
+  assert.equal(createHash('sha256').update(new Uint8Array(a.height.buffer)).digest('hex').slice(0, 16), '27e1f7370a1505cb');
 });
 
 test('every height is a real number and the edge of the world is deep water', () => {

@@ -1,5 +1,5 @@
 import { clamp, damp, lerp } from '../core/math.ts';
-import { LOCK } from '../world/layout.ts';
+import { LOCK, QUAY } from '../world/layout.ts';
 import { STEP, type Solids } from '../world/scatter.ts';
 
 /**
@@ -29,9 +29,13 @@ const START = LOCK.pool.x0 + 9.5;
 /** Past this point the tide carries it round to the quay by itself. */
 export const ADRIFT = LOCK.cut.x1 - 8;
 /** The way from the end of the cut to the quay, as x and z. */
-export const HOMEWARD = [[ADRIFT, LOCK.z], [LOCK.cut.x1 + 6, LOCK.z], [571.5, 441], [573.2, 449], [573.2, 457.5]] as const;
+export const HOMEWARD = [[ADRIFT, LOCK.z], [LOCK.cut.x1 + 6, LOCK.z], [570.5, 441], [568, 449], [568, 457.8]] as const;
 const HOME_LENGTH = HOMEWARD.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - HOMEWARD[i]![0], p[1] - HOMEWARD[i]![1]), 0);
 export const MOORED = ADRIFT + HOME_LENGTH;
+/** The leaves of a gate sweep this far upstream as they open. */
+const SWEEP = 3.1;
+/** A ladder on the face of the quay, beside the barge's berth. */
+export const QUAY_LADDER = { x: QUAY.edge.x1, z: 456 } as const;
 /** Metres of difference that a person's back can still push a gate against. */
 export const EQUAL = 0.07;
 
@@ -67,7 +71,8 @@ export class Lock {
 
   /** Whether the barge lies across a gate. */
   private across(gate: number): boolean {
-    return Math.abs(this.state.barge - gate) < BARGE.long / 2 + 0.6;
+    const { barge } = this.state;
+    return barge + BARGE.long / 2 > gate - SWEEP + 0.1 && barge - BARGE.long / 2 < gate + 0.3;
   }
 
   /** Leans on a balance beam for a moment. `open` says which way. */
@@ -89,7 +94,7 @@ export class Lock {
     const bow = next + BARGE.long / 2;
     const stern = next - BARGE.long / 2;
     for (const [gate, open] of [[LOCK.upperGate, s.upperGate], [LOCK.lowerGate, s.lowerGate]] as const) {
-      if (open < 1 && bow > gate - 0.9 && stern < gate) return false;
+      if (open < 1 && bow > gate - SWEEP && stern < gate) return false;
     }
     this.hauled = 0.25;
     return true;
@@ -112,7 +117,8 @@ export class Lock {
     };
     flow(LOCK.pool.level, s.upper, s.upperGate);
     flow(sea, s.lower, s.lowerGate);
-    s.level = clamp(level, sea - 3, LOCK.pool.level);
+    // Gates like these only hold water back from one side: a tide that stands higher pushes in between them.
+    s.level = clamp(level, sea, LOCK.pool.level);
     this.rush = damp(this.rush, dt > 0 ? clamp(through / dt / 0.55) : this.rush, 4, dt);
 
     // The barge gathers way slowly and keeps it a while.
@@ -123,7 +129,7 @@ export class Lock {
     if (this.pace > 0.004 && s.barge < MOORED) {
       const next = s.barge + this.pace * dt;
       const blocked = !adrift && [[LOCK.upperGate, s.upperGate], [LOCK.lowerGate, s.lowerGate]]
-        .some(([gate, open]) => open! < 1 && next + BARGE.long / 2 > gate! - 0.8 && next - BARGE.long / 2 < gate!);
+        .some(([gate, open]) => open! < 1 && next + BARGE.long / 2 > gate! - SWEEP + 0.05 && next - BARGE.long / 2 < gate!);
       if (blocked) this.pace = 0;
       else s.barge = Math.min(MOORED, next);
     }
@@ -187,8 +193,13 @@ export function lockSolids(solids: Solids, lock: Lock): void {
   const { z, half, wall, top, bridge } = LOCK;
   const { x0, x1 } = LOCK.walls;
   for (const side of [-1, 1]) {
-    const [a, b] = [z + side * half, z + side * (half + wall)];
-    solids.block(x0, Math.min(a, b), x1, Math.max(a, b), top);
+    // The walls with the paving behind them, and the ends where they turn into the banks.
+    for (const [ax, bx, near, far] of [[x0, x1, half, half + wall + 1.9], [x0 - 0.6, x0 + 0.2, half + 0.4, half + 8.6], [x1 - 0.2, x1 + 0.6, half + 0.4, half + 8.6]] as const) {
+      const [a, b] = [z + side * near, z + side * far];
+      solids.block(ax, Math.min(a, b), bx, Math.max(a, b), top);
+    }
+    const [a, b] = [z + side * LOCK.cut.half, z + side * bridge.reach];
+    solids.block(bridge.x0, Math.min(a, b), bridge.x1, Math.max(a, b), bridge.y);
   }
   // A shut gate can be crossed on its footboard, and nobody swims through it.
   for (const [gate, key] of [[LOCK.upperGate, 'upperGate'], [LOCK.lowerGate, 'lowerGate']] as const) {
@@ -207,7 +218,28 @@ export function lockSolids(solids: Solids, lock: Lock): void {
       const deck = lock.float().y + DECK;
       return y > deck - STEP * 1.6 ? deck : -Infinity;
     },
+    push: (x, pz, y, r) => {
+      const f = lock.float();
+      if (y > f.y + DECK - STEP * 1.6) return [x, pz];
+      const [c, s] = [Math.cos(f.turn), Math.sin(f.turn)];
+      const along = (x - f.x) * c + (pz - f.z) * s;
+      const across = -(x - f.x) * s + (pz - f.z) * c;
+      const [long, wide] = [BARGE.long / 2 + r, BARGE.wide / 2 + r];
+      if (Math.abs(along) >= long || Math.abs(across) >= wide) return [x, pz];
+      // Out over the nearest side, but never between the hull and the quay.
+      const berthed = lock.state.barge > ADRIFT + 8;
+      if (!berthed && long - Math.abs(along) < wide - Math.abs(across)) {
+        const move = Math.sign(along || 1) * long - along;
+        return [x + move * c, pz + move * s];
+      }
+      const move = (berthed ? -1 : Math.sign(across || 1)) * wide - across;
+      return [x - move * s, pz + move * c];
+    },
+  });
+  // Boats and swimmers pass under the middle of the bridge.
+  solids.shape({
+    x: (bridge.x0 + bridge.x1) / 2, z, reach: 5,
+    floor: (x, pz, y) => (x > bridge.x0 && x < bridge.x1 && Math.abs(pz - z) < LOCK.cut.half + 0.1 && y > bridge.y - STEP ? bridge.y : -Infinity),
     push: (x, pz) => [x, pz],
   });
-  solids.block(bridge.x0, z - bridge.reach, bridge.x1, z + bridge.reach, bridge.y);
 }

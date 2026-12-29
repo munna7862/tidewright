@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ADRIFT, BARGE, canalWater, HOMEWARD, Lock, lockSolids, MOORED, newLock } from '../src/game/lock.ts';
+import { ADRIFT, BARGE, canalWater, DECK, HOMEWARD, Lock, lockSolids, MOORED, newLock } from '../src/game/lock.ts';
 import { Player, type Footing } from '../src/game/player.ts';
 import { readSave } from '../src/game/save.ts';
 import { pickDeed, Story, type Deed } from '../src/game/story.ts';
@@ -42,7 +42,7 @@ test('a barge goes down through the lock, one gate at a time', () => {
   assert.ok(s.tell.some((t) => /higher/.test(t.text)));
   hold(s, 'haul', 30);
   const nose = state.barge + BARGE.long / 2;
-  assert.ok(nose < LOCK.upperGate && nose > LOCK.upperGate - 3, `the barge stops at the gate, not ${nose}`);
+  assert.ok(nose < LOCK.upperGate && nose > LOCK.upperGate - 3.6, `the barge stops at the gate, not ${nose}`);
 
   do_(s, 'windlass');
   do_(s, 'sluice-upper');
@@ -142,6 +142,76 @@ test('you can cross by the bridge and by a shut gate, but not by an open one', (
     if (open) assert.ok(p.swimming, 'an open gate is no bridge');
     else assert.ok(p.z <= LOCK.z - 9 && !p.swimming, `stuck at ${p.x.toFixed(1)},${p.z.toFixed(1)},${p.y.toFixed(1)}`);
   }
+});
+
+test('the barge can be hauled from dry land all the way, at any tide', () => {
+  const look = (from: { x: number; y: number; z: number }, d: Deed): { x: number; y: number; z: number } => {
+    const [x, y, z] = [d.x - from.x, d.y - from.y, d.z - from.z];
+    const long = Math.hypot(x, y, z);
+    return { x: x / long, y: y / long, z: z / long };
+  };
+  for (const sea of [-1, 0, 1]) {
+    for (let b = newLock().barge; b < ADRIFT; b += 1.5) {
+      const s = new Story(null);
+      Object.assign(s.lock.state, { barge: b, upperGate: b < 500 ? 1 : 0, lowerGate: b < 500 ? 0 : 1, level: b < 500 ? LOCK.pool.level : null });
+      s.lock.step(DT, sea);
+      const solids = new Solids();
+      lockSolids(solids, s.lock);
+      const x = b + BARGE.long / 2 - 2.5;
+      const spots = [439.4, 441, 442.5, 444].map((z) => {
+        const land = ground.height(x, z);
+        return { x, z, y: Math.max(land, solids.floor(x, z, 9)) + 1.65 };
+      });
+      assert.ok(spots.some((eye) => eye.y - 1.65 > Math.max(sea, 0.3) && pickDeed(s.deeds(), eye, look(eye, s.deeds().find((d) => d.id === 'haul')!), () => 0)?.id === 'haul'), `barge ${b}, tide ${sea}`);
+    }
+  }
+});
+
+test('riding the barge home, under the bridge and out to the quay, keeps you dry', () => {
+  for (const sea of [-1, 0, 1]) {
+    const lock = new Lock({ ...newLock(), lowerGate: 1, barge: 509 });
+    lock.step(DT, sea);
+    const p = walker(lock, 509, LOCK.z + 1.3, 0);
+    p.put(509, lock.float().y + DECK, LOCK.z + 1.3);
+    const still = { forward: 0, side: 0, run: false, jump: false };
+    for (let i = 0; i < 60 * 120 && !lock.state.mended; i++) {
+      const before = lock.float();
+      if (lock.state.barge < ADRIFT) lock.haul(1 / 60);
+      lock.step(1 / 60, sea);
+      p.x += lock.float().x - before.x;
+      p.z += lock.float().z - before.z;
+      p.step(1 / 60, still);
+      assert.ok(!p.swimming && p.y > lock.float().y + 0.4, `overboard at barge ${lock.state.barge.toFixed(1)}, tide ${sea}`);
+    }
+    assert.ok(lock.state.mended);
+  }
+});
+
+test('the paving by the lower gate is solid, and the hull is not for swimming through', () => {
+  const lock = new Lock(newLock());
+  lock.step(DT, 0);
+  const solids = new Solids();
+  lockSolids(solids, lock);
+  for (let x = LOCK.walls.x0 + 0.5; x < LOCK.walls.x1; x += 0.5) {
+    for (const z of [439, 440.5, 442]) assert.ok(Math.max(ground.height(x, z), solids.floor(x, z, 6)) > 4.9, `hole at ${x},${z}`);
+  }
+  lock.state.barge = 505;
+  const p = walker(lock, 505, LOCK.z + 2.3, Math.PI);
+  p.yaw = -Math.PI / 2;
+  for (let i = 0; i < 300; i++) {
+    p.step(1 / 60, { ...go, side: -0.6 });
+    assert.ok(Math.abs(p.x - 505) > BARGE.long / 2 || Math.abs(p.z - LOCK.z) > BARGE.wide / 2, 'inside the hull');
+  }
+});
+
+test('the sea is never higher outside the lower gates than in the chamber', () => {
+  const lock = new Lock(newLock());
+  for (let i = 0; i < 3000; i++) {
+    const sea = Math.sin(i / 300);
+    lock.step(DT, sea);
+    assert.ok(lock.level >= sea);
+  }
+  assert.ok(lock.level > 0.95, 'and the chamber keeps the last high tide');
 });
 
 test('nobody is trapped: a ladder leads out of the chamber, and the banks out of the rest', () => {

@@ -133,7 +133,7 @@ export const LOCK = {
   upperGate: 493, lowerGate: 517,
   cut: { x1: 556, half: 3.3, bed: -2.4 },
   walls: { x0: 487, x1: 521 },
-  bridge: { x0: 524, x1: 527.5, y: 2.95, reach: 8.8 },
+  bridge: { x0: 524, x1: 527.5, y: 3.8, reach: 10.4 },
 } as const;
 
 /** Where sheep graze, and how many. */

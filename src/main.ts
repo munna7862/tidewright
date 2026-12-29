@@ -254,6 +254,7 @@ async function main(): Promise<void> {
     game.story.lock.state = { ...newLock(), ...s.lock };
     game.mood.fixed = s.weather ?? 'fair';
     game.mood.wet = s.weather === 'rain' || s.weather === 'storm' ? 1 : 0;
+    game.story.lock.sea = heavens(s.hours).sea;
     game.step(0);
     const y = Math.max(game.ground.height(s.x, s.z), 0) + (s.up ?? 1.68);
     cam.position.set(s.x, y, s.z);

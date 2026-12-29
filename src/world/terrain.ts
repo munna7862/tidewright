@@ -598,10 +598,12 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
   // No surf breaks in the canal, so the shoreline is measured before it is dug.
   const coast = coastDistance(h, size, Math.min(1025, size));
   canal(h, size, mask);
-  // Nor in its tail: as far as the surf knows, that is deep water.
+  // Nor in its tail or along the quay: as far as the surf knows, that is deep water.
   const m = WORLD_SIZE / (coast.size - 1);
-  for (let j = Math.ceil((LOCK.z - 13 + HALF) / m); j <= (LOCK.z + 13 + HALF) / m; j++) {
-    for (let i = Math.ceil((LOCK.walls.x0 + HALF) / m); i <= (LOCK.cut.x1 + HALF) / m; i++) coast.distance[j * coast.size + i] = 200;
+  for (const [x0, z0, x1, z1] of [[LOCK.walls.x0, LOCK.z - 13, LOCK.cut.x1, LOCK.z + 13], [QUAY.edge.x1 - 6, LOCK.z + 13, QUAY.edge.x1 + 28, QUAY.edge.z1]] as const) {
+    for (let j = Math.ceil((z0 + HALF) / m); j <= (z1 + HALF) / m; j++) {
+      for (let i = Math.ceil((x0 + HALF) / m); i <= (x1 + HALF) / m; i++) coast.distance[j * coast.size + i] = 200;
+    }
   }
   progress(0.92);
 

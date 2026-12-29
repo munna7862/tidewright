@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { makeRng } from '../core/noise.ts';
-import { BARGE, DECK, type Lock } from '../game/lock.ts';
+import { BARGE, DECK, QUAY_LADDER, type Lock } from '../game/lock.ts';
 import type { Thing } from '../game/save.ts';
 import { LOCK, THING_SPOTS } from '../world/layout.ts';
 import { Part } from './craft.ts';
@@ -53,6 +53,10 @@ function masonry(): Kit {
   const lx = (upperGate + lowerGate) / 2;
   for (const s of [-1, 1]) k.box(lx + s * 0.22, 1.5, half - 0.05, 0.05, 7.8, 0.05, iron);
   for (let y = -2.1; y < top + 0.1; y += 0.32) k.box(lx, y, half - 0.05, 0.42, 0.035, 0.035, iron);
+
+  // And one on the face of the quay.
+  for (const s of [-1, 1]) k.box(QUAY_LADDER.x + 0.07, 0.6, QUAY_LADDER.z - mid + s * 0.22, 0.05, 4.6, 0.05, iron);
+  for (let y = -1.5; y < 2.8; y += 0.32) k.box(QUAY_LADDER.x + 0.07, y, QUAY_LADDER.z - mid, 0.035, 0.035, 0.42, iron);
 
   // Sluice gear: a rack that runs up through an iron frame, by the south wall.
   for (const x of [upperGate + 2.6, lowerGate - 2.6]) {
@@ -213,6 +217,7 @@ function barge(): Kit {
     k.lathe([[0.075, 0.62], [0.1, 0.66], [0.001, 0.74]], 10, iron);
   });
   k.box(-L + 0.05, 0.25, 0, 0.1, 2.0, 0.5, oak(0.3));
+  k.beam([L - 0.03, -0.7, 0], [L + 0.05, 1.4, 0], 0.3, 0.2, oak(0.3));
   for (let i = 0; i < 6; i++) k.beam([-L + 0.05 + i * 0.27, 1.25 + i * 0.012, 0], [-L + 0.32 + i * 0.27, 1.262 + i * 0.012, 0], 0.055, 0.055, { stuff: 'paint', tone: i % 2 ? 0.9 : 0.5 });
   // Mooring post, a coil of rope, two buckets.
   k.drum(0.08, DECK, DECK + 0.5, 8, oak(0.35));
@@ -268,14 +273,16 @@ export class LockModel {
     position.setUsage(THREE.DynamicDrawUsage);
     this.water.setAttribute('position', position);
     this.water.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((at.length / 3) * 2).fill(0.5), 2));
-    this.water.setAttribute('aFlow', new THREE.Float32BufferAttribute(new Float32Array((at.length / 3) * 4), 4));
+    this.water.setAttribute('aFlow', new THREE.Float32BufferAttribute(new Float32Array((at.length / 3) * 4).map((_, i) => (i % 4 === 3 ? -1000 : 0)), 4));
     this.water.setIndex(index);
   }
 
   update(lock: Lock, found: readonly Thing[], time: number): void {
     const s = lock.state;
-    if (Math.abs(lock.level - this.level) > 0.0005 || Number.isNaN(this.level)) {
-      this.level = lock.level;
+    // Where the tide stands in the chamber, the sea itself is drawn there.
+    const level = lock.level - lock.sea < 0.01 ? -20 : lock.level;
+    if (Math.abs(level - this.level) > 0.0005 || Number.isNaN(this.level)) {
+      this.level = level;
       const p = this.water.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < 27; i++) p.setY(i, this.level);
       p.needsUpdate = true;
