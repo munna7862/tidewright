@@ -17,7 +17,7 @@ Three rules for every idea that gets added:
 | Landing Bay | Where you begin: a wide sandy beach in the south |
 | Gannet Mill | A windmill on the south-west headland |
 | The Skerry Light | A lighthouse on an islet, reached by a causeway that the tide covers |
-| Harrow Lock | A canal lock on the river, above the quay |
+| Harrow Lock | A canal lock near the river mouth, beside the quay |
 | Harrow Quay | A stone quay at the river mouth |
 | Lantern Tarn | A deep round lake under the mountain |
 | Old Skerrow | The summit, with a view of everything |
@@ -27,7 +27,7 @@ Three rules for every idea that gets added:
 ## How it is built
 
 - TypeScript, [three.js](https://threejs.org) for talking to the graphics card, Vite to bundle it. Nothing else ships in the game.
-- The ground is made from one seed: layered noise, then simulated rain that cuts gullies, then the river, paths and building plots. It is the same island on every computer.
+- The ground is made from one seed: layered noise, then simulated rain that cuts gullies, then the river, paths and building plots. Up to the finished ground it uses only maths that every browser rounds the same way, so it is the same island on every computer.
 - The rules (ground, tide, gears, water levels, saved games) are plain functions with no graphics in them, so tests can run them without a browser.
 - Shading is written for this game: one shared set of light, shadow, haze and weather functions that every surface uses, so they always agree with each other.
 

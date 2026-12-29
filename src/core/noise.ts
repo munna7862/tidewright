@@ -1,6 +1,8 @@
 /**
- * Seeded randomness. The whole island comes out of these functions, so they use
- * integer arithmetic only: the same seed must give the same island everywhere.
+ * Seeded randomness. The whole island comes out of these functions, and rain
+ * erosion blows the smallest difference up into another valley. So everything up
+ * to the finished ground uses only operations that every JavaScript engine must
+ * round the same way: + - * /, Math.sqrt and integer maths. No sin, exp or hypot.
  */
 
 /** A small, fast generator (mulberry32). Returns numbers in [0, 1). */
@@ -23,11 +25,15 @@ export function hash2(x: number, y: number, seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-const GRAD_X = new Float64Array(64);
-const GRAD_Y = new Float64Array(64);
-for (let i = 0; i < 64; i++) {
-  GRAD_X[i] = Math.cos((i / 64) * Math.PI * 2);
-  GRAD_Y[i] = Math.sin((i / 64) * Math.PI * 2);
+/** 64 directions around a circle, made by turning (1, 0) a little at a time. */
+export const GRAD_X = new Float64Array(64);
+export const GRAD_Y = new Float64Array(64);
+for (let i = 0, x = 1, y = 0; i < 64; i++) {
+  GRAD_X[i] = x;
+  GRAD_Y[i] = y;
+  const nx = x * 0.9951847266721969 - y * 0.0980171403295606;
+  y = x * 0.0980171403295606 + y * 0.9951847266721969;
+  x = nx;
 }
 
 /** Gradient noise, roughly in [-1, 1], with continuous second derivatives. */

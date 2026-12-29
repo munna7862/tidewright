@@ -20,10 +20,10 @@ export const PLACES: readonly Place[] = [
   { id: 'landing', name: 'Landing Bay', x: 40, z: 672, radius: 90 },
   { id: 'mill', name: 'Gannet Mill', x: -418, z: 352, radius: 75 },
   { id: 'light', name: 'The Skerry Light', x: 905, z: 716, radius: 70 },
-  { id: 'lock', name: 'Harrow Lock', x: 452, z: 330, radius: 70 },
+  { id: 'lock', name: 'Harrow Lock', x: 486, z: 376, radius: 60 },
   { id: 'harbour', name: 'Harrow Quay', x: 520, z: 470, radius: 80 },
   { id: 'tarn', name: 'Lantern Tarn', x: 168, z: -96, radius: 110 },
-  { id: 'summit', name: 'Old Skerrow', x: -78, z: -352, radius: 70 },
+  { id: 'summit', name: 'Old Skerrow', x: -9, z: -356, radius: 60 },
   { id: 'stones', name: 'The Reckoners', x: -486, z: -300, radius: 60 },
   { id: 'pines', name: 'Hollin Wood', x: 470, z: -250, radius: 130 },
 ];
@@ -53,20 +53,10 @@ export const PADS: readonly Pad[] = [
 
 export const TARN = { x: 168, z: -96, radius: 74, level: 62, depth: 11 } as const;
 
-/** The Harrow, from the tarn to the sea. The last number is the water level there. */
-export const RIVER: readonly (readonly [number, number, number])[] = [
-  [196, -52, 61.8],
-  [232, 6, 55],
-  [226, 70, 44],
-  [272, 122, 33],
-  [330, 158, 22],
-  [352, 216, 13],
-  [404, 262, 6.2],
-  [452, 330, 5.8],
-  [492, 384, 0.2],
-  [560, 430, -0.4],
-  [640, 470, -1.2],
-  [740, 510, -2.5],
+/** The course of the Harrow, from the tarn to the sea. The ground decides its water level. */
+export const RIVER: readonly Pt[] = [
+  [196, -52], [232, 6], [226, 70], [272, 122], [330, 158], [352, 216], [404, 262],
+  [452, 330], [492, 384], [560, 430], [640, 470], [740, 510],
 ];
 export const RIVER_HALF_WIDTH = 5.5;
 
@@ -81,9 +71,11 @@ export const PATHS: readonly (readonly Pt[])[] = [
   // Mill over the moor to the stones
   [[-404, 366], [-448, 262], [-470, 150], [-436, 40], [-470, -80], [-512, -190], [-490, -276]],
   // Tarn to the summit
-  [[92, -60], [40, -120], [-40, -150], [-104, -214], [-62, -270], [-104, -318], [-80, -348]],
+  [[92, -60], [40, -120], [-40, -150], [-104, -214], [-74, -262], [-60, -312], [-34, -336]],
   // Quay to the causeway head
   [[492, 478], [570, 520], [640, 566], [716, 606], [764, 640]],
+  // From the causeway up to the light
+  [[880, 702], [872, 728], [888, 748], [912, 742], [908, 724]],
   // Tarn through Hollin Wood to the east shore
   [[208, 130], [296, 40], [372, -60], [440, -170], [486, -270], [590, -330], [700, -340]],
 ];

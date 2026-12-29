@@ -1,3 +1,5 @@
+import { length2 } from './math.ts';
+
 export type Pt = readonly [number, number];
 
 /** Catmull-Rom through 2D points, resampled about every `step` metres. */
@@ -20,7 +22,7 @@ export function resample(points: readonly Pt[], step: number): Pt[] {
     const p1 = at(i);
     const p2 = at(i + 1);
     const p3 = at(i + 2);
-    const n = Math.max(1, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / step));
+    const n = Math.max(1, Math.ceil(length2(p2[0] - p1[0], p2[1] - p1[1]) / step));
     for (let k = 0; k < n; k++) {
       const t = k / n;
       const f = (a: number, b: number, c: number, d: number): number =>

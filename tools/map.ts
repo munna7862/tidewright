@@ -43,3 +43,11 @@ for (const p of PLACES) {
 mkdirSync('shots', { recursive: true });
 writeFileSync('shots/map.png', encodePng(px, px, out));
 console.log(`Highest ${top.toFixed(0)} m, land ${((landCells / px / px) * (WORLD_SIZE / 1000) ** 2).toFixed(2)} km²`);
+{
+  const { height, size } = ground.terrain;
+  let best = 0;
+  height.forEach((h, k) => { if (h > height[best]!) best = k; });
+  console.log('Summit at', (best % size) * 1.25 - HALF, Math.floor(best / size) * 1.25 - HALF);
+  const { points, levels } = ground.terrain.river;
+  console.log('River', points.filter((_, i) => i % 6 === 0).map(([x, z], i) => `${x.toFixed(0)},${z.toFixed(0)}:${levels[i * 6]!.toFixed(1)}`).join(' '));
+}

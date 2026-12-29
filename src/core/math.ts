@@ -18,3 +18,10 @@ export const wrapAngle = (a: number): number => {
   const r = ((a % TAU) + TAU) % TAU;
   return r > Math.PI ? r - TAU : r;
 };
+/** Length of (x, y), rounded the same way everywhere, which Math.hypot is not. */
+export const length2 = (x: number, y: number): number => Math.sqrt(x * x + y * y);
+/** A bell curve of a squared distance, near exp(-d2), from exactly rounded steps. */
+export const bell = (d2: number): number => {
+  const b = 1 / (1 + d2 / 4);
+  return b * b * b * b;
+};

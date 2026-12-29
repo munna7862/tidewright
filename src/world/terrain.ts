@@ -1,5 +1,5 @@
-import { clamp, lerp, smoothstep, smin } from '../core/math.ts';
-import { fbm2, makeRng, noise2, ridged2 } from '../core/noise.ts';
+import { bell, clamp, length2, lerp, smin, smoothstep } from '../core/math.ts';
+import { GRAD_X, GRAD_Y, fbm2, makeRng, noise2, ridged2 } from '../core/noise.ts';
 import { nearestOnLine, resample, type Pt } from '../core/spline.ts';
 import {
   CAUSEWAY, HALF, PADS, PATHS, PATH_HALF_WIDTH, RIVER, RIVER_HALF_WIDTH, TARN, WORLD_SIZE,
@@ -12,23 +12,32 @@ export interface Terrain {
   height: Float32Array;
   /** Four bytes a sample: path wear, moisture, loose sediment, sky seen from the ground. */
   mask: Uint8Array;
+  river: River;
+}
+
+export interface River {
+  points: Pt[];
+  /** Height of the water at each point. */
+  levels: number[];
 }
 
 const SEED = 7862;
+const sq = (v: number): number => v * v;
 
 /** The island before any water has worn it. */
 export function rawHeight(x: number, z: number): number {
   const wx = x + fbm2(x / 420, z / 420, SEED + 1, 3) * 95;
   const wz = z + fbm2(x / 420, z / 420, SEED + 2, 3) * 95;
-  const angle = Math.atan2(wz, wx);
-  const r = Math.hypot(wx, wz);
+  const r = length2(wx, wz) + 1e-6;
+  const ex = wx / r;
+  const ez = wz / r;
 
   // Coastline: a wobbly circle, bitten by bays and pushed out by headlands.
-  let reach = 790 + 150 * noise2(Math.cos(angle) * 1.7 + 9, Math.sin(angle) * 1.7, SEED + 3)
-    + 60 * noise2(Math.cos(angle) * 4.6, Math.sin(angle) * 4.6 + 5, SEED + 4);
-  reach += 120 * Math.exp(-(((x + 560) / 210) ** 2) - ((z - 380) / 190) ** 2);
+  let reach = 790 + 150 * noise2(ex * 1.7 + 9, ez * 1.7, SEED + 3)
+    + 60 * noise2(ex * 4.6, ez * 4.6 + 5, SEED + 4);
+  reach += 120 * bell(sq((x + 560) / 210) + sq((z - 380) / 190));
   let d = reach - r;
-  const bay = (bx: number, bz: number, br: number): number => Math.hypot(wx - bx, wz - bz) - br;
+  const bay = (bx: number, bz: number, br: number): number => length2(wx - bx, wz - bz) - br;
   d = smin(d, bay(60, 905, 250), 60);
   d = smin(d, bay(770, 420, 165), 90);
   d = smin(d, bay(-900, -60, 190), 90);
@@ -49,11 +58,11 @@ export function rawHeight(x: number, z: number): number {
 
   const mx = (wx + 78) / 330;
   const mz = (wz + 340) / 270;
-  const massif = Math.exp(-(mx * mx + mz * mz));
+  const massif = bell(mx * mx + mz * mz);
   const crest = ridged2(wx / 380, wz / 380, SEED + 8, 5);
   land += massif * (84 + 190 * crest) * smoothstep(20, 260, d);
 
-  const shoulder = Math.exp(-(((wx - 420) / 270) ** 2) - ((wz + 260) / 230) ** 2);
+  const shoulder = bell(sq((wx - 420) / 270) + sq((wz + 260) / 230));
   land += shoulder * (34 + 60 * ridged2(wx / 300 + 4, wz / 300, SEED + 9, 4)) * inland;
 
   if (d < 0) {
@@ -65,10 +74,11 @@ export function rawHeight(x: number, z: number): number {
 
   // Sea stacks and skerries off the cliffs, and the islet that carries the light.
   const stacks = noise2(x / 74, z / 74, SEED + 11);
-  if (d < -15 && d > -190 && stacks > 0.5) {
-    land = Math.max(land, -6 + 60 * (stacks - 0.5) * smoothstep(-190, -90, d) * (0.3 + cliffy));
+  const offshore = smoothstep(-14, -40, d) * smoothstep(-190, -90, d);
+  if (offshore > 0 && stacks > 0.42) {
+    land = Math.max(land, lerp(land, -6 + 60 * (stacks - 0.5) * (0.3 + cliffy), offshore));
   }
-  const islet = Math.hypot((x - 905) / 1.15, z - 716) + 14 * noise2(x / 34, z / 34, SEED + 12);
+  const islet = length2((x - 905) / 1.15, z - 716) + 14 * noise2(x / 34, z / 34, SEED + 12);
   land = Math.max(land, lerp(-14, 13.5, smoothstep(74, 24, islet)));
   return land;
 }
@@ -84,7 +94,7 @@ export function erode(h: Float32Array, n: number, cell: number, drops: number, s
   let total = 0;
   for (let y = -radius; y <= radius; y++) {
     for (let x = -radius; x <= radius; x++) {
-      const w = Math.max(0, radius + 0.5 - Math.hypot(x, y));
+      const w = Math.max(0, radius + 0.5 - length2(x, y));
       if (w > 0) {
         brush.push({ o: y * n + x, w });
         total += w;
@@ -117,7 +127,7 @@ export function erode(h: Float32Array, n: number, cell: number, drops: number, s
       const here = a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + d * fx * fy;
       dx = dx * 0.08 - gx * 0.92;
       dy = dy * 0.08 - gy * 0.92;
-      const len = Math.hypot(dx, dy);
+      const len = length2(dx, dy);
       if (len < 1e-6) break;
       dx /= len;
       dy /= len;
@@ -161,18 +171,16 @@ export function sampleGrid(h: Float32Array, n: number, u: number, v: number): nu
   const yi = Math.floor(v);
   const fx = u - xi;
   const fy = v - yi;
-  const w = (f: number): [number, number, number, number] => {
-    const g = 1 - f;
-    return [(g * g * g) / 6, (4 - 6 * f * f + 3 * f * f * f) / 6, (4 - 6 * g * g + 3 * g * g * g) / 6, (f * f * f) / 6];
-  };
-  const wx = w(fx);
-  const wy = w(fy);
-  let s = 0;
-  for (let j = 0; j < 4; j++) {
-    const row = (yi - 1 + j) * n + xi - 1;
-    s += wy[j]! * (wx[0] * h[row]! + wx[1] * h[row + 1]! + wx[2] * h[row + 2]! + wx[3] * h[row + 3]!);
-  }
-  return s;
+  const gx = 1 - fx;
+  const gy = 1 - fy;
+  const x0 = (gx * gx * gx) / 6;
+  const x1 = (4 - 6 * fx * fx + 3 * fx * fx * fx) / 6;
+  const x2 = (4 - 6 * gx * gx + 3 * gx * gx * gx) / 6;
+  const x3 = (fx * fx * fx) / 6;
+  const row = (k: number): number => x0 * h[k]! + x1 * h[k + 1]! + x2 * h[k + 2]! + x3 * h[k + 3]!;
+  const k = (yi - 1) * n + xi - 1;
+  return ((gy * gy * gy) * row(k) + (4 - 6 * fy * fy + 3 * fy * fy * fy) * row(k + n)
+    + (4 - 6 * gy * gy + 3 * gy * gy * gy) * row(k + 2 * n) + (fy * fy * fy) * row(k + 3 * n)) / 6;
 }
 
 /** Runs `fn` over every sample within `reach` metres of a line's bounding box. */
@@ -214,34 +222,39 @@ function nearLine(
   for (const [k, [dist, t]] of best) fn(k, (k % n) * cell - HALF, Math.floor(k / n) * cell - HALF, dist, t);
 }
 
-/** Water level of the river, `t` from the tarn (0) to the sea (1). */
-export function riverLine(): { points: Pt[]; levels: number[] } {
-  const flat = resample(RIVER.map(([x, z]) => [x, z] as const), 6);
-  const coarse = RIVER.length;
-  // Resampling keeps the order of the control points, so levels can follow their index.
+/**
+ * The river's course and its water level at each point. Water finds its own level:
+ * just under the lowest ground met so far, never uphill, and never above the tarn.
+ */
+export function riverLine(h: Float32Array, n: number): River {
+  const cell = WORLD_SIZE / (n - 1);
+  const points = resample(RIVER, 6);
+  const at = (x: number, z: number): number => sampleGrid(h, n, (x + HALF) / cell, (z + HALF) / cell);
   const levels: number[] = [];
-  let at = 0;
-  for (let i = 0; i < flat.length; i++) {
-    const p = flat[i]!;
-    while (at < coarse - 2) {
-      const next = RIVER[at + 1]!;
-      const prev = RIVER[at]!;
-      const along = (p[0] - prev[0]) * (next[0] - prev[0]) + (p[1] - prev[1]) * (next[1] - prev[1]);
-      const len2 = (next[0] - prev[0]) ** 2 + (next[1] - prev[1]) ** 2;
-      if (along / len2 >= 1) at++;
-      else break;
+  let level = TARN.level - 0.1;
+  for (const [i, [x, z]] of points.entries()) {
+    if (length2(x - TARN.x, z - TARN.z) > TARN.radius) {
+      const [px, pz] = points[Math.max(0, i - 1)]!;
+      const [qx, qz] = points[Math.min(points.length - 1, i + 1)]!;
+      const len = length2(qx - px, qz - pz);
+      const sx = -(qz - pz) / len;
+      const sz = (qx - px) / len;
+      for (const side of [-26, -18, -10, 0, 10, 18, 26]) {
+        level = Math.min(level, at(x + sx * side, z + sz * side) - 0.7);
+      }
     }
-    const a = RIVER[at]!;
-    const b = RIVER[at + 1]!;
-    const len2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2;
-    const t = clamp(((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / len2);
-    const level = lerp(a[2], b[2], t);
-    levels.push(i === 0 ? level : Math.min(levels[i - 1]!, level));
+    levels.push(Math.max(level, 0));
   }
-  return { points: flat, levels };
+  // Ease the steps into rapids, still never uphill.
+  for (let pass = 0; pass < 6; pass++) {
+    for (let i = 1; i < levels.length - 1; i++) {
+      levels[i] = Math.min(levels[i]!, (levels[i - 1]! + levels[i + 1]!) / 2);
+    }
+  }
+  return { points, levels };
 }
 
-function carve(h: Float32Array, n: number, mask: Uint8Array): void {
+function carve(h: Float32Array, n: number, mask: Uint8Array): River {
   const cell = WORLD_SIZE / (n - 1);
 
   // The tarn: a round basin with a low lip where the river leaves it.
@@ -253,31 +266,38 @@ function carve(h: Float32Array, n: number, mask: Uint8Array): void {
     for (let i = ci - span; i <= ci + span; i++) {
       const x = i * cell - HALF;
       const z = j * cell - HALF;
-      const r = Math.hypot(x - TARN.x, z - TARN.z) * (1 + 0.16 * noise2(x / 46, z / 46, SEED + 20));
+      const r = length2(x - TARN.x, z - TARN.z) * (1 + 0.16 * noise2(x / 46, z / 46, SEED + 20));
       if (r > reach) continue;
       const k = j * n + i;
       const bowl = r < TARN.radius
-        ? TARN.level - TARN.depth * (1 - (r / TARN.radius) ** 2) ** 0.8
+        ? TARN.level - TARN.depth * (1 - sq(r / TARN.radius))
         : TARN.level + 0.6 + (r - TARN.radius) * 0.08;
       h[k] = lerp(bowl, h[k]!, smoothstep(TARN.radius + 6, reach, r));
     }
   }
 
-  const river = riverLine();
+  const river = riverLine(h, n);
+  /** Water level where the river runs, and beside it out to 20 m; NaN elsewhere. */
+  const riverLevel = new Float32Array(h.length).fill(NaN);
   const inRiver = new Uint8Array(h.length);
-  nearLine(river.points, 78, n, (k, x, z, dist, t) => {
+  nearLine(river.points, 60, n, (k, x, z, dist, t) => {
     const f = t * (river.levels.length - 1);
     const i = Math.min(river.levels.length - 2, Math.floor(f));
     const level = lerp(river.levels[i]!, river.levels[i + 1]!, f - i);
     const w = RIVER_HALF_WIDTH + 1.6 * noise2(x / 24, z / 24, SEED + 21) + 16 * smoothstep(0.82, 1, t);
-    const bed = level - 1.5 * (1 - smoothstep(0, w, dist)) - 0.15;
-    const bank = level + 0.55 * smoothstep(w, w + 3.5, dist) + (dist - w) * 0.14;
-    const cut = dist < w ? bed : bank;
-    const out = smoothstep(w + 8, 78, dist);
-    if (h[k]! > cut) h[k] = lerp(cut, h[k]!, out);
-    else if (dist >= w && dist < w + 9 && t < 0.72) h[k] = lerp(cut, h[k]!, smoothstep(w + 4, w + 9, dist));
     mask[k * 4 + 1] = Math.max(mask[k * 4 + 1]!, 255 * smoothstep(40, 4, dist));
+    const inTarn = length2(x - TARN.x, z - TARN.z) < TARN.radius - 6;
+    if (inTarn) return;
+    if (dist < 20) riverLevel[k] = level;
     if (dist < w + 1.5) inRiver[k] = 1;
+    if (dist < w) {
+      const bed = level - 0.25 - 1.3 * (1 - smoothstep(0, w, dist)) - 2 * smoothstep(0.9, 1, t);
+      h[k] = level > 0.05 ? bed : Math.min(h[k]!, bed);
+    } else {
+      const bank = level - 0.25 + 0.85 * smoothstep(w, w + 3.5, dist) + (dist - w) * 0.12;
+      if (h[k]! > bank) h[k] = lerp(bank, h[k]!, smoothstep(w + 6, 60, dist));
+      else if (level > 0.05) h[k] = lerp(bank, h[k]!, smoothstep(w + 5, w + 14, dist));
+    }
   });
 
   for (const pad of PADS) {
@@ -286,7 +306,7 @@ function carve(h: Float32Array, n: number, mask: Uint8Array): void {
     const pj = Math.round((pad.z + HALF) / cell);
     for (let j = pj - s; j <= pj + s; j++) {
       for (let i = pi - s; i <= pi + s; i++) {
-        const r = Math.hypot(i * cell - HALF - pad.x, j * cell - HALF - pad.z);
+        const r = length2(i * cell - HALF - pad.x, j * cell - HALF - pad.z);
         if (r > pad.outer) continue;
         const k = j * n + i;
         if (!inRiver[k]) h[k] = lerp(pad.y, h[k]!, smoothstep(pad.inner, pad.outer, r));
@@ -326,15 +346,22 @@ function carve(h: Float32Array, n: number, mask: Uint8Array): void {
       if (moved < 0.02) break;
     }
     nearLine(line, 9, n, (k, x, z, dist, t) => {
-      if (inRiver[k]) return; // A ford: the stream keeps its bed.
       const f = t * (ys.length - 1);
       const i = Math.min(ys.length - 2, Math.floor(f));
       const y = lerp(ys[i]!, ys[i + 1]!, f - i);
-      h[k] = lerp(y, h[k]!, smoothstep(PATH_HALF_WIDTH, 9, dist));
+      const level = riverLevel[k]!;
+      if (inRiver[k]) {
+        // A ford: stones raise the bed until the water is only ankle deep.
+        if (dist < 3.2) h[k] = Math.max(h[k]!, level - 0.22);
+      } else {
+        const dry = Number.isNaN(level) ? y : Math.max(y, level + 0.4);
+        h[k] = lerp(dry, h[k]!, smoothstep(PATH_HALF_WIDTH, 9, dist));
+      }
       const edge = dist + 0.7 * noise2(x / 2.6, z / 2.6, SEED + 23);
       mask[k * 4] = Math.max(mask[k * 4]!, 255 * smoothstep(PATH_HALF_WIDTH + 1.1, 0.3, edge));
     });
   }
+  return river;
 }
 
 /** One pass of a small blur, so straight interpolation between samples looks smooth. */
@@ -358,7 +385,7 @@ function soften(h: Float32Array, n: number): void {
   }
 }
 
-/** How much open sky each spot sees, from the horizon in 12 directions. */
+/** How much open sky each spot sees, from the horizon in 16 directions. */
 function skyView(h: Float32Array, n: number, coarse: number): Float32Array {
   const step = (n - 1) / (coarse - 1);
   const cell = WORLD_SIZE / (coarse - 1);
@@ -367,15 +394,14 @@ function skyView(h: Float32Array, n: number, coarse: number): Float32Array {
     for (let i = 0; i < coarse; i++) c[j * coarse + i] = h[Math.round(j * step) * n + Math.round(i * step)]!;
   }
   const out = new Float32Array(coarse * coarse);
-  const dirs = 12;
+  const dirs = 16;
   for (let j = 0; j < coarse; j++) {
     for (let i = 0; i < coarse; i++) {
       const y = c[j * coarse + i]!;
       let open = 0;
       for (let d = 0; d < dirs; d++) {
-        const a = (d / dirs) * Math.PI * 2;
-        const cx = Math.cos(a);
-        const cz = Math.sin(a);
+        const cx = GRAD_X[d * 4]!;
+        const cz = GRAD_Y[d * 4]!;
         let slope = 0;
         for (let s = 1; s < 60; s = Math.ceil(s * 1.5)) {
           const x = Math.round(i + cx * s);
@@ -433,7 +459,7 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
       if (y > 0.5) {
         const gx = sampleGrid(base, small, u + 1, v) - sampleGrid(base, small, u - 1, v);
         const gz = sampleGrid(base, small, u, v + 1) - sampleGrid(base, small, u, v - 1);
-        const slope = Math.hypot(gx, gz) / (2 * cell);
+        const slope = length2(gx, gz) / (2 * cell);
         // Broken rock on steep ground, gentle tussocks elsewhere.
         const steep = smoothstep(0.55, 1.2, slope);
         y += steep * 3.4 * (ridged2(x / 17, z / 17, SEED + 30, 3) - 0.45)
@@ -447,7 +473,7 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
     if (j % 128 === 0) progress(0.6 + 0.25 * (j / size));
   }
 
-  carve(h, size, mask);
+  const river = carve(h, size, mask);
   soften(h, size);
   progress(0.92);
 
@@ -468,7 +494,7 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
     }
   }
   progress(1);
-  return { size, height: h, mask };
+  return { size, height: h, mask, river };
 }
 
 /** Fast lookups on finished ground: what the player, the trees and the tests stand on. */
@@ -481,7 +507,7 @@ export class Ground {
     this.scale = (terrain.size - 1) / WORLD_SIZE;
   }
 
-  /** Height of the drawn ground: straight interpolation, exactly as the graphics card does it. */
+  /** Height of the finest drawn mesh, whose squares are split from top right to bottom left. */
   height(x: number, z: number): number {
     const { size: n, height: h } = this.terrain;
     const u = clamp((x + HALF) * this.scale, 0, n - 1.001);
@@ -491,7 +517,11 @@ export class Ground {
     const fu = u - i;
     const fv = v - j;
     const k = j * n + i;
-    return lerp(lerp(h[k]!, h[k + 1]!, fu), lerp(h[k + n]!, h[k + n + 1]!, fu), fv);
+    const right = h[k + 1]!;
+    const below = h[k + n]!;
+    if (fu + fv < 1) return h[k]! + (right - h[k]!) * fu + (below - h[k]!) * fv;
+    const far = h[k + n + 1]!;
+    return far + (below - far) * (1 - fu) + (right - far) * (1 - fv);
   }
 
   /** Rise per metre in x and z. */
