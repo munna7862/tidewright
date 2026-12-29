@@ -43,6 +43,7 @@ export class Player {
   /** The eye follows the feet a little late, which hides bumps. */
   eye: number;
   private readonly world: Footing;
+  private lastWater = -Infinity;
 
   constructor(world: Footing, x: number, z: number, yaw = 0) {
     this.world = world;
@@ -68,7 +69,12 @@ export class Player {
   private tick(dt: number, steer: Steer): void {
     const water = this.world.water(this.x, this.z);
     const depth = water - this.y;
-    this.swimming = depth > FLOAT_DEPTH - 0.05;
+    // Waves lift and drop you, so letting go of the bottom and finding it again are far apart.
+    const floorHere = this.world.height(this.x, this.z, this.y);
+    this.swimming = depth > FLOAT_DEPTH - 0.05
+      || (this.swimming && depth > 0.6 && water - floorHere > FLOAT_DEPTH - 0.25);
+    const heave = Number.isFinite(water) && Number.isFinite(this.lastWater) ? (water - this.lastWater) / dt : 0;
+    this.lastWater = water;
     const len = Math.max(1, Math.hypot(steer.forward, steer.side));
     const f = steer.forward / len;
     const s = steer.side / len;
@@ -116,7 +122,7 @@ export class Player {
     const floor = this.world.height(x, z, this.y);
     if (this.swimming) {
       const level = water - FLOAT_DEPTH;
-      this.vy = damp(this.vy, (level - this.y) * 4, 6, dt);
+      this.vy = damp(this.vy, clamp(heave, -3, 3) + (level - this.y) * 5, 14, dt);
       this.y = Math.max(floor, this.y + this.vy * dt);
       this.grounded = false;
     } else if (this.grounded) {
