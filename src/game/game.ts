@@ -1,8 +1,8 @@
 import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
-import { freshWaterAt } from '../gfx/water.ts';
 import { place } from '../world/layout.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
+import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
 import { Input } from './input.ts';
 import { Player } from './player.ts';
@@ -40,7 +40,7 @@ export class Game {
   /** The sea where the land is low, otherwise the tarn or the river. */
   private waterAt(x: number, z: number): number {
     const y = this.ground.height(x, z);
-    const fresh = freshWaterAt(this.ground, x, z);
+    const fresh = freshWaterAt(this.ground, x, z, G.uSeaLevel.value);
     const sea = y < 2.5 ? this.engine.water.heightAt(this.ground, x, z, this.time) : -Infinity;
     return Math.max(fresh > y ? fresh : -Infinity, sea);
   }
@@ -80,7 +80,9 @@ export class Game {
     const sway = p.grounded ? Math.min(1, Math.hypot(p.vx, p.vz) / 3) : 0;
     const beat = (p.stride / 0.78) * Math.PI;
     const cam = this.engine.camera;
-    cam.position.set(p.x, p.eye + Math.abs(Math.sin(beat)) * 0.045 * sway, p.z);
+    // A wave may roll over your head, but the view stays above it.
+    const eye = Math.max(p.eye, this.waterAt(p.x, p.z) + 0.2);
+    cam.position.set(p.x, eye + Math.abs(Math.sin(beat)) * 0.045 * sway, p.z);
     cam.rotation.set(p.pitch, p.yaw, Math.sin(beat) * 0.0022 * sway, 'YXZ');
   }
 }

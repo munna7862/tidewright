@@ -75,7 +75,7 @@ void main(){ px3=vPos-uCamPos; vec3 px=dFdx(vPos),py=dFdy(vPos); vec2 xz=vPos.xz
   soak(s,max(smoothstep(.55,.05,tide+(n1-.5)*.35),uWet*.8));
   float key=keyShade(vPos,n,gl_FragCoord.xy);
   /* Under water, waves gather the sun into moving nets of light. */
-  float sunk=-tide; if(sunk>.02&&sunk<14.&&dist<160.){ vec2 q=xz*.62+uKeyDir.xz/max(uKeyDir.y,.2)*sunk*.62; float a=1.-abs(vnoise(q+uTime*vec2(.31,.22))*2.-1.),b=1.-abs(vnoise(q*1.37+4.-uTime*vec2(.24,.35))*2.-1.); float net=pow(a*b,5.); key*=1.+(net*5.5-.55)*smoothstep(.02,.6,sunk)*smoothstep(14.,4.,sunk)*smoothstep(160.,60.,dist); }
+  float sunk=-tide; if(sunk>.02&&sunk<14.&&dist<160.){ vec2 q=xz*1.15+uKeyDir.xz/max(uKeyDir.y,.2)*sunk*1.15; float a=1.-abs(vnoise(q+uTime*vec2(.31,.22))*2.-1.),b=1.-abs(vnoise(q*1.37+4.-uTime*vec2(.24,.35))*2.-1.); float net=pow(a*b,5.); key*=1.+(net*3.6-.36)*smoothstep(.02,.6,sunk)*smoothstep(14.,4.,sunk)*smoothstep(160.,60.,dist); }
   vec3 v=normalize(uCamPos-vPos); o=vec4(shade(s,vPos,v,key),1.); }`;
 
 const SLOPE_PASS = /* glsl */ `out vec4 o;

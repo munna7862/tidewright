@@ -26,7 +26,7 @@ export const G = {
   uHaze: u(1),
   uMist: u(new THREE.Vector4(0, 0, 24, 0)),
   /** Direction x and z, strength 0 to 1, gust phase. */
-  uWind: u(new THREE.Vector4(1, 0, 0.4, 0)),
+  uWind: u(new THREE.Vector4(0.6, -0.8, 0.4, 0)),
   /** 0 dry, 1 soaked. */
   uWet: u(0),
   uRain: u(0),

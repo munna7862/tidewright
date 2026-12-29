@@ -69,7 +69,8 @@ export function rawHeight(x: number, z: number): number {
 
   if (d < 0) {
     const deep = -d;
-    const bed = -1.2 - 26 * smoothstep(0, 420, deep) - 14 * smoothstep(300, 700, deep);
+    const bed = -1.2 - 26 * smoothstep(0, 420, deep) - 14 * smoothstep(300, 700, deep)
+      - 45 * smoothstep(HALF - 330, HALF - 30, Math.max(Math.abs(x), Math.abs(z)));
     const drop = -9 * cliffy * smoothstep(0, 40, deep);
     land = Math.min(land, bed + drop + 2.4 * fbm2(x / 70, z / 70, SEED + 10, 3) * smoothstep(20, 90, deep));
   }

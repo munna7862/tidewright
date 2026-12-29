@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { BANDS, CHOP, makeWaves, waveHeight, WAVES_PER_BAND, type WaveSet } from '../game/waves.ts';
+import { BANDS, CHOP, makeWaves, surfHeight, tideShift, waveHeight, WAVES_PER_BAND, type WaveSet } from '../game/waves.ts';
 import { HALF, TARN } from '../world/layout.ts';
 import type { Ground } from '../world/terrain.ts';
+import { RIBBON, tarnReach } from '../world/waterways.ts';
 import { G, makeMaterial } from './globals.ts';
 import { makeTarget, Pass } from './pass.ts';
 
@@ -21,11 +22,12 @@ void main(){ ivec2 p=ivec2(gl_FragCoord.xy); o=vec4(texelFetch(uScene,p,0).rgb,1
 
 /** Waves that turn to face the beach, rise, break and run up the sand. */
 export const SURF = /* glsl */ `
-float coastAt(vec2 p){ return textureLod(uCoastMap,((p+HALFW)/WORLD*(vec2(textureSize(uCoastMap,0))-1.)+.5)/vec2(textureSize(uCoastMap,0)),0.).r; }
+/* Distance to the shore as the tide has moved it. */
+float coastAt(vec2 p){ vec2 n=vec2(textureSize(uCoastMap,0)); float d=textureLod(uCoastMap,((p+HALFW)/WORLD*(n-1.)+.5)/n,0.).r; if(d>110.) return d; float slope=length(textureLod(uNormalMap,groundUv(p),3.).rg); return d+clamp(uSeaLevel/max(slope,.045),-20.,20.)*smoothstep(110.,60.,d); }
 /* x: height, y: foam. d is the distance to the shore; it is below zero on the sand. */
 vec2 surfAt(vec2 p,float d){ if(d>75.||d<-14.) return vec2(0.); float vary=vfbm(p*.011+vec2(uTime*.006,0.)); float ph=d/13.5+uTime*.155+vary*2.6; float n=floor(ph),f=fract(ph);
   float set=.35+.85*hash11(n*1.7+3.)*(.5+vary); float rise=smoothstep(60.,14.,d)*smoothstep(-12.,1.5,d); float crest=exp(-pow((f-.5)*5.2,2.)); float back=smoothstep(.5,1.,f)*smoothstep(1.,.8,f);
-  float force=set*rise*(.55+.75*uWind.z); float h=force*(.50*crest-.10);
+  float force=set*rise*(.55+.75*uWind.z); float h=force*(.50*crest-.10*pow(sin(PI*f),2.));
   float broken=smoothstep(24.,9.,d+vary*8.); float foam=broken*(smoothstep(.35,.95,crest)+.55*smoothstep(.5,.62,f)*smoothstep(1.,.62,f)); return vec2(h,foam*set*smoothstep(-13.,-3.,d)); }
 `;
 
@@ -38,7 +40,7 @@ vec4 mirror(vec3 p,vec3 r,float jit){ if(uMirrorSteps<1.) return vec4(0.); float
   for(int i=0;i<40;i++){ if(float(i)>=uMirrorSteps) break; vec3 q=p+r*t; vec4 c=uViewProj*vec4(q,1.); if(c.w<=0.) break; vec3 s=c.xyz/c.w*.5+.5; if(s.x<0.||s.x>1.||s.y<0.||s.y>1.) break;
     float z=eyeZ(textureLod(uSceneDepth,s.xy,0.).r),gap=c.w-z; if(gap>0.&&gap<max(1.2,(t-prev)*2.2)){
       float a=prev,b=t; for(int k=0;k<5;k++){ float m=(a+b)*.5; vec4 e=uViewProj*vec4(p+r*m,1.); vec2 u=e.xy/e.w*.5+.5; if(e.w>eyeZ(textureLod(uSceneDepth,u,0.).r)) b=m; else a=m; s.xy=u; }
-      vec2 e=abs(s.xy-.5)*2.; float fade=smoothstep(1.,.86,max(e.x,e.y)); return vec4(textureLod(uScene,s.xy,0.).rgb,fade); }
+      vec2 e=abs(s.xy-.5)*2.; float fade=smoothstep(1.,.70,max(e.x,e.y)); return vec4(textureLod(uScene,s.xy,0.).rgb,fade); }
     prev=t; t*=1.32; t+=.25; }
   return vec4(0.); }
 /* n: surface normal, rough: how ruffled, foam: white water, tone: how much silt. */
@@ -84,10 +86,12 @@ void main(){ float dist=distance(vPos,uCamPos); vec2 w=vFlat; bool inside=max(ab
   o=vec4(waterColour(vPos,n,rough,clamp(foam,0.,.95),vCrest*.9+.1,0.),1.); }`;
 
 const FRESH_VERTEX = /* glsl */ `
-in vec3 aFlow; out vec3 vPos; out vec3 vFlow; out vec2 vEdge;
-void main(){ vFlow=aFlow; vEdge=uv; vPos=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.); }`;
+in vec4 aFlow; out vec3 vPos; out vec3 vFlow; out vec2 vEdge;
+void main(){ vFlow=aFlow.xyz; vEdge=uv; vPos=position;
+  /* Towards the sea the level gives way to the tide, then to the bed. */
+  if(aFlow.w>-900.){ float own=smoothstep(.05,1.4,vPos.y); vPos.y=mix(min(vPos.y,max(aFlow.w+.22,uSeaLevel-.04)),vPos.y,own); } gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.); }`;
 
-/** Tarn and river. aFlow holds the current's direction and speed. */
+/** Tarn and river. aFlow holds the current, its speed, and the bed near the sea. */
 const FRESH_FRAGMENT = /* glsl */ `
 in vec3 vPos; in vec3 vFlow; in vec2 vEdge; layout(location=0) out vec4 o; uniform sampler2D uSlope1,uSlope2; uniform vec3 uTiles; ${WATER_COMMON}
 void main(){ float dist=distance(vPos,uCamPos); float speed=vFlow.z; vec2 dir=vFlow.xy/max(length(vFlow.xy),1e-4); vec3 px=dFdx(vPos),py=dFdy(vPos);
@@ -129,7 +133,7 @@ export class Water {
     coast.minFilter = coast.magFilter = THREE.LinearFilter;
     coast.needsUpdate = true;
     G.uCoastMap.value = coast;
-    this.waves = makeWaves(6, 2.4);
+    this.waves = makeWaves(6, -0.9);
     const slots: Record<string, { value: THREE.Texture }> = {};
     BANDS.forEach((band, i) => {
       const make = (): THREE.WebGLRenderTarget => makeTarget(256, 256, {
@@ -154,7 +158,7 @@ export class Water {
     });
     const sea = new THREE.Mesh(seaGeometry(seaDetail), this.sea);
     sea.frustumCulled = false;
-    this.scene.add(sea, new THREE.Mesh(tarnGeometry(), this.fresh), new THREE.Mesh(riverGeometry(ground), this.fresh));
+    this.scene.add(sea, new THREE.Mesh(tarnGeometry(ground), this.fresh), new THREE.Mesh(riverGeometry(ground), this.fresh));
   }
 
   resize(width: number, height: number): void {
@@ -169,14 +173,25 @@ export class Water {
     const inside = Math.max(Math.abs(x), Math.abs(z)) < HALF;
     const depth = inside ? G.uSeaLevel.value - ground.height(x, z) : 60;
     const t = Math.min(1, Math.max(0, (depth + 0.2) / 9.2));
-    return G.uSeaLevel.value + waveHeight(this.waves, x, z, time) * t * t * (3 - 2 * t);
+    const swell = waveHeight(this.waves, x, z, time) * t * t * (3 - 2 * t);
+    return G.uSeaLevel.value + swell + (inside ? surfHeight(x, z, this.shoreAt(ground, x, z), time, G.uWind.value.z) : 0);
+  }
+
+  /** Metres to the waterline as the tide has moved it: `coastAt` in the shaders. */
+  private shoreAt(ground: Ground, x: number, z: number): number {
+    const { size, distance } = ground.terrain.coast;
+    const at = (v: number): number => Math.round(((v + HALF) / (HALF * 2)) * (size - 1));
+    const d = distance[at(z) * size + at(x)]!;
+    if (d > 110) return d;
+    const fade = Math.min(1, Math.max(0, (110 - d) / 50));
+    return d + tideShift(G.uSeaLevel.value, ground.slope(x, z, 6)) * fade * fade * (3 - 2 * fade);
   }
 
   private animate(renderer: THREE.WebGLRenderer): void {
     const wind = Math.round((2.5 + G.uWind.value.z * 11) * 2) / 2;
     if (wind !== this.wind) {
       this.wind = wind;
-      this.waves = makeWaves(wind, 2.4);
+      this.waves = makeWaves(wind, Math.atan2(G.uWind.value.y, G.uWind.value.x));
       this.bands.forEach((b, i) =>
         b.pass.set('uWaves', this.waves.data.subarray(i * WAVES_PER_BAND * 4, (i + 1) * WAVES_PER_BAND * 4)));
       this.shared.uSteep.value.set(...this.waves.steepness);
@@ -243,9 +258,21 @@ function seaGeometry(detail: number): THREE.BufferGeometry {
   return g;
 }
 
-function tarnGeometry(): THREE.BufferGeometry {
-  const g = new THREE.CircleGeometry(TARN.radius + 26, 48).rotateX(-Math.PI / 2).translate(TARN.x, TARN.level, TARN.z);
-  g.setAttribute('aFlow', new THREE.BufferAttribute(new Float32Array(g.attributes.position!.count * 3), 3));
+function tarnGeometry(ground: Ground): THREE.BufferGeometry {
+  const at: number[] = [TARN.x, TARN.level, TARN.z];
+  const index: number[] = [];
+  const n = 96;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const r = tarnReach(ground, Math.cos(a), Math.sin(a));
+    at.push(TARN.x + Math.cos(a) * r, TARN.level, TARN.z + Math.sin(a) * r);
+    index.push(0, 1 + ((i + 1) % n), 1 + i);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((n + 1) * 2).fill(0.5), 2));
+  g.setAttribute('aFlow', new THREE.Float32BufferAttribute(new Float32Array((n + 1) * 4), 4));
+  g.setIndex(index);
   return g;
 }
 
@@ -260,8 +287,8 @@ function riverGeometry(ground: Ground): THREE.BufferGeometry {
   let rows = 0;
   for (let i = 1; i < points.length - 1; i++) {
     const [x, z] = points[i]!;
-    if (Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius - 8) continue;
-    if (levels[i]! < 0.02 && levels[i - 1]! < 0.02) break;
+    if (Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius - 5) continue;
+    const bed = levels[i]! < 1.5 ? ground.height(x, z) : -1000;
     const [px, pz] = points[i - 1]!;
     const [qx, qz] = points[i + 1]!;
     const len = Math.hypot(qx - px, qz - pz);
@@ -270,11 +297,11 @@ function riverGeometry(ground: Ground): THREE.BufferGeometry {
     const fall = Math.max(0, levels[i - 1]! - levels[i + 1]!) / len;
     const speed = 0.7 + 4.2 * Math.sqrt(fall);
     for (let k = 0; k <= across; k++) {
-      const side = (k / across - 0.5) * 2 * 10.5;
+      const side = (k / across - 0.5) * 2 * RIBBON;
       at.push(x - dz * side, levels[i]!, z + dx * side);
       uv.push(k / across, i);
       const slack = 1 - 0.6 * Math.abs(k / across - 0.5) * 2;
-      flow.push(dx, dz, speed * slack);
+      flow.push(dx * speed * slack, dz * speed * slack, speed * slack, bed);
     }
     if (rows > 0) {
       const a = (rows - 1) * (across + 1);
@@ -286,24 +313,7 @@ function riverGeometry(ground: Ground): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 3));
+  g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 4));
   g.setIndex(index);
   return g;
 }
-
-/** Which water, if any, stands at a spot. */
-export function freshWaterAt(ground: Ground, x: number, z: number): number {
-  if (Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius + 14) return TARN.level;
-  const { points, levels } = ground.terrain.river;
-  let best = 121;
-  let level = -Infinity;
-  for (let i = 0; i < points.length; i++) {
-    const d = (points[i]![0] - x) ** 2 + (points[i]![1] - z) ** 2;
-    if (d < best) {
-      best = d;
-      level = levels[i]!;
-    }
-  }
-  return level;
-}
-

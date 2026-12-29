@@ -15,6 +15,8 @@ export const VIEWS: Record<string, Shot> = {
   'river': { x: 446, z: 292, at: [470, 20, 370], up: 3, hours: 13 },
   'causeway': { x: 780, z: 640, at: [905, 12, 716], up: 3, hours: 10.5 },
   'cliff-sea': { x: -790, z: 60, at: [-900, 0, -200], up: 6, hours: 15 },
+  'outlet': { x: 206, z: -4, at: [225, 60, 30], up: 4, hours: 10 },
+  'mouth-low': { x: 520, z: 400, at: [640, 0, 470], up: 3, hours: 18 },
   'crag': { x: 60, z: -190, at: [-10, 200, -350], up: 3, hours: 10.5 },
   'above': { x: 300, z: 1150, at: [0, 20, 0], up: 420, hours: 10 },
   'path-close': { x: -210, z: 566, at: [-268, 24, 500], hours: 9.5 },

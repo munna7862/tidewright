@@ -1,4 +1,4 @@
-import { TAU } from '../core/math.ts';
+import { clamp, lerp, smoothstep, TAU } from '../core/math.ts';
 import { makeRng } from '../core/noise.ts';
 
 /**
@@ -87,4 +87,58 @@ export function waveHeight(set: WaveSet, x: number, z: number, time: number): nu
     pz = z - dz;
   }
   return y;
+}
+
+const fract = (v: number): number => v - Math.floor(v);
+/** The same hash and noise as the shaders, for the few things both sides must agree on. */
+function hash12(x: number, y: number): number {
+  let a = fract(x * 0.1031);
+  let b = fract(y * 0.1031);
+  let c = a;
+  const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
+  a += d;
+  b += d;
+  c += d;
+  return fract((a + b) * c);
+}
+function hash11(p: number): number {
+  p = fract(p * 0.1031);
+  p *= p + 33.33;
+  p *= p + p;
+  return fract(p);
+}
+function vnoise(x: number, y: number): number {
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  let u = x - i;
+  let v = y - j;
+  u = u * u * u * (u * (u * 6 - 15) + 10);
+  v = v * v * v * (v * (v * 6 - 15) + 10);
+  return lerp(lerp(hash12(i, j), hash12(i + 1, j), u), lerp(hash12(i, j + 1), hash12(i + 1, j + 1), u), v);
+}
+function vfbm(x: number, y: number): number {
+  let s = 0;
+  let a = 0.5;
+  for (let i = 0; i < 4; i++) {
+    s += a * vnoise(x, y);
+    [x, y] = [1.6 * x - 1.2 * y, 1.2 * x + 1.6 * y];
+    a *= 0.5;
+  }
+  return s / 0.9375;
+}
+
+/** How far the tide moves the shoreline on a beach of this slope. */
+export const tideShift = (tide: number, slope: number): number => clamp(tide / Math.max(slope, 0.045), -20, 20);
+
+/** Height of the waves that turn to face the beach: `surfAt` in gfx/water.ts, number for number. */
+export function surfHeight(x: number, z: number, shore: number, time: number, wind: number): number {
+  if (shore > 75 || shore < -14) return 0;
+  const vary = vfbm(x * 0.011 + time * 0.006, z * 0.011);
+  const phase = shore / 13.5 + time * 0.155 + vary * 2.6;
+  const n = Math.floor(phase);
+  const f = phase - n;
+  const set = 0.35 + 0.85 * hash11(n * 1.7 + 3) * (0.5 + vary);
+  const rise = smoothstep(60, 14, shore) * smoothstep(-12, 1.5, shore);
+  const crest = Math.exp(-(((f - 0.5) * 5.2) ** 2));
+  return set * rise * (0.55 + 0.75 * wind) * (0.5 * crest - 0.1 * Math.sin(Math.PI * f) ** 2);
 }
