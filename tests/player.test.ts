@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { clockText, heavens } from '../src/game/clock.ts';
+import { THUMB, thumb } from '../src/game/input.ts';
 import { EYE, Player, type Footing, type Steer } from '../src/game/player.ts';
 
 const flat: Footing = { height: () => 0, water: () => -Infinity };
@@ -97,4 +98,14 @@ test('the moon is full when it stands opposite the sun', () => {
 test('the clock reads like a clock', () => {
   assert.equal(clockText(8.5), '08:30');
   assert.equal(clockText(24 + 23.999), '23:59');
+});
+
+test('a thumb walks at the pace it asks for', () => {
+  assert.deepEqual(thumb(3, -4), { forward: 0, side: 0, run: false, jump: false });
+  const half = thumb(0, -THUMB / 2);
+  assert.ok(Math.abs(half.forward - 0.5) < 1e-9 && !half.run);
+  const far = thumb(THUMB * 3, 0);
+  assert.ok(Math.abs(far.side - 1) < 1e-9 && far.run && Math.abs(far.forward) < 1e-9);
+  const down = thumb(-30, 30);
+  assert.ok(down.forward < 0 && down.side < 0);
 });

@@ -242,6 +242,7 @@ export class LockModel {
   private readonly base = new THREE.Matrix4().makeTranslation(0, 0, mid);
   private wound = 0;
   private level = NaN;
+  private rushing = false;
   private readonly ledge: number;
 
   /** `ground` gives the height of the land, for what lies on the summit. */
@@ -286,6 +287,17 @@ export class LockModel {
       const p = this.water.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < 27; i++) p.setY(i, this.level);
       p.needsUpdate = true;
+    }
+    // The chamber boils white near whichever sluice is running.
+    if (lock.rush > 0.01 || this.rushing) {
+      this.rushing = lock.rush > 0.01;
+      const flow = this.water.getAttribute('aFlow') as THREE.BufferAttribute;
+      const from = s.upper ? upperGate : lowerGate;
+      for (let i = 0; i < 27; i++) {
+        const near = Math.max(0, 1 - Math.abs(this.water.getAttribute('position').getX(i) - from) / 15);
+        flow.setXYZ(i, 1, 0, this.rushing ? lock.rush * 5 * near : 0);
+      }
+      flow.needsUpdate = true;
     }
     const m = new THREE.Matrix4();
     [[upperGate, s.upperGate], [lowerGate, s.lowerGate]].forEach(([x, open], pair) => {

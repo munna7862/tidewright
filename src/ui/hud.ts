@@ -20,7 +20,9 @@ export class Hud {
     if (text === this.shown) return;
     this.shown = text;
     this.prompt.classList.toggle('on', text !== '');
-    if (text) this.promptText.textContent = text;
+    // A touch screen has a button for the other wheel.
+    const plain = document.documentElement.classList.contains('by-touch') ? text.replace(/ +\(Q: .*\)/, '') : text;
+    if (text) this.promptText.textContent = plain;
   }
 
   say(text: string, good = false): void {

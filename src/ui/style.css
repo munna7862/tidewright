@@ -49,6 +49,22 @@ kbd { font: inherit; font-size: 0.95em; color: var(--night); background: var(--i
 #arrival { top: 21%; font-size: clamp(1.8rem, 5vw, 3.1rem); letter-spacing: 0.03em; transition-duration: 1.4s !important; }
 #hud #speed { left: auto; right: 12px; top: 10px; transform: none; opacity: 1; font: 13px/1.5 ui-monospace, Consolas, monospace; text-align: right; white-space: pre; }
 
+/* Touch screens: the words of the prompt become a button, and a few more stand at the edges. */
+#touch button {
+  position: absolute; pointer-events: auto; margin: 0; min-width: 64px; min-height: 48px; padding: 0 1rem; touch-action: none; user-select: none; -webkit-user-select: none;
+  color: var(--ink); background: rgb(11 26 34 / 0.42); border: 1px solid rgb(244 234 210 / 0.35); border-radius: 24px; font-size: 1rem;
+}
+#t-menu { left: 14px; top: 12px; }
+#t-map { right: 14px; top: 12px; }
+#touch #t-jump { right: 18px; bottom: 22px; min-width: 84px; min-height: 84px; border-radius: 50%; }
+#t-wheel { right: 116px; bottom: 22px; }
+#thumb { position: absolute; width: 104px; height: 104px; margin: -52px; border-radius: 50%; border: 1px solid rgb(244 234 210 / 0.45); background: rgb(11 26 34 / 0.18); }
+#thumb i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: rgb(244 234 210 / 0.5); }
+.by-touch #hud #prompt.on { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 0.7em 1.2em; border-radius: 26px; background: rgb(11 26 34 / 0.6); border: 1px solid var(--brass); max-width: min(74vw, 30rem); }
+.by-touch #prompt-key { display: none; }
+.by-touch #hud #said { bottom: 34%; }
+.by-touch #view { -webkit-touch-callout: none; }
+
 .sheet { position: fixed; inset: 0; display: grid; place-items: center; padding: 3vmin; background: rgb(11 26 34 / 0.5); }
 .page {
   display: grid; grid-template-columns: auto minmax(12rem, 18rem); gap: clamp(1rem, 3vw, 2.4rem); max-height: 94vh; max-width: 94vw; overflow: auto;
