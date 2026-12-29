@@ -98,9 +98,12 @@ void main(){ float dist=distance(vPos,uCamPos); float speed=vFlow.z; vec2 dir=vF
   /* Ripples ride the current; two copies take turns so they never stretch. */
   float t=uTime*.45; vec2 s=vec2(0.); float white=0.; for(int k=0;k<2;k++){ float ph=fract(t+float(k)*.5); vec2 p=vPos.xz-dir*speed*(ph-.5)/.45+float(k)*17.3; float w=1.-abs(ph*2.-1.);
     s+=textureGrad(uSlope2,p/uTiles.z*1.3,px.xz/uTiles.z*1.3,py.xz/uTiles.z*1.3).xy*w*(.35+speed*.30)+textureGrad(uSlope2,p/uTiles.z*.45,px.xz/uTiles.z*.45,py.xz/uTiles.z*.45).xy*w*(.25+speed*.5); white+=w*(vnoise(p*vec2(1.7))*.6+vnoise(p*4.3)*.4); }
-  float gust=speed<.05?.35+1.1*vfbm(vPos.xz*.018-uWind.xy*uTime*.25)*uWind.z*1.6:1.; s*=gust; float fade=smoothstep(500.,60.,dist); vec3 n=normalize(vec3(-s.x*fade,1.,-s.y*fade)); float rough=mix(.13,.055,fade)+speed*.015;
+  float gust=speed<.05?.35+1.1*vfbm(vPos.xz*.018-uRun*.04)*uWind.z*1.6:1.; s*=gust; float fade=smoothstep(500.,60.,dist); vec3 n=normalize(vec3(-s.x*fade,1.,-s.y*fade)); float rough=mix(.13,.055,fade)+speed*.015;
   float rapid=smoothstep(1.9,4.,speed); float foam=smoothstep(.66-.22*rapid,.88-.18*rapid,white)*rapid; float rim=smoothstep(.75,1.,abs(vEdge.x*2.-1.))*step(.05,speed); foam=max(foam,rim*smoothstep(.55,.75,white)*.5);
   float bob=0.; o=vec4(waterColour(vPos,n,rough,foam*.9,.1+bob,speed<.05?.12:.22),1.); }`;
+
+/** Where the long waves go: they come from the open sea in the south-west. */
+const SWELL = -0.93;
 
 /** All the water: the sea and its waves, the tarn and the river. */
 export class Water {
@@ -133,7 +136,7 @@ export class Water {
     coast.minFilter = coast.magFilter = THREE.LinearFilter;
     coast.needsUpdate = true;
     G.uCoastMap.value = coast;
-    this.waves = makeWaves(6, -0.9);
+    this.waves = makeWaves(6, SWELL);
     const slots: Record<string, { value: THREE.Texture }> = {};
     BANDS.forEach((band, i) => {
       const make = (): THREE.WebGLRenderTarget => makeTarget(256, 256, {
@@ -188,10 +191,11 @@ export class Water {
   }
 
   private animate(renderer: THREE.WebGLRenderer): void {
-    const wind = Math.round((2.5 + G.uWind.value.z * 11) * 2) / 2;
-    if (wind !== this.wind) {
+    // The swell keeps its direction and only grows or sinks, so no wave ever jumps.
+    const wind = 2.5 + G.uWind.value.z * 11;
+    if (Math.abs(wind - this.wind) > 0.08) {
       this.wind = wind;
-      this.waves = makeWaves(wind, Math.atan2(G.uWind.value.y, G.uWind.value.x));
+      this.waves = makeWaves(wind, SWELL);
       this.bands.forEach((b, i) =>
         b.pass.set('uWaves', this.waves.data.subarray(i * WAVES_PER_BAND * 4, (i + 1) * WAVES_PER_BAND * 4)));
       this.shared.uSteep.value.set(...this.waves.steepness);

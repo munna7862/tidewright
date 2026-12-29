@@ -3,6 +3,7 @@ import type { Heavens } from '../game/clock.ts';
 import type { Quality } from '../game/quality.ts';
 import type { Ground } from '../world/terrain.ts';
 import { Atmosphere } from './atmosphere.ts';
+import { Clouds } from './clouds.ts';
 import { G } from './globals.ts';
 import { scatter as scatterPlants, stampRocks, type Scatter } from '../world/scatter.ts';
 import { Forest } from './forest.ts';
@@ -11,6 +12,7 @@ import { GroundMesh } from './groundMesh.ts';
 import { bakeGroundTextures } from './groundTextures.ts';
 import { makeTarget } from './pass.ts';
 import { Post } from './post.ts';
+import { Rain } from './rain.ts';
 import { GroundShadows, ObjectShadows } from './shadows.ts';
 import { makeSkyDome } from './skydome.ts';
 import { Water } from './water.ts';
@@ -23,6 +25,8 @@ export class Engine {
   readonly shadows: ObjectShadows;
   readonly post = new Post();
   private readonly atmosphere: Atmosphere;
+  private readonly clouds: Clouds;
+  private readonly rain: Rain;
   private readonly groundShadows = new GroundShadows();
   private readonly ground: GroundMesh;
   readonly water: Water;
@@ -36,6 +40,8 @@ export class Engine {
   private main!: THREE.WebGLRenderTarget;
   private size: [number, number] = [0, 0];
   private first = true;
+  /** How much of the sun the clouds take away, 0 to 1. */
+  gloom = 0;
   /** Set when the browser takes the graphics card away, after sleep for example. */
   lost = false;
   onLost = (): void => {};
@@ -55,11 +61,9 @@ export class Engine {
       this.lost = true;
       this.onLost();
     });
-    const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-    white.needsUpdate = true;
-    G.uCloudShadow.value = white;
     this.shadows = new ObjectShadows(quality.shadowSize, [20, 78, 280]);
     this.atmosphere = new Atmosphere();
+    this.clouds = new Clouds(r, quality.cloudSize, quality.cloudSteps);
     this.plants = scatterPlants(ground);
     stampRocks(ground.terrain, this.plants);
     const textures = bakeGroundTextures(r, quality.textureSize, Math.min(8, r.capabilities.getMaxAnisotropy()));
@@ -70,6 +74,9 @@ export class Engine {
     this.scene.add(this.built);
     this.shadows.scene.add(this.forest.shadowGroup, this.builtShadows);
     this.water = new Water(ground, quality.mirror, quality.seaDetail);
+    this.rain = new Rain(quality.grass);
+    // Rain is drawn after the water, which copies what lies behind it.
+    this.water.scene.add(this.rain.group);
     this.post.occlusion = quality.occlusion;
   }
 
@@ -117,7 +124,7 @@ export class Engine {
     G.uCamPos.value.copy(this.camera.position);
     G.uSeaLevel.value = sky.sea;
     this.atmosphere.aim(sky);
-    this.atmosphere.render(r);
+    this.atmosphere.render(r, () => this.clouds.render(r, this.atmosphere.cloudSun, this.atmosphere.cloudDir, still));
     this.groundShadows.render(r);
     this.shadows.render(r, this.camera, still || this.first, (i, ball) => this.forest.cast(i, ball));
     this.first = false;
@@ -127,7 +134,8 @@ export class Engine {
     r.setClearColor(0x000000, 1);
     r.clear(true, true, false);
     r.render(this.scene, this.camera);
-    this.post.adapt();
+    this.post.adapt(this.gloom);
+    this.rain.update(this.camera.position);
     const wet = this.water.render(r, this.main, this.camera);
     this.post.render(r, wet.texture, wet.depthTexture!, this.camera);
   }

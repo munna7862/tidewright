@@ -1,0 +1,383 @@
+import { clamp } from '../core/math.ts';
+import type { Heard, Underfoot } from './ears.ts';
+
+/**
+ * Every sound is made here from noise and plain tones; nothing is recorded.
+ * It takes any audio context, so a test can render a scene to a buffer.
+ */
+const OVERLAP = 0.1;
+type Voice = { gain: GainNode; pan: StereoPannerNode; filter: BiquadFilterNode };
+
+export class Sound {
+  readonly ctx: BaseAudioContext;
+  private readonly master: GainNode;
+  /** Everything out of doors goes through this, and a wall closes it. */
+  private readonly outside: BiquadFilterNode;
+  private readonly inside: GainNode;
+  private readonly room: ConvolverNode;
+  private readonly white: AudioBuffer;
+  private readonly pink: AudioBuffer;
+  private readonly brown: AudioBuffer;
+  private readonly voices: Record<'wind' | 'howl' | 'leaves' | 'river' | 'rain' | 'drops' | 'stone' | 'whoosh', Voice>;
+  private readonly surf: (Voice & { next: number })[] = [];
+  private seed = 1;
+  private nextBird = 1;
+  private nextGull = 4;
+  private nextCricket = 0;
+  private gust = 0;
+  private lastTurn = 0;
+  private lastStep = 0;
+
+  constructor(ctx: BaseAudioContext) {
+    this.ctx = ctx;
+    const n = ctx.sampleRate * 5;
+    const make = (fill: (d: Float32Array) => void): AudioBuffer => {
+      const b = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = b.getChannelData(0);
+      fill(d);
+      // The end turns into the first tenth of a second, and the loop goes on from there without a click.
+      const f = Math.floor(ctx.sampleRate * OVERLAP);
+      for (let i = 0; i < f; i++) d[n - f + i] = d[n - f + i]! * Math.sqrt(1 - i / f) + d[i]! * Math.sqrt(i / f);
+      return b;
+    };
+    this.white = make((d) => d.forEach((_, i) => (d[i] = this.rnd() * 2 - 1)));
+    this.pink = make((d) => {
+      const p = [0, 0, 0];
+      for (let i = 0; i < d.length; i++) {
+        const w = this.rnd() * 2 - 1;
+        p[0] = 0.99765 * p[0]! + w * 0.099046;
+        p[1] = 0.963 * p[1]! + w * 0.2965164;
+        p[2] = 0.57 * p[2]! + w * 1.0526913;
+        d[i] = (p[0]! + p[1]! + p[2]! + w * 0.1848) * 0.18;
+      }
+    });
+    this.brown = make((d) => {
+      let v = 0;
+      for (let i = 0; i < d.length; i++) {
+        v = v * 0.997 + (this.rnd() * 2 - 1) * 0.05;
+        d[i] = v * 1.6;
+      }
+    });
+
+    this.master = ctx.createGain();
+    this.master.gain.value = 0;
+    const press = ctx.createDynamicsCompressor();
+    press.threshold.value = -16;
+    press.ratio.value = 5;
+    // The last word: nothing gets louder than this.
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -5;
+    limit.knee.value = 0;
+    limit.ratio.value = 20;
+    limit.attack.value = 0.001;
+    this.master.connect(press).connect(limit).connect(ctx.destination);
+    this.outside = this.filter('lowpass', 18000, 0.5);
+    this.outside.connect(this.master);
+    this.inside = ctx.createGain();
+    this.inside.connect(this.master);
+    this.room = ctx.createConvolver();
+    const tail = ctx.createBuffer(2, ctx.sampleRate * 1.8, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = tail.getChannelData(c);
+      for (let i = 0; i < d.length; i++) d[i] = (this.rnd() * 2 - 1) * Math.exp(-i / ctx.sampleRate / 0.32) * (i < 400 ? i / 400 : 1);
+    }
+    this.room.buffer = tail;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.35;
+    this.room.connect(wet).connect(this.master);
+
+    this.voices = {
+      wind: this.loop(this.pink, 'bandpass', 320, 0.5, this.outside),
+      howl: this.loop(this.pink, 'bandpass', 620, 5, this.outside),
+      leaves: this.loop(this.white, 'bandpass', 3400, 0.45, this.outside),
+      river: this.loop(this.white, 'bandpass', 950, 0.55, this.outside),
+      rain: this.loop(this.white, 'highpass', 1400, 0.3, this.outside),
+      drops: this.loop(this.pink, 'bandpass', 420, 0.8, this.outside),
+      stone: this.loop(this.brown, 'lowpass', 190, 0.8, this.inside),
+      whoosh: this.loop(this.pink, 'bandpass', 420, 0.9, this.outside),
+    };
+    for (let i = 0; i < 3; i++) this.surf.push({ ...this.loop(this.pink, 'lowpass', 500, 0.3, this.outside), next: i * 2.7 });
+  }
+
+  /** Repeatable noise: a test hears the same thing twice. */
+  private rnd(): number {
+    this.seed = (Math.imul(this.seed, 1664525) + 1013904223) | 0;
+    return (this.seed >>> 0) / 4294967296;
+  }
+
+  private between(a: number, b: number): number {
+    return a + (b - a) * this.rnd();
+  }
+
+  private filter(type: BiquadFilterType, at: number, q: number): BiquadFilterNode {
+    const f = this.ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = at;
+    f.Q.value = q;
+    return f;
+  }
+
+  private loop(buffer: AudioBuffer, type: BiquadFilterType, at: number, q: number, to: AudioNode): Voice {
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = OVERLAP;
+    const filter = this.filter(type, at, q);
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+    const pan = this.ctx.createStereoPanner();
+    source.connect(filter).connect(gain).connect(pan).connect(to);
+    source.start(0, this.rnd() * 4);
+    return { gain, pan, filter };
+  }
+
+  private slide(p: AudioParam, to: number, seconds = 0.25): void {
+    p.setTargetAtTime(to, this.ctx.currentTime, seconds);
+  }
+
+  volume(v: number): void {
+    this.slide(this.master.gain, v * v * 2.2, 0.1);
+  }
+
+  /** `turn` is how far the sails have turned, `speed` how fast, `grinding` whether the stone runs. */
+  update(dt: number, h: Heard, turn: number, speed: number, grinding: boolean): void {
+    const now = this.ctx.currentTime;
+    const v = this.voices;
+    this.slide(this.outside.frequency, h.walls ? 620 : 18000, 0.15);
+    this.gust += dt;
+    const g = 0.5 + 0.28 * Math.sin(this.gust * 0.43) + 0.22 * Math.sin(this.gust * 0.97 + 1.3) * Math.sin(this.gust * 0.19);
+    const wind = h.wind * (0.45 + 0.85 * g);
+    this.slide(v.wind.gain.gain, wind * 0.75, 0.5);
+    this.slide(v.wind.filter.frequency, 210 + 420 * wind, 0.6);
+    this.slide(v.howl.gain.gain, Math.max(0, wind - 0.42) * 0.9, 0.6);
+    this.slide(v.howl.filter.frequency, 420 + 420 * g, 0.8);
+    this.slide(v.leaves.gain.gain, h.leaves * (0.3 + g) * 0.13, 0.4);
+    this.slide(v.river.gain.gain, h.river * (0.9 + 0.1 * Math.sin(this.gust * 2.1)) * 0.5);
+    this.slide(v.river.filter.frequency, 900 + 160 * Math.sin(this.gust * 1.3), 0.3);
+    this.slide(v.river.pan.pan, h.riverSide * 0.7);
+    this.slide(v.rain.gain.gain, h.rain * 0.17, 0.8);
+    this.slide(v.drops.gain.gain, h.rain * 0.32, 0.8);
+    this.slide(v.stone.gain.gain, h.mill * (grinding ? 0.2 : 0.03), 0.4);
+    this.slide(v.stone.pan.pan, h.walls ? 0 : h.millSide * 0.8);
+    // A sail passes the tower four times in every turn, and pushes the air aside.
+    const beat = 0.5 + 0.5 * Math.cos(turn * 4);
+    this.slide(v.whoosh.gain.gain, h.mill * speed * beat ** 3 * 0.45, 0.05);
+    this.slide(v.whoosh.pan.pan, h.millSide * 0.8);
+
+    for (const s of this.surf) {
+      this.slide(s.pan.pan, h.surfSide * 0.55);
+      if (now < s.next) continue;
+      // One wave: it gathers, breaks bright, and hisses back down the sand.
+      const long = this.between(5.5, 9);
+      const loud = h.surf * this.between(0.45, 1);
+      const crest = now + long * 0.3;
+      const p = s.gain.gain;
+      p.cancelScheduledValues(now);
+      p.setTargetAtTime(loud * 0.95, now, long * 0.13);
+      p.setTargetAtTime(loud * 0.16, crest, long * 0.2);
+      const f = s.filter.frequency;
+      f.cancelScheduledValues(now);
+      f.setTargetAtTime(500 + 2300 * loud, now + long * 0.12, long * 0.07);
+      f.setTargetAtTime(480, crest, long * 0.24);
+      s.next = now + long;
+    }
+    this.creatures(now, h);
+    if (speed > 0.03 && Math.floor(turn / 0.8) !== this.lastTurn) {
+      this.lastTurn = Math.floor(turn / 0.8);
+      if (h.mill > 0.004) this.creak(h.mill * 1.6, h.millSide);
+    }
+  }
+
+  /** A plain tone whose pitch follows `path`, as pairs of seconds and hertz. */
+  private tone(
+    at: number, path: readonly (readonly [number, number])[], loud: number, side: number,
+    to: AudioNode, type: OscillatorType = 'sine', attack = 0.008,
+  ): void {
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    const p = this.ctx.createStereoPanner();
+    o.type = type;
+    p.pan.value = clamp(side, -1, 1);
+    o.frequency.setValueAtTime(path[0]![1], at);
+    for (const [t, hz] of path) if (t > 0) o.frequency.exponentialRampToValueAtTime(hz, at + t);
+    const end = at + path.at(-1)![0];
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(loud, at + attack);
+    g.gain.setTargetAtTime(0, Math.max(at + attack, end - 0.03), 0.018);
+    o.connect(g).connect(p).connect(to);
+    o.start(at);
+    o.stop(end + 0.12);
+  }
+
+  /** A burst of noise that dies away. */
+  private burst(
+    at: number, buffer: AudioBuffer, type: BiquadFilterType, hz: number, q: number,
+    loud: number, fade: number, side: number, to: AudioNode, slideTo = hz,
+  ): void {
+    const s = this.ctx.createBufferSource();
+    s.buffer = buffer;
+    const f = this.filter(type, hz, q);
+    if (slideTo !== hz) {
+      f.frequency.setValueAtTime(hz, at);
+      f.frequency.exponentialRampToValueAtTime(slideTo, at + fade * 3);
+    }
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(loud, at + Math.min(0.006, fade * 0.3));
+    g.gain.setTargetAtTime(0, at + Math.min(0.006, fade * 0.3), fade);
+    const p = this.ctx.createStereoPanner();
+    p.pan.value = clamp(side, -1, 1);
+    s.connect(f).connect(g).connect(p).connect(to);
+    s.start(at, this.rnd() * 4);
+    s.stop(at + fade * 7 + 0.05);
+  }
+
+  private creatures(now: number, h: Heard): void {
+    const out = this.outside;
+    if (now > this.nextBird) {
+      this.nextBird = now + this.between(0.6, 5) / (0.15 + h.birds);
+      if (h.birds > 0.04) this.song(now, this.between(0.012, 0.05) * Math.sqrt(h.birds), this.between(-0.9, 0.9), out);
+    }
+    if (now > this.nextGull) {
+      this.nextGull = now + this.between(7, 26);
+      if (h.gulls > 0.1) {
+        const side = this.between(-0.8, 0.8);
+        const far = this.between(0.01, 0.035) * h.gulls;
+        const base = this.between(780, 980);
+        let t = now;
+        const cries = 2 + Math.floor(this.rnd() * 4);
+        for (let i = 0; i < cries; i++) {
+          const long = this.between(0.22, 0.42);
+          this.tone(t, [[0, base], [long * 0.25, base * 1.42], [long, base * 0.9]], far, side, out, 'sawtooth', 0.03);
+          t += long + this.between(0.06, 0.18);
+        }
+      }
+    }
+    if (now > this.nextCricket) {
+      this.nextCricket = now + this.between(0.35, 0.8);
+      if (h.crickets > 0.05) {
+        const side = this.between(-1, 1);
+        const hz = 3900 + 500 * Math.abs(side);
+        const loud = 0.011 * h.crickets * this.between(0.4, 1);
+        for (let i = 0; i < 3; i++) this.tone(now + i * 0.045, [[0, hz], [0.026, hz * 0.98]], loud, side, out, 'triangle', 0.006);
+      }
+    }
+  }
+
+  /** Four made-up birds, each with its own way of singing. */
+  private song(at: number, loud: number, side: number, to: AudioNode): void {
+    const kind = Math.floor(this.rnd() * 4);
+    if (kind === 0) {
+      // A falling run of clear notes that ends in a flourish.
+      let hz = this.between(4200, 4900);
+      let t = at;
+      for (let i = 0; i < 6; i++) {
+        this.tone(t, [[0, hz * 1.08], [0.07, hz]], loud, side, to);
+        hz *= 0.93;
+        t += 0.115 - i * 0.008;
+      }
+      this.tone(t, [[0, hz], [0.05, hz * 1.5], [0.16, hz * 1.1]], loud, side, to);
+    } else if (kind === 1) {
+      // Two notes, over and over.
+      const hz = this.between(3300, 3900);
+      for (let i = 0; i < 4; i++) {
+        this.tone(at + i * 0.36, [[0, hz * 1.25], [0.11, hz * 1.22]], loud, side, to);
+        this.tone(at + i * 0.36 + 0.16, [[0, hz], [0.13, hz * 0.99]], loud * 0.9, side, to);
+      }
+    } else if (kind === 2) {
+      // A dry trill.
+      const hz = this.between(5000, 5900);
+      for (let i = 0; i < 14; i++) this.tone(at + i * 0.052, [[0, hz * 1.06], [0.032, hz * 0.9]], loud * 0.7 * Math.min(1, 0.3 + i * 0.1), side, to);
+    } else {
+      // A low, mellow whistle that thinks between phrases.
+      let t = at;
+      for (let i = 0; i < 4; i++) {
+        const hz = [1900, 2250, 2530, 2850, 1690][Math.floor(this.rnd() * 5)]!;
+        const long = this.between(0.12, 0.3);
+        this.tone(t, [[0, hz], [long * 0.6, hz * this.between(0.94, 1.12)], [long, hz]], loud * 1.2, side, to, 'sine', 0.02);
+        t += long + this.between(0.03, 0.12);
+      }
+    }
+  }
+
+  private creak(loud: number, side: number): void {
+    const now = this.ctx.currentTime;
+    const hz = this.between(110, 170);
+    const f = this.filter('bandpass', hz * 5, 4);
+    f.connect(this.inside);
+    this.tone(now, [[0, hz], [0.16, hz * 1.3], [0.3, hz * 1.05]], Math.min(0.12, loud * 0.12), side, f, 'sawtooth', 0.05);
+    this.burst(now + 0.02, this.brown, 'lowpass', 300, 1, Math.min(0.35, loud * 0.4), 0.05, side, this.inside);
+  }
+
+  /** `stride` is metres walked; a foot comes down for every 0.78 of them. */
+  walk(stride: number, on: Underfoot, speed: number, indoors: boolean): void {
+    const step = Math.floor(stride / 0.78);
+    if (step === this.lastStep) return;
+    this.lastStep = step;
+    if (speed < 0.4) return;
+    const now = this.ctx.currentTime;
+    const loud = 0.10 + 0.05 * clamp((speed - 2) / 4);
+    const side = step % 2 ? 0.12 : -0.12;
+    const to = this.inside;
+    const vary = this.between(0.88, 1.14);
+    if (on === 'grass') {
+      this.burst(now, this.white, 'bandpass', 2400 * vary, 0.6, loud * 0.8, 0.045, side, to, 1300);
+      this.burst(now, this.brown, 'lowpass', 190, 0.7, loud * 2.2, 0.03, side, to);
+    } else if (on === 'sand') {
+      this.burst(now, this.white, 'bandpass', 1100 * vary, 0.5, loud * 1.1, 0.06, side, to, 600);
+    } else if (on === 'path') {
+      for (let i = 0; i < 4; i++) this.burst(now + i * this.between(0.006, 0.02), this.white, 'bandpass', this.between(1800, 4200), 2.5, loud * 1.1, 0.012, side, to);
+      this.burst(now, this.brown, 'lowpass', 240, 0.8, loud * 2.6, 0.035, side, to);
+    } else if (on === 'water') {
+      this.burst(now, this.white, 'bandpass', 900 * vary, 1.2, loud * 1.7, 0.10, side, to, 2200);
+      this.burst(now + 0.09, this.white, 'bandpass', 1900 * vary, 1.5, loud * 0.8, 0.08, side, to, 900);
+    } else {
+      this.burst(now, this.brown, 'lowpass', 420 * vary, 1.5, loud * 4, 0.022, side, to);
+      this.burst(now, this.white, 'bandpass', 2600 * vary, 1, loud * 0.6, 0.012, side, to);
+      if (indoors) this.burst(now, this.pink, 'bandpass', 700, 1, loud * 0.7, 0.02, side, this.room);
+    }
+  }
+
+  thunder(near: number): void {
+    const now = this.ctx.currentTime + 0.02;
+    if (near > 0.45) this.burst(now, this.white, 'highpass', 900, 0.5, 0.25 * near, 0.07, 0, this.outside);
+    let t = now;
+    for (let i = 0; i < 6; i++) {
+      this.burst(t, this.brown, 'lowpass', 110 + 380 * near * this.between(0.5, 1), 0.6, (0.3 + 0.45 * near) * this.between(0.4, 1) * (1 - i * 0.12), this.between(0.35, 1.0), this.between(-0.5, 0.5), this.outside, 60);
+      t += this.between(0.15, 0.6);
+    }
+  }
+
+  /** Oak on oak. */
+  knock(): void {
+    const now = this.ctx.currentTime;
+    for (const [t, hz] of [[0, 260], [0.09, 210]] as const) {
+      this.tone(now + t, [[0, hz * 1.5], [0.02, hz], [0.09, hz * 0.96]], 0.16, 0, this.inside, 'triangle', 0.002);
+      this.burst(now + t, this.pink, 'bandpass', 900, 2, 0.3, 0.015, 0, this.inside);
+    }
+  }
+
+  /** A few plucked notes: three for a new place, more for a machine that runs again. */
+  chime(good: boolean): void {
+    const now = this.ctx.currentTime + 0.05;
+    const notes = good ? [0, 7, 12, 16, 19, 24] : [0, 7, 14];
+    notes.forEach((n, i) => {
+      const hz = 196 * 2 ** (n / 12);
+      const at = now + i * (good ? 0.21 : 0.26);
+      const loud = 0.07;
+      for (const [k, part] of [[1, 1], [2, 0.4], [3, 0.16], [4.02, 0.07]] as const) {
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.frequency.value = hz * k;
+        g.gain.setValueAtTime(0, at);
+        g.gain.linearRampToValueAtTime(loud * part, at + 0.006);
+        g.gain.setTargetAtTime(0, at + 0.006, 0.9 / k);
+        o.connect(g);
+        g.connect(this.inside);
+        g.connect(this.room);
+        o.start(at);
+        o.stop(at + 6 / k);
+      }
+    });
+  }
+}

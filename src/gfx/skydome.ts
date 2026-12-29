@@ -1,16 +1,17 @@
 import * as THREE from 'three';
+import { CLOUD_LAYER, cloudUniforms } from './clouds.ts';
 import { makeMaterial } from './globals.ts';
 
 /** Draws the sky itself behind everything: air, sun, moon and stars. */
-export function makeSkyDome(cloudGlsl = 'vec4 cloudLayer(vec3 d){ return vec4(0.,0.,0.,1.); }'): THREE.Mesh {
+export function makeSkyDome(): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
   const material = makeMaterial({
     name: 'sky',
-    uniforms: { uInvView: { value: new THREE.Matrix4() } },
+    uniforms: { ...cloudUniforms, uInvView: { value: new THREE.Matrix4() } },
     vertex: /* glsl */ `uniform mat4 uInvView; out vec3 vDir;
       void main(){ gl_Position=vec4(position.xy,1.,1.); vec4 q=uInvView*vec4(position.xy,1.,1.); vDir=q.xyz/q.w-uCamPos; }`,
-    fragment: /* glsl */ `in vec3 vDir; layout(location=0) out vec4 o; ${cloudGlsl}
+    fragment: /* glsl */ `in vec3 vDir; layout(location=0) out vec4 o; ${CLOUD_LAYER}
       vec3 stars(vec3 d){
         /* The sky turns once a day about a pole in the north. */
         vec3 pole=normalize(vec3(0.,.829,-.559)); float a=atan(uSunDir.x,-uSunDir.y);
@@ -28,7 +29,7 @@ export function makeSkyDome(cloudGlsl = 'vec4 cloudLayer(vec3 d){ return vec4(0.
         vec4 cl=cloudLayer(d); float open=smoothstep(-.01,.12,d.y);
         if(uNight>.02) c+=stars(d)*uNight*open*cl.a;
         float s=dot(d,uSunDir); float disc=smoothstep(.99996,.999982,s); vec3 q=d-uSunDir*s; float limb=sqrt(max(0.,1.-dot(q,q)/.00008));
-        c+=uSunColor*disc*(60.+90.*limb)*cl.a*smoothstep(-.004,.0,d.y);
+        c+=uSunColor*disc*(60.+90.*limb)*cl.a*smoothstep(.08,.6,cl.a)*smoothstep(-.004,.0,d.y);
         /* The moon is a small lit ball, so its phase is always right. */
         const float R=.0165; float m=dot(d,uMoonDir); if(m>.99&&d.y>-.01){ vec3 x=normalize(cross(uMoonDir,vec3(0.,1.,0.))),y=cross(x,uMoonDir); vec2 e=vec2(dot(d,x),dot(d,y))/R; float r2=dot(e,e);
           if(r2<1.){ vec3 n=x*e.x+y*e.y-uMoonDir*sqrt(1.-r2); float lit=smoothstep(-.03,.18,dot(n,uSunDir)); float sea=vfbm(e*2.1+7.); float cr=vfbm(e*7.+3.); float al=mix(.45,1.,smoothstep(.36,.6,sea))*(.8+.35*cr);

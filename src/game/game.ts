@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { smoothstep } from '../core/math.ts';
+import { Ears, type Heard } from '../audio/ears.ts';
+import type { Sound } from '../audio/sound.ts';
 import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
 import { makeLandmarks } from '../gfx/landmarks.ts';
@@ -13,7 +16,11 @@ import { millSolids } from './mill.ts';
 import { Player } from './player.ts';
 import { Pacer, type Quality } from './quality.ts';
 import { storeSave, type Save } from './save.ts';
+import { Mood } from './weather.ts';
 import { pickDeed, Story, type Deed } from './story.ts';
+
+/** Which way the clouds sail. */
+const DRIFT = { x: 0.6, z: -0.8 } as const;
 
 /** What the game tells the page to show. */
 export interface Watcher {
@@ -30,6 +37,12 @@ export class Game {
   readonly solids: Solids;
   readonly story: Story;
   readonly millModel: MillModel;
+  readonly mood: Mood;
+  readonly ears: Ears;
+  /** Null until the player has pressed something, as browsers ask. */
+  sound: Sound | null = null;
+  private heard: Heard | null = null;
+  private sinceHeard = 0;
   watcher: Watcher | null = null;
   /** Hours since midnight before the first day. You land in the morning. */
   hours = 8.4;
@@ -66,6 +79,8 @@ export class Game {
       push: (x, z, y, radius) => this.solids.push(x, z, y, radius),
     }, save?.x ?? start.x, save?.z ?? start.z, save?.yaw ?? 0.62);
     if (save) this.hours = save.hours;
+    this.mood = new Mood(this.hours);
+    this.ears = new Ears(this.ground, this.engine.plants);
     this.fit();
     addEventListener('resize', () => this.fit());
   }
@@ -114,8 +129,8 @@ export class Game {
     this.time += dt;
     this.hours += (dt * 24 * this.clockRate) / DAY_SECONDS;
     G.uTime.value = this.time;
+    this.weather(dt);
     const wind = G.uWind.value;
-    wind.w += dt * (3 + 9 * wind.z);
     const [dx, dy] = this.input.takeTurn();
     if (!this.paused) {
       this.player.look(dx, dy);
@@ -126,6 +141,7 @@ export class Game {
     if (!this.paused) {
       this.story.step(dt, this.player.x, this.player.z, wind.z, from);
       this.meddle(dt);
+      this.listen(dt);
     }
     this.millModel.update(this.story.mill, this.story.taken, G.uNight.value);
     this.light();
@@ -135,6 +151,28 @@ export class Game {
       this.sinceSave = 0;
       this.store();
     }
+  }
+
+  /** Hands the weather to everything that draws it. */
+  private weather(dt: number): void {
+    const { mood } = this;
+    mood.step(dt, this.hours);
+    const { air } = mood;
+    const [x, z] = [Math.cos(mood.angle), Math.sin(mood.angle)];
+    G.uWind.value.set(x, z, air.wind, 0);
+    const run = dt * (3 + 9 * air.wind);
+    G.uRun.value.x += x * run;
+    G.uRun.value.y += z * run;
+    // The clouds slide the other way through their pattern. They keep one heading, or far ones would swing round.
+    const drift = 0.35 + this.hours * 0.42;
+    G.uCloudMove.value.set(-DRIFT.x * drift, -DRIFT.z * drift);
+    G.uCloud.value.set(air.cover, air.tall, air.dense, air.cirrus);
+    G.uRain.value = air.rain;
+    G.uWet.value = mood.wet;
+    G.uHaze.value = air.haze;
+    G.uMist.value.set(air.mist, 5, 24 + air.rain * 60, smoothstep(0.0022, 0.0045, air.mist + air.rain * 0.004));
+    G.uFlash.value.set(Math.cos(mood.flashAngle), Math.sin(mood.flashAngle), 0, mood.flash * 5);
+    this.engine.gloom = smoothstep(0.45, 0.95, air.cover) * (1 - 0.45 * air.thunder);
   }
 
   /** The deed in reach, if any. */
@@ -149,9 +187,32 @@ export class Game {
     if (input.took('KeyQ')) story.hand++;
     const deed = this.reach();
     this.watcher?.offer(deed?.label ?? null);
-    if (deed && (deed.hold ? input.held('KeyE') : input.took('KeyE'))) deed.act(dt);
-    for (const t of story.tell.splice(0)) this.watcher?.say(t.text, t.good);
-    if (story.arrived) this.watcher?.arrive(story.arrived);
+    if (deed && (deed.hold ? input.held('KeyE') : input.took('KeyE'))) {
+      deed.act(dt);
+      if (!deed.hold) this.sound?.knock();
+    }
+    for (const t of story.tell.splice(0)) {
+      this.watcher?.say(t.text, t.good);
+      if (t.good && story.mill.state.mended) this.sound?.chime(true);
+    }
+    if (story.arrived) {
+      this.watcher?.arrive(story.arrived);
+      this.sound?.chime(false);
+    }
+  }
+
+  private listen(dt: number): void {
+    const { sound, player: p, mood } = this;
+    if (!sound) return;
+    const mill = this.story.mill;
+    this.sinceHeard += dt;
+    if (!this.heard || this.sinceHeard > 0.12) {
+      this.heard = this.ears.hear(p.x, p.eye, p.z, p.yaw, mood.air, G.uSunDir.value.y, mill);
+      this.sinceHeard = 0;
+    }
+    sound.update(dt, this.heard, mill.sails, mill.speed, mill.state.nut !== null && mill.state.wallower !== null);
+    if (p.grounded) sound.walk(p.stride, this.ears.underfoot(p.x, p.y, p.z, this.waterAt(p.x, p.z)), Math.hypot(p.vx, p.vz), this.heard.walls > 0);
+    if (mood.thunder !== null) sound.thunder(mood.thunder);
   }
 
   private light(): void {
