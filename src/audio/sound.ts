@@ -27,6 +27,7 @@ export class Sound {
   private gust = 0;
   private lastTurn = 0;
   private lastStep = 0;
+  private lastTick = 0;
 
   constructor(ctx: BaseAudioContext) {
     this.ctx = ctx;
@@ -350,6 +351,17 @@ export class Sound {
       this.burst(t, this.brown, 'lowpass', 110 + 380 * near * this.between(0.5, 1), 0.6, (0.3 + 0.45 * near) * this.between(0.4, 1) * (1 - i * 0.12), this.between(0.35, 1.0), this.between(-0.5, 0.5), this.outside, 60);
       t += this.between(0.15, 0.6);
     }
+  }
+
+  /** One beat of the light's clockwork, for every notch that the lens moves round. */
+  tick(turn: number, loud: number): void {
+    const beat = Math.floor(turn / 0.13);
+    if (beat === this.lastTick) return;
+    this.lastTick = beat;
+    if (loud < 0.02) return;
+    const now = this.ctx.currentTime;
+    this.burst(now, this.white, 'bandpass', beat % 2 ? 2900 : 2300, 9, 0.5 * loud, 0.008, 0.1, this.inside);
+    this.burst(now, this.pink, 'bandpass', 520, 4, 0.22 * loud, 0.014, 0.1, this.room);
   }
 
   /** Oak on oak. */

@@ -1,4 +1,5 @@
 import { HALF, place } from '../world/layout.ts';
+import { newLight, NOTCHES, type LightState } from './light.ts';
 import { newMill, type MillState } from './mill.ts';
 
 /** Everything that is remembered between visits. */
@@ -6,6 +7,8 @@ export interface Save {
   version: 1;
   hours: number;
   x: number;
+  /** Height of the feet: which storey you are on. Older saves do not have it. */
+  y: number | null;
   z: number;
   yaw: number;
   /** Wheels picked up but not fitted, by their teeth. */
@@ -13,8 +16,15 @@ export interface Save {
   /** Wheels that no longer lie where they were found. */
   taken: number[];
   places: string[];
+  /** Things for the lighthouse: all that were picked up, and those still in your bag. */
+  found: Thing[];
+  bag: Thing[];
+  light: LightState;
   mill: MillState;
 }
+
+export const THINGS = ['oil', 'panel'] as const;
+export type Thing = (typeof THINGS)[number];
 
 const KEY = 'tidewright.save';
 /** Every pinion on the island. The puzzle needs each one exactly once. */
@@ -48,10 +58,24 @@ export function readSave(text: string | null): Save | null {
   const z = number(raw.z, -HALF, HALF, NaN);
   const lost = Number.isNaN(x + z);
   const mended = m.mended === true && nut === 18 && wallower === 32;
+  const l = (typeof raw.light === 'object' && raw.light !== null ? raw.light : newLight()) as Partial<LightState>;
+  // A thing is lying where it was, in your bag, or in the lamp room.
+  const placed = { oil: l.oil === true, panel: l.panel === true };
+  const has = (list: unknown, t: Thing): boolean => Array.isArray(list) && list.includes(t);
+  const bag = THINGS.filter((t) => has(raw.bag, t) && !placed[t]);
+  const lit = l.lit === true && placed.oil;
+  const notch = Math.floor(number(l.notch, 0, NOTCHES.length - 1, 0));
+  const light: LightState = {
+    ...placed, lit, notch, wound: number(l.wound, 0, 1, 0), mended: l.mended === true && lit && placed.panel && NOTCHES[notch] === 10,
+  };
   return {
     version: 1,
+    found: THINGS.filter((t) => placed[t] || bag.includes(t)),
+    bag,
+    light,
     hours: number(raw.hours, 0, 1e7, 8.4),
     x: lost ? START.x : x,
+    y: lost || typeof raw.y !== 'number' || !Number.isFinite(raw.y) || Math.abs(raw.y) > 500 ? null : raw.y,
     z: lost ? START.z : z,
     yaw: number(raw.yaw, -10, 10, 0),
     carried,

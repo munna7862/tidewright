@@ -4,7 +4,7 @@ import { Ears } from '../src/audio/ears.ts';
 import { heavens } from '../src/game/clock.ts';
 import { Mill, newMill } from '../src/game/mill.ts';
 import { airAt, forecast, KINDS, Mood, spell, SPELL, windAngle, type Air } from '../src/game/weather.ts';
-import { MILL, place } from '../src/world/layout.ts';
+import { LIGHT, MILL, place } from '../src/world/layout.ts';
 import { scatter } from '../src/world/scatter.ts';
 import { buildTerrain, Ground } from '../src/world/terrain.ts';
 
@@ -109,6 +109,15 @@ test('left is left: the sea south of the bay changes sides as you turn', () => {
   const west = at('landing', 10, KINDS.fair, Math.PI / 2);
   assert.ok(east.surfSide > 0.3, `facing east the sea is on the right: ${east.surfSide}`);
   assert.ok(west.surfSide < -0.3, `${west.surfSide}`);
+});
+
+test('walls muffle the wind, in the mill and up the tower, but not on the gallery', () => {
+  const near = (x: number, y: number, z: number) => ears.hear(x, y, z, 0, KINDS.fair, 0.5, mill);
+  assert.equal(near(MILL.x + 1, MILL.y + 1.7, MILL.z).walls, 1);
+  assert.equal(near(LIGHT.x + 1.5, LIGHT.y + 11.7, LIGHT.z).walls, 1);
+  assert.equal(near(LIGHT.x + 2.9, LIGHT.y + 22.7, LIGHT.z).walls, 0);
+  assert.equal(near(LIGHT.x + 5, LIGHT.y + 1.7, LIGHT.z).walls, 0);
+  assert.ok(near(LIGHT.x + 1.5, LIGHT.y + 22.7, LIGHT.z).clock > 0.8);
 });
 
 test('feet know what they walk on', () => {

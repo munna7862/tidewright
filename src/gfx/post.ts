@@ -95,6 +95,8 @@ export class Post {
   /** 1 open, 0 black: used to fade in and out. */
   blink = 1;
   occlusion = true;
+  /** Light in the air, added once the haze is in: a scene whose `userData.depth` wants the picture's depth. */
+  beams: THREE.Scene | null = null;
 
   resize(width: number, height: number): void {
     for (const t of [this.volume, this.volumeSoft, this.thickSoft, this.occ, this.occSoft, this.air, this.graded, ...this.chain, ...this.rise]) t?.dispose();
@@ -135,6 +137,11 @@ export class Post {
     }
     this.compositePass.set('uScene', scene).set('uVolume', this.volumeSoft.texture)
       .set('uThick', this.thickSoft.texture).set('uOcc', this.occSoft.texture).render(renderer, this.air);
+    if (this.beams?.visible) {
+      (this.beams.userData.depth as { value: THREE.Texture | null }).value = depth;
+      renderer.setRenderTarget(this.air);
+      renderer.render(this.beams, camera);
+    }
     let from = this.air.texture;
     this.chain.forEach((t, i) => {
       this.downPass.set('uSource', from).set('uFirst', i === 0 ? 1 : 0).render(renderer, t);

@@ -5,6 +5,7 @@ import type { Sound } from '../audio/sound.ts';
 import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
 import { makeLandmarks } from '../gfx/landmarks.ts';
+import { LightModel } from '../gfx/lightModel.ts';
 import { LANTERN, MillModel } from '../gfx/millModel.ts';
 import { MILL, place } from '../world/layout.ts';
 import { Solids } from '../world/scatter.ts';
@@ -12,6 +13,7 @@ import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
 import { Input } from './input.ts';
+import { lightSolids } from './light.ts';
 import { millSolids } from './mill.ts';
 import { Player } from './player.ts';
 import { Pacer, type Quality } from './quality.ts';
@@ -37,6 +39,7 @@ export class Game {
   readonly solids: Solids;
   readonly story: Story;
   readonly millModel: MillModel;
+  readonly lightModel: LightModel;
   readonly mood: Mood;
   readonly ears: Ears;
   /** Null until the player has pressed something, as browsers ask. */
@@ -69,17 +72,21 @@ export class Game {
     this.solids = new Solids(this.engine.plants.solids);
     this.story = new Story(save);
     this.millModel = new MillModel(this.ground);
+    this.lightModel = new LightModel(this.ground);
     const marks = makeLandmarks(this.ground, this.solids);
-    this.engine.built.add(this.millModel.group, marks.group);
-    this.engine.builtShadows.add(this.millModel.shadows, marks.shadows);
+    this.engine.built.add(this.millModel.group, this.lightModel.group, marks.group);
+    this.engine.builtShadows.add(this.millModel.shadows, this.lightModel.shadows, marks.shadows);
     millSolids(this.solids);
+    lightSolids(this.solids);
+    // Beams are light in the air, so they come after everything else.
+    this.engine.post.beams = this.lightModel.beams;
 
     const start = place('landing');
     this.player = new Player({
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
       water: (x, z) => this.waterAt(x, z),
       push: (x, z, y, radius) => this.solids.push(x, z, y, radius),
-    }, save?.x ?? start.x, save?.z ?? start.z, save?.yaw ?? 0.62);
+    }, save?.x ?? start.x, save?.z ?? start.z, save?.yaw ?? 0.62, save?.y ?? undefined);
     if (save) this.hours = save.hours;
     this.mood = new Mood(this.hours);
     this.ears = new Ears(this.ground, this.engine.plants);
@@ -103,8 +110,9 @@ export class Game {
 
   snapshot(): Save {
     return {
-      version: 1, hours: this.hours, x: this.player.x, z: this.player.z, yaw: this.player.yaw,
+      version: 1, hours: this.hours, x: this.player.x, y: this.player.y, z: this.player.z, yaw: this.player.yaw,
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
+      found: this.story.found, bag: this.story.bag, light: this.story.light.state,
     };
   }
 
@@ -146,6 +154,7 @@ export class Game {
       this.listen(dt);
     }
     this.millModel.update(this.story.mill, this.story.taken, G.uNight.value);
+    this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);
     this.light();
     this.input.endFrame();
     this.sinceSave += dt;
@@ -197,7 +206,7 @@ export class Game {
     }
     for (const t of story.tell.splice(0)) {
       this.watcher?.say(t.text, t.good);
-      if (t.good && story.mill.state.mended) this.sound?.chime(true);
+      if (t.mended) this.sound?.chime(true);
     }
     if (story.arrived) {
       this.watcher?.arrive(story.arrived);
@@ -215,12 +224,14 @@ export class Game {
       this.sinceHeard = 0;
     }
     sound.update(dt, this.heard, mill.sails, mill.speed, mill.state.nut !== null && mill.state.wallower !== null);
+    sound.tick(this.story.light.turn, this.heard.clock);
     if (p.grounded) sound.walk(p.stride, this.ears.underfoot(p.x, p.y, p.z, this.waterAt(p.x, p.z)), Math.hypot(p.vx, p.vz), this.heard.walls > 0);
     if (mood.thunder !== null) sound.thunder(mood.thunder);
   }
 
   private light(): void {
     this.engine.lamp(0, MILL.x + LANTERN.x, MILL.y + LANTERN.y, MILL.z + LANTERN.z, 9, 9);
+    this.lightModel.lamps(this.engine, this.story.light, this.engine.camera.position);
   }
 
   placeCamera(): void {
