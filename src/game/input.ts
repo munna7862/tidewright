@@ -5,6 +5,7 @@ export class Input {
   private readonly down = new Set<string>();
   private readonly pressed = new Set<string>();
   private dragging = false;
+  private settling = 0;
   private turn: [number, number] = [0, 0];
   private readonly canvas: HTMLCanvasElement;
   sensitivity = 0.0022;
@@ -20,7 +21,11 @@ export class Input {
       if (this.active && (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Tab')) e.preventDefault();
     });
     addEventListener('keyup', (e) => this.down.delete(e.code));
-    addEventListener('blur', () => this.down.clear());
+    addEventListener('blur', () => {
+      this.down.clear();
+      this.dragging = false;
+    });
+    document.addEventListener('pointerlockchange', () => (this.settling = 2));
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.active || e.button !== 0) return;
       this.pressed.add('Click');
@@ -32,8 +37,8 @@ export class Input {
     addEventListener('pointerup', () => (this.dragging = false));
     addEventListener('pointermove', (e) => {
       if (!this.active || (!this.locked && !this.dragging)) return;
-      // Some browsers report one huge jump when the mouse is first captured.
-      if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+      // Some browsers report one huge jump just after the mouse is captured.
+      if (this.settling > 0 && this.settling-- && Math.hypot(e.movementX, e.movementY) > 200) return;
       const k = this.sensitivity * (this.locked ? 1 : 2);
       this.turn[0] += e.movementX * k;
       this.turn[1] += e.movementY * k;
@@ -86,7 +91,7 @@ export class Input {
       forward: axis(this.held('KeyW', 'ArrowUp'), this.held('KeyS', 'ArrowDown')),
       side: axis(this.held('KeyD', 'ArrowRight'), this.held('KeyA', 'ArrowLeft')),
       run: this.held('ShiftLeft', 'ShiftRight'),
-      jump: this.held('Space'),
+      jump: this.held('Space') || this.took('Space'),
     };
   }
 }

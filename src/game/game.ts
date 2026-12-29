@@ -5,7 +5,7 @@ import { Ground, type Terrain } from '../world/terrain.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
 import { Input } from './input.ts';
 import { Player } from './player.ts';
-import type { Quality } from './quality.ts';
+import { Pacer, type Quality } from './quality.ts';
 
 export class Game {
   readonly engine: Engine;
@@ -19,9 +19,8 @@ export class Game {
   /** How fast the sun moves; 0 stops it. */
   clockRate = 1;
   private last = 0;
-  private slow = 0;
+  readonly pacer = new Pacer();
   private readonly canvas: HTMLCanvasElement;
-  fps = 60;
 
   constructor(canvas: HTMLCanvasElement, terrain: Terrain, quality: Quality) {
     this.canvas = canvas;
@@ -38,32 +37,21 @@ export class Game {
   }
 
   private fit(): void {
-    this.engine.resize(this.canvas.clientWidth, this.canvas.clientHeight, Math.min(devicePixelRatio, 2));
+    this.engine.resize(this.canvas.clientWidth, this.canvas.clientHeight, Math.min(devicePixelRatio, 2) * this.pacer.ease);
   }
 
   start(): void {
     this.last = performance.now();
     const frame = (now: number): void => {
+      if (this.engine.lost) return;
       requestAnimationFrame(frame);
       const real = (now - this.last) / 1000;
       this.last = now;
-      this.pace(real);
+      if (this.pacer.tick(real)) this.fit();
       this.step(Math.min(real, 0.1));
       this.engine.render(heavens(this.hours));
     };
     requestAnimationFrame(frame);
-  }
-
-  /** Draws fewer pixels when frames come late, and more again when there is time to spare. */
-  private pace(real: number): void {
-    if (real > 0.5) return;
-    this.fps += (1 / Math.max(real, 0.001) - this.fps) * 0.05;
-    this.slow += real;
-    if (this.slow < 1.5) return;
-    this.slow = 0;
-    const e = this.engine.easing;
-    if (this.fps < 40 && this.engine.setEase(e * 0.88)) this.fit();
-    else if (this.fps > 57 && e < 1 && this.engine.setEase(e * 1.06)) this.fit();
   }
 
   step(dt: number): void {

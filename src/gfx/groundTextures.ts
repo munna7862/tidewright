@@ -1,13 +1,10 @@
 import * as THREE from 'three';
-import { Pass } from './pass.ts';
+import { makeTarget, Pass } from './pass.ts';
 
 /** Order of the layers in both texture arrays. */
 export const LAYERS = ['turf', 'moor', 'earth', 'sand', 'rock', 'shingle'] as const;
 
-/**
- * Paints the ground materials. `matAt` gives colour, height and roughness for a
- * point on a tile that repeats; the second pass turns height into normals.
- */
+/** The ground materials: colour, height and roughness for a point on a tile that repeats. */
 const MATERIALS = /* glsl */ `
 struct Mat{ vec3 a; float h; float r; };
 Mat turf(vec2 u){ vec2 p=u*8.; float clump=tfbm(p,8.,1.,5)*.5+.5; float blade=0.;
@@ -27,14 +24,16 @@ Mat rock(vec2 u){ vec2 q=u*4.+.35*vec2(tfbm(u*4.,4.,31.,4),tfbm(u*4.,4.,32.,4));
   float li=smoothstep(.56,.72,tfbm(u*11.,11.,40.,5)*.5+.5); a=mix(a,vec3(.36,.37,.27),li*.42); float ye=smoothstep(.70,.80,tfbm(u*15.,15.,43.,4)*.5+.5); a=mix(a,vec3(.42,.30,.07),ye*.5); return Mat(a,h,.86); }
 Mat shingle(vec2 u){ vec3 w=tworley(u*11.,11.,51.); vec3 w2=tworley(u*25.,25.,52.); float a1=smoothstep(.55,.15,w.x),a2=smoothstep(.5,.15,w2.x)*.55; bool big=a1>a2; float id=big?w.z:w2.z; float h=max(sqrt(a1),sqrt(a2)*.6); float n=tfbm(u*40.,40.,53.,3)*.5+.5;
   vec3 a=mix(vec3(.13,.13,.135),vec3(.42,.39,.35),id*id); a=mix(a,vec3(.33,.22,.17),step(.82,fract(id*7.3))); a*=.65+.5*n; a*=mix(.28,1.,smoothstep(.05,.5,h)); return Mat(a,h,.72); }
-uniform int uLayer;
-Mat matAt(vec2 u){ if(uLayer==0)return turf(u); if(uLayer==1)return moor(u); if(uLayer==2)return earth(u); if(uLayer==3)return sand(u); if(uLayer==4)return rock(u); return shingle(u); }
 `;
 
-const COLOUR = `${MATERIALS} out vec4 o; void main(){ Mat m=matAt(vUv); o=vec4(sqrt(clamp(m.a,0.,1.)),clamp(m.h,0.,1.)); }`;
-const SHAPE = `${MATERIALS} out vec4 o; uniform float uTexel; uniform float uBump;
-void main(){ Mat m=matAt(vUv); float x=matAt(vUv+vec2(uTexel,0.)).h-matAt(vUv-vec2(uTexel,0.)).h, y=matAt(vUv+vec2(0.,uTexel)).h-matAt(vUv-vec2(0.,uTexel)).h;
-  float s=uBump/(2.*uTexel); vec3 n=normalize(vec3(-x*s,-y*s,1.)); float hollow=smoothstep(.0,.55,m.h); o=vec4(n.xy*.5+.5,m.r,mix(.45,1.,hollow)); }`;
+/** Colour in one picture, height and roughness in another. One small program per material. */
+const paint = (name: string): string => `${MATERIALS} layout(location=0) out vec4 o; layout(location=1) out vec4 oh;
+void main(){ Mat m=${name}(vUv); o=vec4(sqrt(clamp(m.a,0.,1.)),clamp(m.h,0.,1.)); oh=vec4(m.h,m.r,0.,1.); }`;
+const COPY = 'out vec4 o; uniform sampler2D uFrom; void main(){ o=texelFetch(uFrom,ivec2(gl_FragCoord.xy),0); }';
+const SHAPE = /* glsl */ `out vec4 o; uniform sampler2D uFrom; uniform float uBump;
+void main(){ ivec2 p=ivec2(gl_FragCoord.xy),n=textureSize(uFrom,0);
+  #define H(a,b) texelFetch(uFrom,(p+ivec2(a,b)+n)%n,0).r
+  vec2 m=texelFetch(uFrom,p,0).rg; float s=uBump*float(n.x)*.5; vec3 v=normalize(vec3((H(-1,0)-H(1,0))*s,(H(0,-1)-H(0,1))*s,1.)); o=vec4(v.xy*.5+.5,m.g,mix(.45,1.,smoothstep(0.,.55,m.r))); }`;
 
 /** How deep each material is, as a part of its tile's width. */
 const BUMP = [0.03, 0.045, 0.014, 0.0045, 0.055, 0.024];
@@ -43,25 +42,25 @@ export function bakeGroundTextures(renderer: THREE.WebGLRenderer, size: number, 
   colour: THREE.Texture;
   shape: THREE.Texture;
 } {
-  const make = (): THREE.WebGLArrayRenderTarget => {
-    const t = new THREE.WebGLArrayRenderTarget(size, size, LAYERS.length, {
-      depthBuffer: false, generateMipmaps: true, type: THREE.UnsignedByteType, format: THREE.RGBAFormat,
-      minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
-      wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy,
-    });
-    return t;
-  };
+  const make = (): THREE.WebGLArrayRenderTarget => new THREE.WebGLArrayRenderTarget(size, size, LAYERS.length, {
+    depthBuffer: false, generateMipmaps: true, type: THREE.UnsignedByteType, format: THREE.RGBAFormat,
+    minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
+    wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy,
+  });
   const colour = make();
   const shape = make();
-  const layer = { value: 0 };
-  const bump = { value: 0 };
-  const colourPass = new Pass('ground colour', COLOUR, { uLayer: layer });
-  const shapePass = new Pass('ground shape', SHAPE, { uLayer: layer, uBump: bump, uTexel: { value: 1 / size } });
-  LAYERS.forEach((_, i) => {
-    layer.value = i;
-    bump.value = BUMP[i]!;
-    colourPass.render(renderer, colour, i);
-    shapePass.render(renderer, shape, i);
+  const sketch = makeTarget(size, size, { count: 2, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  const copy = new Pass('ground colour', COPY, { uFrom: { value: sketch.textures[0] } });
+  const relief = new Pass('ground shape', SHAPE, { uFrom: { value: sketch.textures[1] }, uBump: { value: 0 } });
+  LAYERS.forEach((name, i) => {
+    const pass = new Pass(`paint ${name}`, paint(name));
+    pass.render(renderer, sketch);
+    copy.render(renderer, colour, i);
+    relief.set('uBump', BUMP[i]!).render(renderer, shape, i);
+    pass.material.dispose();
   });
+  sketch.dispose();
+  copy.material.dispose();
+  relief.material.dispose();
   return { colour: colour.texture, shape: shape.texture };
 }

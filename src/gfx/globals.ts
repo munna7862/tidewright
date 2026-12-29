@@ -98,7 +98,7 @@ float keyShade(vec3 p,vec3 n,vec2 frag){ float g=groundShade(p+n*.4)*cloudShade(
 struct Surface{ vec3 albedo; vec3 normal; float rough; float metal; float ao; float thin; vec3 glow; };
 float ggx(float nh,float a){ float a2=a*a,d=nh*nh*(a2-1.)+1.; return a2/(PI*d*d); }
 float smith(float nv,float nl,float a){ float k=a*a; return .5/(nl*sqrt(nv*nv*(1.-k)+k)+nv*sqrt(nl*nl*(1.-k)+k)+1e-5); }
-vec3 fres(vec3 f0,float c){ return f0+(1.-f0)*pow(1.-c,5.); }
+vec3 fres(vec3 f0,float c){ return f0+(1.-f0)*pow(clamp(1.-c,0.,1.),5.); }
 vec3 envBrdf(vec3 f0,float r,float nv){ vec4 q=r*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a=min(q.x*q.x,exp2(-9.28*nv))*q.x+q.y; vec2 ab=vec2(-1.04,1.04)*a+q.zw; return f0*ab.x+ab.y; }
 vec3 lobe(Surface s,vec3 v,vec3 l,vec3 f0){ vec3 h=normalize(v+l); float nl=max(dot(s.normal,l),0.),nv=max(dot(s.normal,v),1e-3),nh=max(dot(s.normal,h),0.),vh=max(dot(v,h),0.);
   float a=max(s.rough*s.rough,.03); vec3 F=fres(f0,vh); vec3 d=s.albedo*(1.-s.metal)/PI*(1.-F);

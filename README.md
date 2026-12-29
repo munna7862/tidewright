@@ -35,7 +35,9 @@ If it runs slowly, add `?quality=medium` or `?quality=low` to the address. `?qua
 npm test            # checks the island and the rules of the game
 npm run typecheck
 npm run build       # makes dist/, a folder any web server can serve
-npm run smoke       # plays the built game in Chrome for a moment
+npm run smoke       # plays the built game in Chrome for a moment (build first)
 npm run shoot       # takes pictures from fixed spots into shots/
 npm run map         # draws the island from above into shots/map.png
 ```
+
+`smoke` and `shoot` need Chrome installed, or `CHROME` set to the path of a Chromium.

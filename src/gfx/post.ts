@@ -39,7 +39,7 @@ void main(){ vec3 c=textureLod(uScene,vUv,0.).rgb; float d=textureLod(uDepth,vUv
     float h0=max(uCamPos.y,0.),h1=max(p.y,0.); float k=(h1-h0)/320.; float avg=exp(-h0/320.)*(abs(k)>1e-3?(1.-exp(-k))/k:1.);
     vec3 t=exp(-vec3(.95,1.2,1.75)*1.25e-4*(.45+.55*uHaze)*avg*len); t*=1.-smoothstep(4200.,9500.,len);
     vec3 f=textureLod(uSkyLut,skyUv(normalize(vec3(r.x,max(r.y,.012),r.z))),0.).rgb; c=c*t+f*(1.-t)*mix(.42,1.,vol.a); }
-  c=c*T+vol.rgb; o=vec4(max(c,0.),1.); }`;
+  c=c*T+vol.rgb; if(any(isnan(c))||any(isinf(c))) c=vec3(0.); o=vec4(max(c,0.),1.); }`;
 
 const DOWN = /* glsl */ `out vec4 o; uniform sampler2D uSource; uniform float uFirst;
 vec3 t(vec2 u){ vec3 c=textureLod(uSource,u,0.).rgb; if(uFirst>.5){ c=min(c,vec3(60.)); c/=1.+max(c.r,max(c.g,c.b))*.02; } return c; }

@@ -19,21 +19,23 @@ vec3 grassTint(vec2 p,float y,float moist){ float a=vfbm(p*.012),b=vfbm(p*.047+3
 const VERTEX = /* glsl */ `
 in vec3 aPatch; uniform vec2 uRange;
 out vec3 vPos;
-void main(){ float size=aPatch.z; vec2 g=position.xy; vec2 w=aPatch.xy+g*size; float y=groundHeight(w);
-  /* Slide towards the coarser grid with distance, so patches meet without cracks. */
-  float level=log2(size/uRange.y); float far=uRange.x*exp2(level); float d=distance(vec3(w.x,y,w.y),uCamPos);
-  float k=clamp((d/far-.72)/.26,0.,1.); vec2 odd=fract(g*${GRID.toFixed(1)}*.5)*2./${GRID.toFixed(1)}; w-=odd*k*size; y=groundHeight(w);
-  vPos=vec3(w.x,y,w.y); gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.); }`;
+void main(){ float size=aPatch.z; vec2 cell=floor(position.xy*${GRID.toFixed(1)}+.5); float level=log2(size/uRange.y),stride=1.;
+  /* Slide towards coarser and coarser grids with distance, so neighbours always meet. */
+  for(int i=0;i<3;i++){ float far=uRange.x*exp2(level+float(i)); vec2 q=aPatch.xy+cell/${GRID.toFixed(1)}*size; float d=distance(vec3(q.x,groundHeight(q),q.y),uCamPos);
+    float k=clamp((d/far-.72)/.26,0.,1.); cell-=mod(cell,2.*stride)*k; if(k<1.)break; stride*=2.; }
+  vec2 w=aPatch.xy+cell/${GRID.toFixed(1)}*size; vPos=vec3(w.x,groundHeight(w),w.y); gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.); }`;
 
 const FRAGMENT = /* glsl */ `
 in vec3 vPos; layout(location=0) out vec4 o; uniform sampler2DArray uColour,uShape;
 ${GRASS_TINT}
 const float TILE[6]=float[6](2.6,3.4,2.4,3.6,8.5,2.2);
 struct Tex{ vec3 a; float h; vec2 n; float r; float ao; };
-/* Two copies at different sizes and angles, swapped by slow noise, so tiles never line up. */
-Tex layer(vec2 p,int i,float mixer){ float t=TILE[i]; vec2 u=p/t; vec2 v=mat2(.36,-.29,.29,.36)*p/t+.37; vec4 c=texture(uColour,vec3(u,i)),d=texture(uColour,vec3(v,i)); vec4 s=texture(uShape,vec3(u,i)),q=texture(uShape,vec3(v,i));
-  float k=smoothstep(.35,.65,mixer+(d.a-c.a)*.5); c=mix(c,d,k); vec2 qn=(q.xy*2.-1.); qn=transpose(mat2(.36,-.29,.29,.36))*qn*2.1; s.xy=mix(s.xy*2.-1.,qn,k); s.zw=mix(s.zw,q.zw,k); return Tex(c.rgb*c.rgb,c.a,s.xy,s.z,s.w); }
-void main(){ vec2 xz=vPos.xz; vec2 uv=groundUv(xz); vec2 grad=texture(uNormalMap,uv).rg; vec3 n=normalize(vec3(-grad.x,1.,-grad.y)); vec4 mask=texture(uMaskMap,uv);
+/* Gradients come in from outside, because they are undefined inside branches.
+   Two copies at different sizes and angles, swapped by slow noise, so tiles never line up. */
+Tex layer(vec2 p,vec2 dx,vec2 dy,int i,float mixer){ const mat2 R=mat2(.36,-.29,.29,.36); float t=TILE[i]; vec2 u=p/t,v=R*p/t+.37; dx/=t; dy/=t; vec2 ex=R*dx,ey=R*dy;
+  vec4 c=textureGrad(uColour,vec3(u,i),dx,dy),d=textureGrad(uColour,vec3(v,i),ex,ey),s=textureGrad(uShape,vec3(u,i),dx,dy),q=textureGrad(uShape,vec3(v,i),ex,ey);
+  float k=smoothstep(.35,.65,mixer+(d.a-c.a)*.5); c=mix(c,d,k); vec2 qn=(q.xy*2.-1.); qn=transpose(R)*qn*2.1; s.xy=mix(s.xy*2.-1.,qn,k); s.zw=mix(s.zw,q.zw,k); return Tex(c.rgb*c.rgb,c.a,s.xy,s.z,s.w); }
+void main(){ vec3 px=dFdx(vPos),py=dFdy(vPos); vec2 xz=vPos.xz; vec2 uv=groundUv(xz); vec2 grad=texture(uNormalMap,uv).rg; vec3 n=normalize(vec3(-grad.x,1.,-grad.y)); vec4 mask=texture(uMaskMap,uv);
   float dist=distance(vPos,uCamPos); float slope=length(grad); float y=vPos.y;
   float n1=vfbm(xz*.09),n2=vfbm(xz*.53+9.),big=vfbm(xz*.017+4.);
   /* What grows or lies where: turf unless something argues against it. */
@@ -49,11 +51,11 @@ void main(){ vec2 xz=vPos.xz; vec2 uv=groundUv(xz); vec2 grad=texture(uNormalMap
   for(int i=0;i<6;i++){ if(w[i]<.004) continue;
     if(i==4){ /* Rock is wrapped from three sides, or cliffs would show stretched streaks. */
       vec3 b=pow(abs(n),vec3(5.)); b/=b.x+b.y+b.z; Tex a=Tex(vec3(0.),0.,vec2(0.),0.,0.); vec3 off=vec3(0.);
-      if(b.y>.02){ Tex q=layer(xz,4,m2); a.a+=q.a*b.y; a.h+=q.h*b.y; a.r+=q.r*b.y; a.ao+=q.ao*b.y; off+=vec3(q.n.x,0.,q.n.y)*b.y; }
-      if(b.x>.02){ Tex q=layer(vPos.zy,4,m2); a.a+=q.a*b.x; a.h+=q.h*b.x; a.r+=q.r*b.x; a.ao+=q.ao*b.x; off+=vec3(0.,q.n.y,q.n.x)*b.x; }
-      if(b.z>.02){ Tex q=layer(vPos.xy,4,m2); a.a+=q.a*b.z; a.h+=q.h*b.z; a.r+=q.r*b.z; a.ao+=q.ao*b.z; off+=vec3(q.n.x,q.n.y,0.)*b.z; }
+      if(b.y>.02){ Tex q=layer(xz,px.xz,py.xz,4,m2); a.a+=q.a*b.y; a.h+=q.h*b.y; a.r+=q.r*b.y; a.ao+=q.ao*b.y; off+=vec3(q.n.x,0.,q.n.y)*b.y; }
+      if(b.x>.02){ Tex q=layer(vPos.zy,px.zy,py.zy,4,m2); a.a+=q.a*b.x; a.h+=q.h*b.x; a.r+=q.r*b.x; a.ao+=q.ao*b.x; off+=vec3(0.,q.n.y,q.n.x)*b.x; }
+      if(b.z>.02){ Tex q=layer(vPos.xy,px.xy,py.xy,4,m2); a.a+=q.a*b.z; a.h+=q.h*b.z; a.r+=q.r*b.z; a.ao+=q.ao*b.z; off+=vec3(q.n.x,q.n.y,0.)*b.z; }
       t[i]=a; nr=off; }
-    else t[i]=layer(xz,i,m2);
+    else t[i]=layer(xz,px.xz,py.xz,i,m2);
     w[i]*=exp2(t[i].h*3.2*smoothstep(140.,20.,dist)); top=max(top,w[i]); }
   float blend=mix(.35,1.,smoothstep(10.,90.,dist)); vec3 bent=vec3(0.);
   for(int i=0;i<6;i++){ if(w[i]<.004) continue; float k=max(0.,w[i]-top*(1.-blend)); acc.a+=t[i].a*(i<2?vec3(1.):vec3(1.))*k; acc.r+=t[i].r*k; acc.ao+=t[i].ao*k; bent+=(i==4?nr:vec3(t[i].n.x,0.,t[i].n.y))*k; total+=k; }

@@ -19,8 +19,8 @@ void transInv(vec2 uv,out float r,out float mu){ float H=sqrt(RT*RT-RG*RG),rho=H
 float phaseRay(float c){ return 3./(16.*PI)*(1.+c*c); }
 float phaseMie(float c){ const float g=.8; float k=3./(8.*PI)*(1.-g*g)/(2.+g*g); return k*(1.+c*c)/pow(1.+g*g-2.*g*c,1.5); }
 /* The view table packs more rows near the horizon, where the colour changes fastest. */
-vec2 skyUv(vec3 d){ float l=asin(clamp(d.y,-1.,1.)); float v=.5+.5*sign(l)*sqrt(abs(l)/(.5*PI)); return vec2(atan(d.z,d.x)/(2.*PI)+.5,v); }
+vec2 skyUv(vec3 d){ float l=asin(clamp(d.y,-1.,1.)); float v=.5+.5*sign(l)*sqrt(abs(l)/(.5*PI)); return vec2(atan(d.z,d.x+1e-7)/(2.*PI)+.5,v); }
 vec3 skyDir(vec2 uv){ float c=uv.y*2.-1.; float l=sign(c)*c*c*.5*PI; float a=(uv.x-.5)*2.*PI; return vec3(cos(l)*cos(a),sin(l),cos(l)*sin(a)); }
-vec2 panoUv(vec3 d){ return vec2(atan(d.z,d.x)/(2.*PI)+.5,asin(clamp(d.y,-1.,1.))/PI+.5); }
+vec2 panoUv(vec3 d){ return vec2(atan(d.z,d.x+1e-7)/(2.*PI)+.5,asin(clamp(d.y,-1.,1.))/PI+.5); }
 vec3 panoDir(vec2 uv){ float l=(uv.y-.5)*PI,a=(uv.x-.5)*2.*PI; return vec3(cos(l)*cos(a),sin(l),cos(l)*sin(a)); }
 `;

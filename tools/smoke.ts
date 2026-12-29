@@ -14,6 +14,7 @@ const browser = await chromium.launch({
 const complaints: string[] = [];
 interface Handle {
   game: {
+    time: number;
     player: { x: number; z: number };
     engine: { renderer: { domElement: HTMLCanvasElement } };
     step(dt: number): void;
@@ -37,7 +38,7 @@ try {
     return Math.hypot(game.player.x - x, game.player.z - z);
   });
   assert.ok(walked > 3 && walked < 8, `walked ${walked} m in two seconds`);
-  const colours = await page.evaluate(() => {
+  const seen = await page.evaluate(() => {
     const t = (window as unknown as { tidewright: Handle }).tidewright;
     t.shoot({ x: 40, z: 676, yaw: 0.25, hours: 9 });
     const flat = document.createElement('canvas');
@@ -46,13 +47,25 @@ try {
     const c = flat.getContext('2d')!;
     c.drawImage(t.game.engine.renderer.domElement, 0, 0, 64, 36);
     const px = c.getImageData(0, 0, 64, 36).data;
-    const seen = new Set<number>();
-    for (let i = 0; i < px.length; i += 4) seen.add(((px[i]! >> 4) << 8) | ((px[i + 1]! >> 4) << 4) | (px[i + 2]! >> 4));
-    return seen.size;
+    const mean = (row: number): [number, number, number] => {
+      const s: [number, number, number] = [0, 0, 0];
+      for (let x = 0; x < 64; x++) for (let c = 0; c < 3; c++) s[c] = s[c]! + px[(row * 64 + x) * 4 + c]! / 64;
+      return s;
+    };
+    return { sky: mean(3), ground: mean(32) };
   });
-  assert.ok(colours > 12, `the picture has only ${colours} colours`);
+  assert.ok(seen.sky[2] > seen.sky[0] + 30, `the morning sky is not blue: ${seen.sky}`);
+  assert.ok(seen.ground[0] > seen.ground[2] + 20 && seen.ground[0] > 60, `the beach is not sandy: ${seen.ground}`);
+
+  // Now the way a player meets it: the game running by itself.
+  await page.goto(`${server.resolvedUrls!.local[0]}?quality=low`);
+  await page.waitForSelector('#begin:not([hidden])', { timeout: 120_000 });
+  await page.click('#begin');
+  await page.waitForTimeout(6000);
+  const time = await page.evaluate(() => (window as unknown as { tidewright: Handle }).tidewright.game.time);
+  assert.ok(time > 0.2, 'the game does not run by itself');
   assert.deepEqual(complaints, []);
-  console.log(`Fine: walked ${walked.toFixed(1)} m, ${colours} colours, nothing to complain about.`);
+  console.log(`Fine: walked ${walked.toFixed(1)} m, ran by itself, nothing to complain about.`);
 } catch (reason) {
   if (complaints.length) console.error(complaints.join('\n').slice(0, 4000));
   throw reason;

@@ -34,6 +34,14 @@ async function main(): Promise<void> {
   const terrain = await loadTerrain((done) => (bar.style.transform = `scaleX(${done * 0.9})`));
   await new Promise((r) => setTimeout(r, 30));
   const game = new Game(canvas, terrain, quality);
+  game.engine.onLost = () => {
+    title.classList.remove('gone');
+    game.input.active = false;
+    game.input.release();
+    begin.hidden = true;
+    note.textContent = 'The browser lost its connection to the graphics card. Reload the page to go on.';
+  };
+  await game.engine.prepare();
   bar.style.transform = 'scaleX(1)';
   note.textContent = 'W A S D to walk, mouse to look, Shift to run, Space to jump';
   begin.hidden = false;

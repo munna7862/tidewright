@@ -23,9 +23,11 @@ export class Engine {
   private readonly ground: GroundMesh;
   private readonly quality: Quality;
   private main!: THREE.WebGLRenderTarget;
-  /** Extra scaling, so that a slow computer draws fewer pixels rather than fewer frames. */
-  private ease = 1;
   private size: [number, number] = [0, 0];
+  private first = true;
+  /** Set when the browser takes the graphics card away, after sleep for example. */
+  lost = false;
+  onLost = (): void => {};
 
   constructor(canvas: HTMLCanvasElement, terrain: Terrain, quality: Quality) {
     this.quality = quality;
@@ -38,6 +40,10 @@ export class Engine {
     r.toneMapping = THREE.NoToneMapping;
     r.outputColorSpace = THREE.LinearSRGBColorSpace;
 
+    canvas.addEventListener('webglcontextlost', () => {
+      this.lost = true;
+      this.onLost();
+    });
     const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     white.needsUpdate = true;
     G.uCloudShadow.value = white;
@@ -49,8 +55,14 @@ export class Engine {
     this.post.occlusion = quality.occlusion;
   }
 
+  /** Lets the browser prepare the shaders in the background, while the title is showing. */
+  async prepare(): Promise<void> {
+    if (!this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
+    await this.renderer.compileAsync(this.scene, this.camera);
+  }
+
   resize(width: number, height: number, ratio: number): void {
-    const s = ratio * this.quality.scale * this.ease;
+    const s = ratio * this.quality.scale;
     const w = Math.max(16, Math.round(width * s));
     const h = Math.max(16, Math.round(height * s));
     if (w === this.size[0] && h === this.size[1]) return;
@@ -66,18 +78,6 @@ export class Engine {
     this.post.resize(w, h);
   }
 
-  /** Lowers or raises the number of pixels. Returns whether it changed. */
-  setEase(ease: number): boolean {
-    const next = Math.min(1, Math.max(0.5, ease));
-    if (Math.abs(next - this.ease) < 0.04) return false;
-    this.ease = next;
-    return true;
-  }
-
-  get easing(): number {
-    return this.ease;
-  }
-
   /** `still` draws every shadow map at once, for a picture rather than a moving view. */
   render(sky: Heavens, still = false): void {
     const r = this.renderer;
@@ -88,7 +88,8 @@ export class Engine {
     this.atmosphere.aim(sky);
     this.atmosphere.render(r);
     this.groundShadows.render(r);
-    this.shadows.render(r, this.camera, still);
+    this.shadows.render(r, this.camera, still || this.first);
+    this.first = false;
     this.ground.update(this.camera);
     r.setRenderTarget(this.main);
     r.setClearColor(0x000000, 1);
