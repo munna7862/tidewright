@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tidewright</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23123a4a'/%3E%3Cpath d='M4 21q4-5 8 0t8 0 8 0' fill='none' stroke='%23f2dfb4' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='11' r='4' fill='%23f2dfb4'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <canvas id="view" tabindex="-1" aria-label="The island of Skerrow"></canvas>
+    <main id="title">
+      <div class="card">
+        <h1>Tidewright</h1>
+        <p class="lead">The machines of Skerrow have stopped. You can hear the sea, and nothing else.</p>
+        <div class="track"><div id="bar"></div></div>
+        <button id="begin" hidden>Step ashore</button>
+        <p id="note" role="status">Shaping the island</p>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

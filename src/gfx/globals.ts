@@ -1,0 +1,142 @@
+import * as THREE from 'three';
+import { AIR } from './glsl/sky.ts';
+import { NOISE } from './glsl/noise.ts';
+import { HALF, WORLD_SIZE } from '../world/layout.ts';
+
+const u = <T>(value: T): { value: T } => ({ value });
+
+/**
+ * Uniforms that every material shares. Each material holds the same objects, so
+ * setting a value here once a frame reaches all of them.
+ */
+export const G = {
+  uTime: u(0),
+  uCamPos: u(new THREE.Vector3()),
+  uResolution: u(new THREE.Vector2(1, 1)),
+  /** The light that casts shadows: the sun by day, the moon by night. */
+  uKeyDir: u(new THREE.Vector3(0, 1, 0)),
+  uKeyColor: u(new THREE.Color()),
+  uSunDir: u(new THREE.Vector3(0, 1, 0)),
+  uSunColor: u(new THREE.Color()),
+  uMoonDir: u(new THREE.Vector3(0, 1, 0)),
+  uMoonColor: u(new THREE.Color()),
+  /** 0 by day, 1 when it is fully dark. */
+  uNight: u(0),
+  /** How thick the haze is; 1 is clear air. */
+  uHaze: u(1),
+  uMist: u(new THREE.Vector4(0, 0, 24, 0)),
+  /** Direction x and z, strength 0 to 1, gust phase. */
+  uWind: u(new THREE.Vector4(1, 0, 0.4, 0)),
+  /** 0 dry, 1 soaked. */
+  uWet: u(0),
+  uRain: u(0),
+  uSeaLevel: u(0),
+  uSkyLut: u<THREE.Texture | null>(null),
+  uPano: u<THREE.Texture | null>(null),
+  uIrradiance: u<THREE.Texture | null>(null),
+  uHeightMap: u<THREE.Texture | null>(null),
+  uNormalMap: u<THREE.Texture | null>(null),
+  uMaskMap: u<THREE.Texture | null>(null),
+  uGroundShadow: u<THREE.Texture | null>(null),
+  uCloudShadow: u<THREE.Texture | null>(null),
+  uCloudShadowRect: u(new THREE.Vector4(0, 0, 1, 0)),
+  uCsm0: u<THREE.Texture | null>(null),
+  uCsm1: u<THREE.Texture | null>(null),
+  uCsm2: u<THREE.Texture | null>(null),
+  uCsmMatrix: u([new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()]),
+  uCsmTexel: u(new THREE.Vector3(1, 1, 1)),
+  uCsmSize: u(2048),
+  /** Small warm lights: position and reach, then colour. */
+  uLampPos: u([0, 1, 2, 3].map(() => new THREE.Vector4(0, -999, 0, 0.001))),
+  uLampColor: u([0, 1, 2, 3].map(() => new THREE.Color(0, 0, 0))),
+};
+
+/** Declarations and shared lighting. Every surface in the game goes through `shade`. */
+export const PRELUDE = /* glsl */ `
+precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DShadow; precision highp sampler2DArray; precision highp sampler3D;
+#define WORLD ${WORLD_SIZE.toFixed(1)}
+#define HALFW ${HALF.toFixed(1)}
+uniform float uTime,uNight,uHaze,uWet,uRain,uSeaLevel,uCsmSize;
+uniform vec3 uCamPos,uKeyDir,uKeyColor,uSunDir,uSunColor,uMoonDir,uMoonColor,uCsmTexel;
+uniform vec4 uMist,uWind,uCloudShadowRect;
+uniform vec2 uResolution;
+uniform sampler2D uSkyLut,uPano,uIrradiance,uHeightMap,uNormalMap,uMaskMap,uGroundShadow,uCloudShadow;
+uniform sampler2DShadow uCsm0,uCsm1,uCsm2;
+uniform mat4 uCsmMatrix[3];
+uniform vec4 uLampPos[4]; uniform vec3 uLampColor[4];
+${AIR}
+${NOISE}
+/* Texture coordinates of a ground texture: sample centres sit on the world's edges. */
+vec2 groundUv(vec2 xz){ vec2 n=vec2(textureSize(uHeightMap,0)); return ((xz+HALFW)/WORLD*(n-1.)+.5)/n; }
+float groundHeight(vec2 xz){ return textureLod(uHeightMap,groundUv(xz),0.).r; }
+vec3 groundNormal(vec2 xz){ vec2 g=textureLod(uNormalMap,groundUv(xz),0.).rg; return normalize(vec3(-g.x,1.,-g.y)); }
+float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
+/* Wind as a slow swell of gusts that travels across the land: x and z push, and strength. */
+vec3 windAt(vec2 p){ vec2 d=uWind.xy; float along=dot(p,d);
+  float g=vnoise(p*.021-d*uWind.w*.021)*.65+vnoise(p*.083-d*uWind.w*.10)*.35;
+  float s=uWind.z*(.25+1.5*g*g); return vec3(d*s,s); }
+`;
+
+export const LIGHTING = /* glsl */ `
+vec3 skyLight(vec3 n){ return textureLod(uIrradiance,panoUv(n),0.).rgb; }
+vec3 skyMirror(vec3 d,float rough){ return textureLod(uPano,panoUv(d),rough*6.).rgb; }
+/* Light blocked by the hills. The table holds how high the hill's shadow reaches here. */
+float groundShade(vec3 p){ vec2 s=textureLod(uGroundShadow,(p.xz+HALFW)/WORLD,0.).rg; return smoothstep(-s.y,s.y,p.y-s.x); }
+float cloudShade(vec3 p){ vec2 q=(p.xz-uKeyDir.xz/max(uKeyDir.y,.08)*p.y-uCloudShadowRect.xy)*uCloudShadowRect.z+.5; return textureLod(uCloudShadow,q,0.).r; }
+float tapShadow(sampler2DShadow m,vec3 c,float spread,float phi){ float s=0.; float px=spread/uCsmSize;
+  for(int i=0;i<7;i++){ float r=sqrt((float(i)+.5)/7.),a=float(i)*2.39996323+phi; s+=texture(m,vec3(c.xy+vec2(cos(a),sin(a))*r*px,c.z)); } return s/7.; }
+float objectShade(vec3 p,vec3 n,vec2 frag){
+  float phi=ign(frag)*6.2831853; float tilt=1.-clamp(dot(n,uKeyDir),0.,1.);
+  for(int i=0;i<3;i++){ float t=i==0?uCsmTexel.x:i==1?uCsmTexel.y:uCsmTexel.z;
+    vec3 c=(uCsmMatrix[i]*vec4(p+n*t*(1.+2.5*tilt)+uKeyDir*t*.8,1.)).xyz*.5+.5;
+    vec2 e=abs(c.xy-.5); float edge=max(e.x,e.y);
+    if(edge<.49&&c.z<1.&&c.z>0.){ float s=i==0?tapShadow(uCsm0,c,2.4,phi):i==1?tapShadow(uCsm1,c,1.9,phi):tapShadow(uCsm2,c,1.5,phi);
+      return i==2?mix(s,1.,smoothstep(.40,.49,edge)):s; } }
+  return 1.; }
+float keyShade(vec3 p,vec3 n,vec2 frag){ float g=groundShade(p+n*.4)*cloudShade(p); return g<.003?0.:g*objectShade(p,n,frag); }
+
+struct Surface{ vec3 albedo; vec3 normal; float rough; float metal; float ao; float thin; vec3 glow; };
+float ggx(float nh,float a){ float a2=a*a,d=nh*nh*(a2-1.)+1.; return a2/(PI*d*d); }
+float smith(float nv,float nl,float a){ float k=a*a; return .5/(nl*sqrt(nv*nv*(1.-k)+k)+nv*sqrt(nl*nl*(1.-k)+k)+1e-5); }
+vec3 fres(vec3 f0,float c){ return f0+(1.-f0)*pow(clamp(1.-c,0.,1.),5.); }
+vec3 envBrdf(vec3 f0,float r,float nv){ vec4 q=r*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a=min(q.x*q.x,exp2(-9.28*nv))*q.x+q.y; vec2 ab=vec2(-1.04,1.04)*a+q.zw; return f0*ab.x+ab.y; }
+vec3 lobe(Surface s,vec3 v,vec3 l,vec3 f0){ vec3 h=normalize(v+l); float nl=max(dot(s.normal,l),0.),nv=max(dot(s.normal,v),1e-3),nh=max(dot(s.normal,h),0.),vh=max(dot(v,h),0.);
+  float a=max(s.rough*s.rough,.03); vec3 F=fres(f0,vh); vec3 d=s.albedo*(1.-s.metal)/PI*(1.-F);
+  return (d+F*ggx(nh,a)*smith(nv,nl,a))*nl; }
+/* p: world position, v: towards the eye, shadow: how much of the key light arrives. */
+vec3 shade(Surface s,vec3 p,vec3 v,float shadow){
+  vec3 f0=mix(vec3(.04),s.albedo,s.metal); float nv=max(dot(s.normal,v),1e-3);
+  vec3 c=lobe(s,v,uKeyDir,f0)*uKeyColor*shadow;
+  /* Thin things, like leaves and grass, glow when the light is behind them. */
+  if(s.thin>0.){ float back=max(dot(-s.normal,uKeyDir),0.)*.6+.4*pow(max(dot(-v,uKeyDir),0.),4.); c+=s.albedo*s.albedo*vec3(1.6,1.9,.7)*s.thin*back/PI*uKeyColor*shadow; }
+  float sky=s.ao;
+  vec3 amb=skyLight(s.normal)*s.albedo*(1.-s.metal)*sky; if(s.thin>0.) amb+=skyLight(-s.normal)*s.albedo*s.thin*.5*sky;
+  /* Light that bounces off sunlit ground. */
+  float up=.5-.5*s.normal.y; amb+=s.albedo*uKeyColor*max(uKeyDir.y,0.)*vec3(.10,.105,.06)*up*sky/PI*2.;
+  vec3 r=reflect(-v,s.normal); float occ=clamp(pow(nv+sky,exp2(-16.*s.rough-1.))-1.+sky,0.,1.);
+  c+=amb/PI*1.+skyMirror(r,s.rough)*envBrdf(f0,s.rough,nv)*occ;
+  for(int i=0;i<4;i++){ vec3 d=uLampPos[i].xyz-p; float l2=dot(d,d),w=uLampPos[i].w; if(l2<w*w){ float f=1.-l2/(w*w); c+=lobe(s,v,d/sqrt(l2),f0)*uLampColor[i]*f*f/(l2+.25); } }
+  return c+s.glow; }
+void soak(inout Surface s,float w){ float open=smoothstep(.0,.7,s.normal.y); w*=mix(.55,1.,open); s.albedo*=mix(1.,.55,w); s.rough=mix(s.rough,.22,w*.85); }
+`;
+
+export interface MaterialOptions {
+  name: string;
+  vertex: string;
+  fragment: string;
+  uniforms?: Record<string, { value: unknown }>;
+  params?: Omit<THREE.ShaderMaterialParameters, 'uniforms' | 'vertexShader' | 'fragmentShader'>;
+}
+
+/** A material that knows about the shared uniforms and lighting. */
+export function makeMaterial(o: MaterialOptions): THREE.ShaderMaterial {
+  const m = new THREE.ShaderMaterial({
+    name: o.name,
+    glslVersion: THREE.GLSL3,
+    uniforms: { ...G, ...(o.uniforms ?? {}) },
+    vertexShader: PRELUDE + o.vertex,
+    fragmentShader: PRELUDE + LIGHTING + o.fragment,
+    ...(o.params ?? {}),
+  });
+  return m;
+}
