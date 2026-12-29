@@ -4,6 +4,9 @@ import type { Quality } from '../game/quality.ts';
 import type { Ground } from '../world/terrain.ts';
 import { Atmosphere } from './atmosphere.ts';
 import { G } from './globals.ts';
+import { scatter as scatterPlants, stampRocks, type Scatter } from '../world/scatter.ts';
+import { Forest } from './forest.ts';
+import { makeMeadow } from './grass.ts';
 import { GroundMesh } from './groundMesh.ts';
 import { bakeGroundTextures } from './groundTextures.ts';
 import { makeTarget } from './pass.ts';
@@ -23,6 +26,8 @@ export class Engine {
   private readonly groundShadows = new GroundShadows();
   private readonly ground: GroundMesh;
   readonly water: Water;
+  readonly forest: Forest;
+  readonly plants: Scatter;
   private readonly quality: Quality;
   private main!: THREE.WebGLRenderTarget;
   private size: [number, number] = [0, 0];
@@ -51,9 +56,13 @@ export class Engine {
     G.uCloudShadow.value = white;
     this.shadows = new ObjectShadows(quality.shadowSize, [20, 78, 280]);
     this.atmosphere = new Atmosphere();
+    this.plants = scatterPlants(ground);
+    stampRocks(ground.terrain, this.plants);
     const textures = bakeGroundTextures(r, quality.textureSize, Math.min(8, r.capabilities.getMaxAnisotropy()));
     this.ground = new GroundMesh(r, ground.terrain, textures, quality.detail);
-    this.scene.add(this.ground.mesh, makeSkyDome());
+    this.forest = new Forest(r, this.plants, textures, quality.plantReach, quality.samples > 0);
+    this.scene.add(this.ground.mesh, this.forest.group, makeMeadow(quality.grass), makeSkyDome());
+    this.shadows.scene.add(this.forest.shadowGroup);
     this.water = new Water(ground, quality.mirror, quality.seaDetail);
     this.post.occlusion = quality.occlusion;
   }
@@ -94,9 +103,10 @@ export class Engine {
     this.atmosphere.aim(sky);
     this.atmosphere.render(r);
     this.groundShadows.render(r);
-    this.shadows.render(r, this.camera, still || this.first);
+    this.shadows.render(r, this.camera, still || this.first, (i, ball) => this.forest.cast(i, ball));
     this.first = false;
     this.ground.update(this.camera);
+    this.forest.update(this.camera);
     r.setRenderTarget(this.main);
     r.setClearColor(0x000000, 1);
     r.clear(true, true, false);

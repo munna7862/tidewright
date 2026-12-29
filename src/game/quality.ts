@@ -13,13 +13,17 @@ export interface Quality {
   mirror: number;
   /** Fineness of the sea's surface. */
   seaDetail: number;
+  /** Blades of grass, 1 at high quality. */
+  grass: number;
+  /** How far trees keep their full shape, 1 at high quality. */
+  plantReach: number;
 }
 
 export const QUALITY: Record<QualityName, Quality> = {
-  low: { scale: 0.7, samples: 0, shadowSize: 1024, textureSize: 512, detail: 2.2, occlusion: false, mirror: 0, seaDetail: 0.8 },
-  medium: { scale: 0.85, samples: 4, shadowSize: 1536, textureSize: 1024, detail: 2.6, occlusion: true, mirror: 16, seaDetail: 1.2 },
-  high: { scale: 1, samples: 4, shadowSize: 2048, textureSize: 1024, detail: 3, occlusion: true, mirror: 24, seaDetail: 1.6 },
-  ultra: { scale: 1.25, samples: 4, shadowSize: 4096, textureSize: 2048, detail: 4, occlusion: true, mirror: 36, seaDetail: 2.2 },
+  low: { scale: 0.7, samples: 0, shadowSize: 1024, textureSize: 512, detail: 2.2, occlusion: false, mirror: 0, seaDetail: 0.8, grass: 0.3, plantReach: 0.6 },
+  medium: { scale: 0.85, samples: 4, shadowSize: 1536, textureSize: 1024, detail: 2.6, occlusion: true, mirror: 16, seaDetail: 1.2, grass: 0.6, plantReach: 0.8 },
+  high: { scale: 1, samples: 4, shadowSize: 2048, textureSize: 1024, detail: 3, occlusion: true, mirror: 24, seaDetail: 1.6, grass: 1, plantReach: 1 },
+  ultra: { scale: 1.25, samples: 4, shadowSize: 4096, textureSize: 2048, detail: 4, occlusion: true, mirror: 36, seaDetail: 2.2, grass: 1.7, plantReach: 1.5 },
 };
 
 export const isQuality = (s: string | null): s is QualityName => s !== null && Object.hasOwn(QUALITY, s);

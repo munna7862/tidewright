@@ -1,0 +1,204 @@
+import { clamp, smoothstep } from '../core/math.ts';
+import { fbm2, hash2, noise2 } from '../core/noise.ts';
+import { HALF, PADS, PLACES, TARN } from './layout.ts';
+import type { Ground, Terrain } from './terrain.ts';
+
+export const SPECIES = ['pine', 'oak', 'birch', 'thorn', 'gorse'] as const;
+export type Species = (typeof SPECIES)[number];
+
+/** One list per kind: x, y, z, size, turn, tint, lean x, lean z for each. */
+export const STRIDE = 8;
+export interface Scatter {
+  plants: Record<Species, Float32Array>;
+  /** Boulders in three shapes. */
+  rocks: Float32Array[];
+  /** Round things you cannot walk through: x, z, radius, top. */
+  solids: Float32Array;
+}
+
+const SEED = 9041;
+const SPACING = 4.6;
+
+/** Ground that nothing big may stand on. */
+function kept(ground: Ground, x: number, z: number, room: number): boolean {
+  for (const p of PADS) if (Math.hypot(x - p.x, z - p.z) < p.inner + 5 + room) return true;
+  if (Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius + 7) return true;
+  for (let a = 0; a < 6; a++) {
+    if (ground.mask(x + Math.cos(a * 1.047) * (1.6 + room), z + Math.sin(a * 1.047) * (1.6 + room), 0) > 0.1) return true;
+  }
+  return ground.mask(x, z, 0) > 0.05;
+}
+
+export function scatter(ground: Ground): Scatter {
+  const plants: Record<Species, number[]> = { pine: [], oak: [], birch: [], thorn: [], gorse: [] };
+  const rocks: number[][] = [[], [], []];
+  const solids: number[] = [];
+  const wood = PLACES.find((p) => p.id === 'pines')!;
+  const river = ground.terrain.river.points;
+  const nearRiver = (x: number, z: number): number => {
+    let best = 1e9;
+    for (let i = 0; i < river.length; i += 2) best = Math.min(best, (river[i]![0] - x) ** 2 + (river[i]![1] - z) ** 2);
+    return Math.sqrt(best);
+  };
+
+  const n = Math.floor((HALF * 2) / SPACING);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const h = (k: number): number => hash2(i, j, SEED + k);
+      const x = (i + 0.1 + 0.8 * h(1)) * SPACING - HALF;
+      const z = (j + 0.1 + 0.8 * h(2)) * SPACING - HALF;
+      const y = ground.height(x, z);
+      if (y < 2.2) continue;
+      const slope = ground.slope(x, z, 2);
+      if (slope > 0.75) continue;
+      const moist = ground.mask(x, z, 1);
+      const clump = fbm2(x / 95, z / 95, SEED + 10, 3);
+      const stream = nearRiver(x, z);
+      if (stream < 9.5) continue;
+      const shore = smoothstep(4, 12, y);
+      const lee = smoothstep(-650, -100, x);
+
+      const pine = shore * smoothstep(215, 150, y) * clamp(
+        1.25 * Math.exp(-(((x - wood.x) / 270) ** 2) - ((z - wood.z) / 210) ** 2)
+          + 0.55 * smoothstep(0.12, 0.5, clump) * lee * smoothstep(20, 70, y) - 0.12,
+      );
+      const valley = Math.exp(-((stream / 70) ** 2));
+      const oak = shore * smoothstep(95, 50, y) * lee * clamp(0.62 * valley + 0.95 * smoothstep(0.16, 0.46, clump) * smoothstep(0.3, 0.6, moist) - 0.05);
+      const birch = shore * smoothstep(150, 90, y) * lee * clamp(0.3 * valley + 0.42 * smoothstep(0.05, 0.4, -clump) * smoothstep(0.35, 0.65, moist));
+      const thorn = shore * smoothstep(120, 60, y) * 0.022;
+      const gorse = smoothstep(3, 7, y) * smoothstep(130, 70, y) * 0.34 * smoothstep(0.12, 0.5, noise2(x / 60, z / 60, SEED + 11)) * smoothstep(0.6, 0.35, moist);
+
+      let pick = h(3) * 1.12;
+      const chances: [Species, number][] = [['pine', pine * 0.8], ['oak', oak * 0.42], ['birch', birch * 0.5], ['thorn', thorn], ['gorse', gorse]];
+      for (const [kind, chance] of chances) {
+        if (pick >= chance) {
+          pick -= chance;
+          continue;
+        }
+        const small = kind === 'gorse' || kind === 'thorn';
+        if (kept(ground, x, z, small ? 0.4 : 1.2)) break;
+        const edge = small ? 1 : 0.72 + 0.4 * h(5);
+        const size = edge * (0.82 + 0.36 * h(4));
+        // Trees on open ground lean away from the west wind that has blown on them all their lives.
+        const open = smoothstep(200, -500, x) * 0.13;
+        plants[kind].push(x, y - 0.12, z, size, h(6) * Math.PI * 2, h(7), open + (h(8) - 0.5) * 0.05, (h(9) - 0.5) * 0.06);
+        if (kind !== 'gorse') solids.push(x, z, (kind === 'oak' ? 0.42 : kind === 'pine' ? 0.32 : 0.2) * size, y + 6);
+        break;
+      }
+    }
+  }
+
+  const cell = 7.5;
+  const m = Math.floor((HALF * 2) / cell);
+  for (let j = 0; j < m; j++) {
+    for (let i = 0; i < m; i++) {
+      const h = (k: number): number => hash2(i, j, SEED + 50 + k);
+      const x = (i + h(1)) * cell - HALF;
+      const z = (j + h(2)) * cell - HALF;
+      const y = ground.height(x, z);
+      if (y < -7) continue;
+      const slope = ground.slope(x, z, 3);
+      const scree = smoothstep(0.3, 0.62, slope) * smoothstep(1.4, 0.8, slope);
+      const field = smoothstep(0.25, 0.6, noise2(x / 80, z / 80, SEED + 60));
+      const shore = smoothstep(-5, 0, y) * smoothstep(3.4, 1, y) * (0.1 + 0.9 * smoothstep(0.12, 0.4, slope));
+      const chance = 0.03 + 0.42 * scree * field + 0.16 * field * smoothstep(60, 150, y) + 0.55 * shore;
+      if (h(3) > chance) continue;
+      const big = h(4) ** 4;
+      const size = 0.28 + 1.0 * h(5) ** 2 + 2.3 * big * (0.35 + scree + shore);
+      if (kept(ground, x, z, size)) continue;
+      const kind = Math.min(2, Math.floor(h(6) * 3));
+      rocks[kind]!.push(x, y - size * 0.22, z, size, h(7) * Math.PI * 2, h(8), (h(9) - 0.5) * 0.5, (h(10) - 0.5) * 0.5);
+      if (size > 0.75) solids.push(x, z, size * 0.82, y + size * 0.5);
+    }
+  }
+  const pack = (a: number[]): Float32Array => new Float32Array(a);
+  return {
+    plants: {
+      pine: pack(plants.pine), oak: pack(plants.oak), birch: pack(plants.birch),
+      thorn: pack(plants.thorn), gorse: pack(plants.gorse),
+    },
+    rocks: rocks.map(pack),
+    solids: pack(solids),
+  };
+}
+
+/** Marks where big rocks lie, so that no grass grows through them. */
+export function stampRocks(terrain: Terrain, all: Scatter): void {
+  const { size: n, mask } = terrain;
+  const cell = (HALF * 2) / (n - 1);
+  for (const list of all.rocks) {
+    for (let i = 0; i < list.length; i += STRIDE) {
+      const r = list[i + 3]! * 0.95;
+      const u = (list[i]! + HALF) / cell;
+      const v = (list[i + 2]! + HALF) / cell;
+      const span = Math.ceil(r / cell) + 1;
+      for (let b = Math.floor(v) - span; b <= v + span; b++) {
+        for (let a = Math.floor(u) - span; a <= u + span; a++) {
+          if (a < 0 || b < 0 || a >= n || b >= n) continue;
+          // Fades over one sample, which keeps small rocks from marking too much.
+          const cover = clamp((r - Math.hypot(a - u, b - v) * cell) / cell + 0.5);
+          const k = (b * n + a) * 4 + 2;
+          mask[k] = Math.max(mask[k]!, cover * 255);
+        }
+      }
+    }
+  }
+}
+
+/** Feet can step up this much without jumping. */
+const STEP = 0.45;
+
+/** Finds and pushes against round obstacles quickly. */
+export class Solids {
+  private readonly cells = new Map<number, number[]>();
+  private readonly data: number[] = [];
+
+  constructor(list: Float32Array) {
+    for (let i = 0; i < list.length; i += 4) this.add(list[i]!, list[i + 1]!, list[i + 2]!, list[i + 3]!);
+  }
+
+  add(x: number, z: number, radius: number, top: number): void {
+    const id = this.data.length;
+    this.data.push(x, z, radius, top);
+    const r = radius + 0.5;
+    for (let j = Math.floor((z - r) / 8); j <= Math.floor((z + r) / 8); j++) {
+      for (let i = Math.floor((x - r) / 8); i <= Math.floor((x + r) / 8); i++) {
+        const key = (j + 500) * 1000 + i + 500;
+        const list = this.cells.get(key);
+        if (list) list.push(id);
+        else this.cells.set(key, [id]);
+      }
+    }
+  }
+
+  /** The top of anything low enough to stand on here, or -Infinity. */
+  floor(x: number, z: number, y: number): number {
+    const list = this.cells.get((Math.floor(z / 8) + 500) * 1000 + Math.floor(x / 8) + 500);
+    let best = -Infinity;
+    for (const id of list ?? []) {
+      const top = this.data[id + 3]!;
+      const d2 = (x - this.data[id]!) ** 2 + (z - this.data[id + 1]!) ** 2;
+      if (d2 < this.data[id + 2]! ** 2 && y > top - STEP) best = Math.max(best, top);
+    }
+    return best;
+  }
+
+  push(x: number, z: number, y: number, radius: number): [number, number] {
+    const list = this.cells.get((Math.floor(z / 8) + 500) * 1000 + Math.floor(x / 8) + 500);
+    if (!list) return [x, z];
+    for (const id of list) {
+      const dx = x - this.data[id]!;
+      const dz = z - this.data[id + 1]!;
+      const min = this.data[id + 2]! + radius;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= min * min || y > this.data[id + 3]! - STEP) continue;
+      const d = Math.sqrt(d2);
+      if (d < 1e-4) x += min;
+      else {
+        x = this.data[id]! + (dx / d) * min;
+        z = this.data[id + 1]! + (dz / d) * min;
+      }
+    }
+    return [x, z];
+  }
+}

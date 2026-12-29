@@ -16,7 +16,7 @@ interface Handle {
   game: {
     time: number;
     player: { x: number; z: number };
-    engine: { renderer: { domElement: HTMLCanvasElement } };
+    engine: { renderer: { domElement: HTMLCanvasElement }; forest: { group: { visible: boolean } } };
     step(dt: number): void;
   };
   shoot(view: unknown): void;
@@ -57,13 +57,33 @@ try {
   assert.ok(seen.sky[2] > seen.sky[0] + 30, `the morning sky is not blue: ${seen.sky}`);
   assert.ok(seen.ground[0] > seen.ground[2] + 20 && seen.ground[0] > 60, `the beach is not sandy: ${seen.ground}`);
 
+  const leaves = await page.evaluate(() => {
+    const t = (window as unknown as { tidewright: Handle }).tidewright;
+    const picture = (): Uint8ClampedArray => {
+      t.shoot({ x: 440, z: -150, yaw: -0.3, hours: 10 });
+      const flat = document.createElement('canvas');
+      flat.width = 64;
+      flat.height = 36;
+      const c = flat.getContext('2d')!;
+      c.drawImage(t.game.engine.renderer.domElement, 0, 0, 64, 36);
+      return c.getImageData(0, 0, 64, 36).data;
+    };
+    const wood = picture();
+    t.game.engine.forest.group.visible = false;
+    const bare = picture();
+    t.game.engine.forest.group.visible = true;
+    return wood.reduce((n, v, i) => n + Number(Math.abs(v - bare[i]!) > 24), 0) / wood.length;
+  });
+  assert.ok(leaves > 0.15, `the wood has hardly any trees: ${leaves}`);
+
   // Now the way a player meets it: the game running by itself.
   await page.goto(`${server.resolvedUrls!.local[0]}?quality=low`);
   await page.waitForSelector('#begin:not([hidden])', { timeout: 120_000 });
   await page.click('#begin');
-  await page.waitForTimeout(6000);
-  const time = await page.evaluate(() => (window as unknown as { tidewright: Handle }).tidewright.game.time);
-  assert.ok(time > 0.2, 'the game does not run by itself');
+  // Software drawing is slow, so wait for a few frames rather than a few seconds.
+  await page.waitForFunction(
+    () => (window as unknown as { tidewright: Handle }).tidewright.game.time > 0.25, undefined, { timeout: 90_000 },
+  );
   assert.deepEqual(complaints, []);
   console.log(`Fine: walked ${walked.toFixed(1)} m, ran by itself, nothing to complain about.`);
 } catch (reason) {

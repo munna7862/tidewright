@@ -152,7 +152,7 @@ export class Post {
   /** How bright the picture should be for this height of the sun, like an eye that adapts. */
   static exposureFor(sunHeight: number): number {
     const at = [-0.2, -0.12, -0.06, 0, 0.06, 0.15, 0.35, 1];
-    const value = [12, 9.5, 6.2, 3.1, 1.75, 1.15, 0.8, 0.7];
+    const value = [12, 9.5, 7.4, 3.9, 1.95, 1.2, 0.8, 0.7];
     if (sunHeight <= at[0]!) return value[0]!;
     for (let i = 1; i < at.length; i++) {
       if (sunHeight > at[i]!) continue;

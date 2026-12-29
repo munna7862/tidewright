@@ -2,6 +2,27 @@ import * as THREE from 'three';
 import { G } from './globals.ts';
 import { makeTarget, Pass } from './pass.ts';
 
+/** How far towards the light a caster may stand from the ball it shades. */
+const THROW = 160;
+
+/** The part of the world one shadow map covers, stretched towards the light. */
+export class ShadowBall {
+  readonly centre = new THREE.Vector3();
+  readonly light = new THREE.Vector3(0, 1, 0);
+  readonly eye = new THREE.Vector3();
+  radius = 0;
+
+  /** Whether a thing of this size could throw its shadow into the ball. */
+  touches(x: number, y: number, z: number, size: number): boolean {
+    const dx = x - this.centre.x;
+    const dy = y - this.centre.y;
+    const dz = z - this.centre.z;
+    const along = Math.min(THROW, Math.max(0, dx * this.light.x + dy * this.light.y + dz * this.light.z));
+    const reach = this.radius + size;
+    return (dx - this.light.x * along) ** 2 + (dy - this.light.y * along) ** 2 + (dz - this.light.z * along) ** 2 < reach * reach;
+  }
+}
+
 /** Shadows of trees, walls and people, sharp near you and softer further off. */
 export class ObjectShadows {
   /** Holds stand-ins for everything that casts a shadow. */
@@ -9,6 +30,7 @@ export class ObjectShadows {
   private readonly targets: THREE.WebGLRenderTarget[] = [];
   readonly cameras: THREE.OrthographicCamera[] = [];
   private readonly reaches: readonly number[];
+  private readonly ball = new ShadowBall();
   private frame = 0;
 
   constructor(size: number, reaches: readonly number[]) {
@@ -41,6 +63,10 @@ export class ObjectShadows {
     const texel = (2 * radius) / size;
     const cam = this.cameras[i]!;
     const centre = new THREE.Vector3(0, 0, -mid).applyMatrix4(view.matrixWorld);
+    this.ball.centre.copy(centre);
+    this.ball.radius = radius;
+    this.ball.light.copy(G.uKeyDir.value);
+    this.ball.eye.copy(view.position);
     cam.up.set(0, 1, 0);
     if (Math.abs(G.uKeyDir.value.y) > 0.98) cam.up.set(0, 0, 1);
     cam.position.set(0, 0, 0);
@@ -51,7 +77,7 @@ export class ObjectShadows {
     local.x = Math.round(local.x / texel) * texel;
     local.y = Math.round(local.y / texel) * texel;
     cam.position.copy(local.applyMatrix4(cam.matrixWorld));
-    const depth = radius + 160;
+    const depth = radius + THROW;
     cam.position.addScaledVector(G.uKeyDir.value, depth);
     cam.left = cam.bottom = -radius;
     cam.right = cam.top = radius;
@@ -65,13 +91,13 @@ export class ObjectShadows {
   }
 
   /** Draws the near map every frame and the far ones in turn, unless `all` is set. */
-  render(renderer: THREE.WebGLRenderer, view: THREE.PerspectiveCamera, all: boolean, prepare?: (cascade: number) => void): void {
+  render(renderer: THREE.WebGLRenderer, view: THREE.PerspectiveCamera, all: boolean, prepare?: (cascade: number, ball: ShadowBall) => void): void {
     this.frame++;
     for (let i = 0; i < 3; i++) {
       if (!all && i === 1 && this.frame % 2 !== 0) continue;
       if (!all && i === 2 && this.frame % 4 !== 1) continue;
       this.fit(i, view);
-      prepare?.(i);
+      prepare?.(i, this.ball);
       renderer.setRenderTarget(this.targets[i]!);
       renderer.clear(true, true, false);
       renderer.render(this.scene, this.cameras[i]!);

@@ -10,7 +10,7 @@ export interface Terrain {
   /** Samples along each side, one every 1.25 m by default. Sample (0, 0) sits at world (-HALF, -HALF). */
   size: number;
   height: Float32Array;
-  /** Four bytes a sample: path wear, moisture, loose sediment, sky seen from the ground. */
+  /** Four bytes a sample: path wear, moisture, covered by a rock, sky seen from the ground. */
   mask: Uint8Array;
   river: River;
   /** Metres to the mean-tide shoreline on a coarser grid: above 0 at sea, below on land. */
@@ -90,7 +90,7 @@ export function rawHeight(x: number, z: number): number {
  * Rain wears the island: each drop rolls downhill, picks up soil where it runs
  * fast and drops it where it slows. This is what makes gullies and fans.
  */
-export function erode(h: Float32Array, n: number, cell: number, drops: number, sediment: Float32Array): void {
+export function erode(h: Float32Array, n: number, cell: number, drops: number): void {
   const rng = makeRng(SEED + 77);
   const radius = 2;
   const brush: { o: number; w: number }[] = [];
@@ -153,7 +153,6 @@ export function erode(h: Float32Array, n: number, cell: number, drops: number, s
         h[k + 1] = h[k + 1]! + put * fx * (1 - fy);
         h[k + n] = h[k + n]! + put * (1 - fx) * fy;
         h[k + n + 1] = h[k + n + 1]! + put * fx * fy;
-        sediment[k] = sediment[k]! + put;
       } else {
         const take = Math.min((capacity - load) * 0.3, -drop);
         for (const s of brush) h[k + s.o] = h[k + s.o]! - take * s.w;
@@ -506,8 +505,7 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
     for (let i = 0; i < small; i++) base[j * small + i] = rawHeight(i * cell - HALF, j * cell - HALF);
     if (j % 64 === 0) progress(0.4 * (j / small));
   }
-  const silt = new Float32Array(small * small);
-  erode(base, small, cell, drops, silt);
+  erode(base, small, cell, drops);
   progress(0.6);
 
   const h = new Float32Array(size * size);
@@ -522,7 +520,6 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
       let y = sampleGrid(base, small, i * scale, j * scale);
       const u = i * scale;
       const v = j * scale;
-      const ku = clamp(Math.round(v), 0, small - 1) * small + clamp(Math.round(u), 0, small - 1);
       if (y > 0.5) {
         const gx = sampleGrid(base, small, u + 1, v) - sampleGrid(base, small, u - 1, v);
         const gz = sampleGrid(base, small, u, v + 1) - sampleGrid(base, small, u, v - 1);
@@ -541,7 +538,6 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
       h[k] = y;
       const wet = 0.5 + 0.6 * fbm2(x / 190, z / 190, SEED + 32, 3) - 0.0016 * Math.max(0, y - 60);
       mask[k * 4 + 1] = 255 * clamp(wet);
-      mask[k * 4 + 2] = 255 * clamp(silt[ku]! * 0.45);
     }
     if (j % 128 === 0) progress(0.6 + 0.25 * (j / size));
   }
@@ -612,7 +608,7 @@ export class Ground {
     return Math.hypot(gx, gz);
   }
 
-  /** One of the mask channels, 0 to 1: 0 path, 1 moisture, 2 sediment, 3 sky. */
+  /** One of the mask channels, 0 to 1: 0 path, 1 moisture, 2 rock, 3 sky. */
   mask(x: number, z: number, channel: 0 | 1 | 2 | 3): number {
     const n = this.terrain.size;
     const i = clamp(Math.round((x + HALF) * this.scale), 0, n - 1);
