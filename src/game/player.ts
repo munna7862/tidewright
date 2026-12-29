@@ -45,12 +45,13 @@ export class Player {
   private readonly world: Footing;
   private lastWater = -Infinity;
 
-  constructor(world: Footing, x: number, z: number, yaw = 0) {
+  constructor(world: Footing, x: number, z: number, yaw = 0, y = 1e6) {
     this.world = world;
     this.x = x;
     this.z = z;
     this.yaw = yaw;
-    this.y = world.height(x, z, 1e6);
+    // A little above the old spot, so that you land on the same storey.
+    this.y = world.height(x, z, y + 0.1);
     this.eye = this.y + EYE;
   }
 

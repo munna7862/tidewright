@@ -78,15 +78,15 @@ export class Game {
     this.engine.builtShadows.add(this.millModel.shadows, this.lightModel.shadows, marks.shadows);
     millSolids(this.solids);
     lightSolids(this.solids);
-    // Beams are light in the air, so they come after the water, like rain.
-    this.engine.water.scene.add(this.lightModel.beams);
+    // Beams are light in the air, so they come after everything else.
+    this.engine.post.beams = this.lightModel.beams;
 
     const start = place('landing');
     this.player = new Player({
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
       water: (x, z) => this.waterAt(x, z),
       push: (x, z, y, radius) => this.solids.push(x, z, y, radius),
-    }, save?.x ?? start.x, save?.z ?? start.z, save?.yaw ?? 0.62);
+    }, save?.x ?? start.x, save?.z ?? start.z, save?.yaw ?? 0.62, save?.y ?? undefined);
     if (save) this.hours = save.hours;
     this.mood = new Mood(this.hours);
     this.ears = new Ears(this.ground, this.engine.plants);
@@ -110,7 +110,7 @@ export class Game {
 
   snapshot(): Save {
     return {
-      version: 1, hours: this.hours, x: this.player.x, z: this.player.z, yaw: this.player.yaw,
+      version: 1, hours: this.hours, x: this.player.x, y: this.player.y, z: this.player.z, yaw: this.player.yaw,
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
       found: this.story.found, bag: this.story.bag, light: this.story.light.state,
     };
@@ -206,7 +206,7 @@ export class Game {
     }
     for (const t of story.tell.splice(0)) {
       this.watcher?.say(t.text, t.good);
-      if (t.good && (story.mill.state.mended || story.light.state.mended)) this.sound?.chime(true);
+      if (t.mended) this.sound?.chime(true);
     }
     if (story.arrived) {
       this.watcher?.arrive(story.arrived);

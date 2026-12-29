@@ -105,14 +105,16 @@ export const WHEEL_SPOTS: Readonly<Record<number, { x: number; z: number; lean: 
 export const LIGHT = { x: 905, z: 716, y: 13.05 } as const;
 /** Harrow Quay: a stone edge and a pier into the river's mouth, square to the map. */
 export const QUAY = {
-  y: 2.35,
+  y: 2.46,
   edge: { x0: 558, z0: 446, x1: 566, z1: 496 },
   pier: { x0: 565, z0: 467, x1: 612, z1: 472.4 },
   shed: { x: 541, z: 451, w: 7, d: 4.6 },
+  /** Dug out in front of the edge, so that boats can lie there. */
+  basin: { x0: 565.4, z0: 450, x1: 616, z1: 492, y: -2.3 },
 } as const;
 /** Things the keeper needs, where they lie. */
 export const THING_SPOTS = {
-  oil: { x: 607.6, z: 471.2, y: 2.98 },
+  oil: { x: 607.6, z: 471.2, y: 3.09 },
   panel: { x: 116.5, z: -33.5 },
 } as const;
 

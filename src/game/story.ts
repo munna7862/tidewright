@@ -24,6 +24,8 @@ export interface Told {
   text: string;
   /** Good news is shown more warmly. */
   good?: boolean;
+  /** A whole machine runs again. */
+  mended?: boolean;
 }
 
 /** What you carry, know and have mended, and what can be done next. */
@@ -59,8 +61,8 @@ export class Story {
     return this.carried[this.hand % Math.max(1, this.carried.length)] ?? null;
   }
 
-  private say(text: string, good = false): void {
-    this.tell.push({ text, good });
+  private say(text: string, good = false, mended = false): void {
+    this.tell.push({ text, good, mended });
   }
 
   private drop(teeth: number): void {
@@ -78,11 +80,11 @@ export class Story {
     this.from = from;
     this.wind = wind;
     this.nudge(dt);
-    if (this.light.step(dt)) this.say('One flash every ten seconds. Every ship out there knows where Skerrow is tonight.', true);
+    if (this.light.step(dt)) this.say('One flash every ten seconds. Every ship out there knows where Skerrow is tonight.', true, true);
     const event = this.mill.step(dt, wind, from);
     if (event === 'too-fast') this.say('The stone screams and the brake drops. It is geared too high.');
     if (event === 'too-slow') this.say('The stone drags and the brake drops. It is geared too low.');
-    if (event === 'mended') this.say('Flour. Gannet Mill is grinding again.', true);
+    if (event === 'mended') this.say('Flour. Gannet Mill is grinding again.', true, true);
   }
 
   /** Everything is in place and the sails still cannot drive the stone: which of the two reasons is it? */
@@ -110,7 +112,7 @@ export class Story {
       if (this.mill.state.mended || this.places.has('harbour')) list.push('Out past the quay a lighthouse stands dark on its rock. The causeway to it is dry only at low water.');
     } else {
       const wants = [
-        !s.panel && !this.bag.includes('panel') && 'One of the four glass panels is gone from its lens. The keeper wrote that it was taken up to Lantern Tarn to be washed in soft water.',
+        !s.panel && !this.bag.includes('panel') && 'One of the four glass panels is gone from its lens. A chalk note on the lamp room wall says that it went up to Lantern Tarn, to be washed in soft water.',
         !s.oil && !this.bag.includes('oil') && 'The lamp is dry. Oil was landed at the end of the pier at Harrow Quay.',
       ].filter((w): w is string => typeof w === 'string');
       list.push(...wants);
@@ -259,9 +261,9 @@ export class Story {
     take('panel', panel.x, NaN, panel.z, 'Take the glass panel', 'A bullseye lens in a brass frame, as big as a tray, wrapped in sacking. It throws a spot of sun on the grass.');
 
     const deck = LIGHT.y + TOWER.deck;
-    // The works stand round the foot of the lens, a quarter turn apart.
+    // The works stand side by side round the foot of the lens, on the side that has a floor.
     const spot = (quarter: number, up: number): { x: number; y: number; z: number } => {
-      const a = LAMP_WORKS + (quarter * Math.PI) / 2;
+      const a = LAMP_WORKS + quarter * WORKS_APART;
       return { x: LIGHT.x + Math.cos(a) * 0.72, y: deck + up, z: LIGHT.z + Math.sin(a) * 0.72 };
     };
     if (!s.panel) {
@@ -293,8 +295,8 @@ export class Story {
         },
       });
       list.push({
-        id: 'crank', ...spot(2, 1.0), near: 1.9, hold: s.wound < 1,
-        label: s.wound >= 1 ? 'The weight is at the top' : `Hold to wind up the weight  (${Math.round(s.wound * 100)}%)`,
+        id: 'crank', ...spot(2, 1.0), near: 1.9, hold: s.wound < 0.99,
+        label: s.wound >= 0.99 ? 'The weight is at the top' : `Hold to wind up the weight  (${Math.round(s.wound * 100)}%)`,
         act: (dt) => this.light.wind(dt),
       });
     }
@@ -308,7 +310,7 @@ export class Story {
           : 'The brass balls sit further out, but nothing turns. The weight is down.');
       },
     });
-    const plate = LAMP_WORKS + Math.PI / 4;
+    const plate = LAMP_WORKS + 1.5 * WORKS_APART;
     list.push({
       id: 'plate', x: LIGHT.x + Math.cos(plate) * 0.8, y: deck + 0.85, z: LIGHT.z + Math.sin(plate) * 0.8, near: 1.6, label: 'Read the brass plate',
       act: () => this.say('"SKERRY LIGHT. One flash every ten seconds. Seen from eighteen miles."'),
@@ -317,7 +319,8 @@ export class Story {
 }
 
 /** Where the works of the light begin, as an angle: you meet them as you come up the stair. */
-export const LAMP_WORKS = 1.2;
+export const LAMP_WORKS = 1.95;
+export const WORKS_APART = 0.72;
 
 /** Picks the deed the player is most plainly looking at. */
 export function pickDeed(
@@ -326,10 +329,13 @@ export function pickDeed(
 ): Deed | null {
   let best: Deed | null = null;
   const inside = insideMill(eye.x, eye.z);
+  const deck = LIGHT.y + TOWER.deck;
   let score = 0.55;
   for (const d of deeds) {
     if (d.indoors !== undefined && d.indoors !== inside && Math.hypot(d.x - MILL.x, d.z - MILL.z) < 12) continue;
     const y = Number.isNaN(d.y) ? groundAt(d.x, d.z) + 0.4 : d.y;
+    // Nothing in the lamp room can be done through its floor.
+    if (y > deck && eye.y < deck + 1 && Math.hypot(d.x - LIGHT.x, d.z - LIGHT.z) < TOWER.room) continue;
     const dx = d.x - eye.x;
     const dy = y - eye.y;
     const dz = d.z - eye.z;

@@ -67,7 +67,7 @@ test('a mended mill follows the wind round', () => {
 
 test('a save survives the trip, and rubbish does not break the game', () => {
   const good = {
-    version: 1, hours: 30.5, x: 1, z: 2, yaw: 0.5, carried: [28], taken: [28, 18], places: ['mill'],
+    version: 1, hours: 30.5, x: 1, y: 7.5, z: 2, yaw: 0.5, carried: [28], taken: [28, 18], places: ['mill'],
     found: ['oil'], bag: ['oil'], light: newLight(),
     mill: { ...newMill(), nut: 18 },
   };

@@ -2,7 +2,7 @@ import { bell, clamp, length2, lerp, smin, smoothstep } from '../core/math.ts';
 import { GRAD_X, GRAD_Y, fbm2, makeRng, noise2, ridged2 } from '../core/noise.ts';
 import { nearestOnLine, resample, type Pt } from '../core/spline.ts';
 import {
-  CAUSEWAY, HALF, PADS, PATHS, PATH_HALF_WIDTH, RIVER, RIVER_HALF_WIDTH, TARN, WORLD_SIZE,
+  CAUSEWAY, HALF, PADS, PATHS, PATH_HALF_WIDTH, QUAY, RIVER, RIVER_HALF_WIDTH, TARN, WORLD_SIZE,
 } from './layout.ts';
 
 /** Everything the rest of the game needs to know about the ground. */
@@ -488,6 +488,21 @@ function coastDistance(h: Float32Array, n: number, m: number): { size: number; d
   return { size: m, distance };
 }
 
+/** Digs the basin in front of the quay: sheer at the stone edge, sloping everywhere else. */
+function dredge(h: Float32Array, n: number): void {
+  const cell = WORLD_SIZE / (n - 1);
+  const { x0, x1, z0, z1, y } = QUAY.basin;
+  for (let j = Math.ceil((z0 - 14 + HALF) / cell); j <= (z1 + 14 + HALF) / cell; j++) {
+    for (let i = Math.ceil((x0 + HALF) / cell); i <= (x1 + 14 + HALF) / cell; i++) {
+      const x = i * cell - HALF;
+      const z = j * cell - HALF;
+      const off = Math.max(0, z0 - z, z - z1, x - x1);
+      const k = j * n + i;
+      h[k] = Math.min(h[k]!, lerp(y + 0.25 * noise2(x / 6, z / 6, SEED + 36), h[k]!, smoothstep(0, 14, off)));
+    }
+  }
+}
+
 export interface TerrainOptions {
   /** Samples per side of the finished ground. */
   size?: number;
@@ -548,6 +563,7 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
 
   const river = carve(h, size, mask);
   soften(h, size);
+  dredge(h, size);
   progress(0.92);
 
   const coarse = 512;

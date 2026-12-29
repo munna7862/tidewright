@@ -44,6 +44,8 @@ export const VIEWS: Record<string, Shot> = {
   'light-far': { x: 742, z: 622, at: [905, 26, 716], up: 1.7, hours: 9.3 },
   'light-night': { x: 742, z: 622, at: [890, 34, 716], up: 1.7, hours: 22.6, beam: 0.35, weather: 'fair' },
   'light-bay': { x: 60, z: 690, at: [905, 60, 716], up: 1.7, hours: 23.4, beam: 1.57, weather: 'fair' },
+  'light-gallery-night': { x: 902.4, z: 714.2, at: [500, 40, 300], up: 22.75, hours: 22.8, beam: 0.75, weather: 'fair' },
+  'light-top': { x: 903.6, z: 717.4, at: [905.4, 35.6, 715.8], up: 22.75, hours: 21.9, beam: 0.2, weather: 'clear' },
   'light-stair': { x: 903.4, z: 715.2, at: [904.6, 17.4, 714.0], up: 5.2, hours: 11 },
   'light-lamp': { x: 906.8, z: 716.6, at: [904.9, 36.1, 716], up: 22.7, hours: 11 },
   'light-gallery': { x: 902.4, z: 714.2, at: [500, 60, 300], up: 22.75, hours: 17.6 },

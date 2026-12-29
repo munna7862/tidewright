@@ -143,8 +143,12 @@ async function main(): Promise<void> {
     chart.draw(player.x, player.z, player.yaw, story.places);
     $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours)} ${forecast(game.hours)}`;
     $('aim').replaceChildren(...story.aims.map((line) => Object.assign(document.createElement('p'), { textContent: line })));
-    $('carrying').textContent = story.carried.length
-      ? `You carry ${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(', ')} teeth.` : '';
+    const load = [
+      ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(', ')} teeth`] : []),
+      ...(story.bag.includes('oil') ? ['a can of lamp oil'] : []),
+      ...(story.bag.includes('panel') ? ['a glass lens panel'] : []),
+    ];
+    $('carrying').textContent = load.length ? `You carry ${load.join(' and ')}.` : '';
   };
 
   begin.addEventListener('click', () => open('play'));
@@ -233,7 +237,10 @@ async function main(): Promise<void> {
       mill.flour = 1;
       game.story.taken = [32, 18];
     }
-    if (s.beam === undefined) game.story.light.state = newLight();
+    if (s.beam === undefined) {
+      game.story.light.state = newLight();
+      game.story.found = [];
+    }
     else {
       const { light } = game.story;
       Object.assign(light.state, { panel: true, oil: true, lit: true, wound: 1, notch: 2, mended: true });

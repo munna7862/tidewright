@@ -7,6 +7,8 @@ export interface Save {
   version: 1;
   hours: number;
   x: number;
+  /** Height of the feet: which storey you are on. Older saves do not have it. */
+  y: number | null;
   z: number;
   yaw: number;
   /** Wheels picked up but not fitted, by their teeth. */
@@ -73,6 +75,7 @@ export function readSave(text: string | null): Save | null {
     light,
     hours: number(raw.hours, 0, 1e7, 8.4),
     x: lost ? START.x : x,
+    y: lost || typeof raw.y !== 'number' || !Number.isFinite(raw.y) || Math.abs(raw.y) > 500 ? null : raw.y,
     z: lost ? START.z : z,
     yaw: number(raw.yaw, -10, 10, 0),
     carried,

@@ -69,7 +69,7 @@ export class Light {
 export const TOWER = {
   /** Clear width inside, the shaft down the middle that the weight falls through, and the wall's foot. */
   inner: 2.35, shaft: 0.7, foot: 3.7,
-  deck: 21, rise: 3,
+  deck: 21, rise: 3.5,
   /** The lamp room's wall and the railing around the gallery. */
   room: 2.35, rail: 3.42,
   door: 1.2, doorHalf: 0.62, stairFrom: 1.75,
@@ -77,14 +77,21 @@ export const TOWER = {
   hatch: 3.9, hatchHalf: 0.6,
 } as const;
 /** The stair needs this much of a turn open above it, or you would hit your head on the deck. */
-export const STAIR_GAP = 2.3;
+export const STAIR_GAP = 3.75;
+/** On the ground floor the space under the first steps is boarded off up to here, where there is room to stand. */
+export const UNDER_STAIR = 3.85;
 
 const turnFrom = (from: number, angle: number): number => (((angle - from) % TAU) + TAU) % TAU;
 
 /** The tower to walk in: a wall with a door, a winding stair, a deck and its rail. */
 export function lightSolids(solids: Solids): void {
-  for (const along of [-1.75, -0.6, 0.6, 1.75]) {
-    solids.add(LIGHT.x + STORE.x + Math.cos(STORE.turn) * along, LIGHT.z + STORE.z - Math.sin(STORE.turn) * along, STORE.d / 2 + 0.05, LIGHT.y + 4);
+  const [c, s] = [Math.cos(STORE.turn), Math.sin(STORE.turn)];
+  const corner = 0.45;
+  for (const [along, across, r] of [
+    [-0.95, 0, STORE.d / 2], [0, 0, STORE.d / 2], [0.95, 0, STORE.d / 2],
+    ...[-1, 1].flatMap((a) => [-1, 0, 1].map((b) => [a * (STORE.w / 2 - corner), b * (STORE.d / 2 - corner), corner])),
+  ] as [number, number, number][]) {
+    solids.add(LIGHT.x + STORE.x + c * along + s * across, LIGHT.z + STORE.z - s * along + c * across, r + 0.04, LIGHT.y + 4);
   }
   const t = TOWER;
   const { x: cx, z: cz, y: base } = LIGHT;
@@ -120,6 +127,12 @@ export function lightSolids(solids: Solids): void {
       const passable = up || y < base + 1;
       let to = r;
       let way = angle;
+      const a = turnFrom(t.stairFrom, angle);
+      if (y < base + 0.35 && r < t.inner && a > 0.8 && a < UNDER_STAIR) {
+        way = t.stairFrom + UNDER_STAIR;
+        x = cx + Math.cos(way) * r;
+        z = cz + Math.sin(way) * r;
+      }
       if (up && r > t.rail - radius && r < t.rail + 0.5) to = t.rail - radius;
       else if (r < t.shaft + radius) to = t.shaft + radius;
       else if (r > inner - radius && r < outer + radius) {
@@ -142,5 +155,3 @@ export const insideTower = (x: number, y: number, z: number): boolean => {
   const r = Math.hypot(x - LIGHT.x, z - LIGHT.z);
   return y > LIGHT.y - 1 && r < (y > LIGHT.y + TOWER.deck - 1 ? TOWER.room : 3);
 };
-export const onTower = (x: number, y: number, z: number): boolean =>
-  Math.hypot(x - LIGHT.x, z - LIGHT.z) < TOWER.foot && y > LIGHT.y + 1;

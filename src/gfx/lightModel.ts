@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { clamp } from '../core/math.ts';
-import { NOTCHES, PANELS, STAIR_GAP, STORE, TOWER, type Light } from '../game/light.ts';
+import { NOTCHES, PANELS, STAIR_GAP, STORE, TOWER, UNDER_STAIR, type Light } from '../game/light.ts';
 import type { Thing } from '../game/save.ts';
-import { LAMP_WORKS } from '../game/story.ts';
+import { LAMP_WORKS, WORKS_APART } from '../game/story.ts';
 import { LIGHT, THING_SPOTS } from '../world/layout.ts';
 import type { Ground } from '../world/terrain.ts';
 import { Part } from './craft.ts';
@@ -39,7 +39,7 @@ function tower(): Kit {
   k.lathe([ring(13.6), ring(17), ring(deck - 1.5)], 44, lime);
   k.lathe([ring(deck - 1.5), [wall(deck) + 0.1, deck - 1.1], [rail + 0.05, deck - 0.24], [rail + 0.12, deck - 0.2], [rail + 0.12, deck]], 44, { stuff: 'stone', tone: 0.8 });
   k.lathe([[inner, 0], [inner, 2.25]], 40, inside, { ...around, inside: true });
-  k.lathe([[inner, 2.2], [inner, deck - 0.12]], 40, inside, { inside: true });
+  k.lathe([[inner, 2.2], [inner, deck + 0.01]], 40, inside, { inside: true });
   k.lathe([[0.001, 0.02], [inner + 0.02, 0.02]], 36, { stuff: 'stone', tone: 0.4, sky: IN + 0.05 }, { inside: true, sharp: true });
   k.lathe([[shaft, 0], [shaft, deck + 0.02]], 20, { stuff: 'limewash', sky: IN }, {});
 
@@ -76,6 +76,11 @@ function tower(): Kit {
       k.face([at(p, 1, -0.12), at(q, 1, -0.12), at(q, 1, 0.09), at(p, 1, 0.09)], f, i);
     }));
   }
+  // Boards close off the space where the first steps are too low to stand under.
+  k.turn('y', -(stairFrom + UNDER_STAIR - 0.12), () => {
+    for (let i = 0; i < 7; i++) k.box(shaft + 0.12 + i * 0.235, 1.0, 0, 0.225, 2.0, 0.05, { stuff: 'wood', tone: 0.4 + (i % 3) * 0.12, sky: IN });
+    for (const y of [0.5, 1.5]) k.box(shaft + wide / 2, y, 0.05, wide, 0.12, 0.05, { stuff: 'wood', tone: 0.35, sky: IN });
+  });
   // A rope to hold on to.
   for (let i = 0; i < steps; i += 2) {
     const at = (j: number): readonly [number, number, number] => {
@@ -153,9 +158,9 @@ function tower(): Kit {
   // The clockwork's iron table under the lens.
   k.lathe([[shaft + 0.06, deck], [shaft + 0.06, deck + 0.12], [0.5, deck + 0.2], [0.46, deck + 0.95], [shaft + 0.04, deck + 1.08], [shaft + 0.04, deck + 1.2], [0.001, deck + 1.2]], 20, { stuff: 'paint', tone: 0.1, sky: 0.7 });
   const works = (quarter: number, fn: () => void): void => {
-    k.turn('y', -(LAMP_WORKS + (quarter * Math.PI) / 2), fn);
+    k.turn('y', -(LAMP_WORKS + quarter * WORKS_APART), fn);
   };
-  works(0.5, () => k.move(0.56, deck + 0.82, 0, () => k.turn('z', 0.25, () => k.box(0, 0, 0, 0.02, 0.17, 0.32, brass()))));
+  works(1.5, () => k.move(0.56, deck + 0.82, 0, () => k.turn('z', 0.25, () => k.box(0, 0, 0, 0.02, 0.17, 0.32, brass()))));
   // The front of the clock: a brass plate with wheels behind it.
   works(2, () => {
     k.box(0.5, deck + 0.62, 0, 0.05, 0.56, 0.52, brass());
@@ -254,23 +259,25 @@ function oilCan(): Kit {
 
 const BEAM_VERTEX = /* glsl */ `
 uniform float uLong,uWide; out vec3 vPos; out vec2 vAt; out float vEdge;
-void main(){ float t=position.x; float r=mix(.42,uWide,t); vec3 p=vec3(position.y*r,position.z*r,t*uLong); vec4 w=modelMatrix*vec4(p,1.); vPos=w.xyz; vec3 n=normalize(mat3(modelMatrix)*vec3(position.y,position.z,-uWide/uLong)); vec3 v=normalize(uCamPos-w.xyz); vec3 axis=normalize((modelMatrix*vec4(0.,0.,1.,0.)).xyz);
+void main(){ float t=position.x; float r=mix(.42,uWide,t); vec3 p=vec3(position.y*r,position.z*r,t*uLong+.7); vec4 w=modelMatrix*vec4(p,1.); vPos=w.xyz; vec3 n=normalize(mat3(modelMatrix)*vec3(position.y,position.z,-uWide/uLong)); vec3 v=normalize(uCamPos-w.xyz); vec3 axis=normalize((modelMatrix*vec4(0.,0.,1.,0.)).xyz);
   /* The cone's sides fade out where they are seen edge on, so it has no outline. */
   vec3 f=v-axis*dot(v,axis); float l=length(f); vEdge=l>1e-4?abs(dot(n,f/l)):1.; vAt=vec2(t,l); gl_Position=projectionMatrix*viewMatrix*w; }`;
+/** Drawn over the finished air, so it does its own hiding behind things and its own fading into the haze. */
 const BEAM_FRAGMENT = /* glsl */ `
-in vec3 vPos; in vec2 vAt; in float vEdge; layout(location=0) out vec4 o; uniform float uBright;
-void main(){ float d=vAt.x; float a=pow(vEdge,2.6)*exp(-d*3.4)*smoothstep(1.,.55,d)/(1.+d*14.); float dust=.75+.5*vnoise(vPos.xz*.05+uTime*.12); a*=dust*smoothstep(2.5,14.,distance(vPos,uCamPos))*min(6.,.55+uMist.x*900.+.45*uHaze); o=vec4(vec3(1.,.83,.56)*a*uBright,1.); }`;
+in vec3 vPos; in vec2 vAt; in float vEdge; layout(location=0) out vec4 o; uniform float uBright; uniform sampler2D uSceneDepth;
+void main(){ if(texelFetch(uSceneDepth,ivec2(gl_FragCoord.xy),0).r<gl_FragCoord.z) discard; float d=vAt.x,far=distance(vPos,uCamPos); float a=pow(vEdge,2.6)*exp(-d*3.4)*smoothstep(1.,.45,d)/(1.+d*14.); float dust=.75+.5*vnoise(vPos.xz*.05+uTime*.12);
+  a*=dust*smoothstep(.4,34.,far)*smoothstep(.02,.6,vAt.y)*min(6.,.55+uMist.x*900.+.45*uHaze)*exp(-far*(uMist.x*.5+.00012*uHaze)); o=vec4(vec3(1.,.83,.56)*a*uBright,1.); }`;
 
 const FLARE_VERTEX = /* glsl */ `uniform vec3 uAt; uniform float uSize; out vec2 vAt;
 void main(){ vAt=position.xy; vec4 c=viewMatrix*vec4(uAt,1.); float d=-c.z; c.xy+=position.xy*uSize*(1.2+d*.05); c.z+=1.2; gl_Position=projectionMatrix*c; }`;
-const FLARE_FRAGMENT = /* glsl */ `in vec2 vAt; layout(location=0) out vec4 o; uniform float uBright;
-void main(){ float r=length(vAt); float a=exp(-r*r*9.)*.6+.012/(r*r+.02)*smoothstep(1.,.3,r)+exp(-abs(vAt.y)*40.)*smoothstep(1.,.0,abs(vAt.x))*.35; o=vec4(vec3(1.,.80,.50)*a*uBright,1.); }`;
+const FLARE_FRAGMENT = /* glsl */ `in vec2 vAt; layout(location=0) out vec4 o; uniform float uBright; uniform sampler2D uSceneDepth;
+void main(){ if(texelFetch(uSceneDepth,ivec2(gl_FragCoord.xy),0).r<gl_FragCoord.z) discard; float r=length(vAt); float a=exp(-r*r*9.)*.6+.012/(r*r+.02)*smoothstep(1.,.3,r)+exp(-abs(vAt.y)*40.)*smoothstep(1.,.0,abs(vAt.x))*.35; o=vec4(vec3(1.,.80,.50)*a*uBright,1.); }`;
 
 /** The Skerry Light, and the beams it throws. */
 export class LightModel {
   readonly group = new THREE.Group();
   readonly shadows = new THREE.Group();
-  readonly beams = new THREE.Group();
+  readonly beams = new THREE.Scene();
   private readonly tower = new Part(tower(), 'light tower');
   private readonly carriage = new Part(carriage(), 'lens carriage');
   private readonly panes: Part[] = [];
@@ -288,6 +295,8 @@ export class LightModel {
   private winding = 0;
 
   constructor(ground: Ground) {
+    // Whoever draws the beams fills this in with the depth of the finished picture.
+    this.beams.userData.depth = { value: null };
     for (let i = 0; i < PANELS; i++) this.panes.push(new Part(pane(), `lens panel ${i}`));
     NOTCHES.forEach((_, i) => this.governors.push(new Part(governor(i / (NOTCHES.length - 1)), `governor ${i}`)));
     for (const p of [this.tower, this.carriage, ...this.panes, this.loose, this.oil, this.crank, ...this.governors]) {
@@ -314,12 +323,12 @@ export class LightModel {
     cone.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
     cone.setIndex(index);
     const glow: Omit<THREE.ShaderMaterialParameters, 'uniforms' | 'vertexShader' | 'fragmentShader'> = {
-      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation,
     };
     this.beamMaterial = makeMaterial({
       name: 'light beam', vertex: BEAM_VERTEX, fragment: BEAM_FRAGMENT, params: glow,
-      uniforms: { uLong: { value: 1500 }, uWide: { value: 34 }, uBright: { value: 0 } },
+      uniforms: { uLong: { value: 1500 }, uWide: { value: 34 }, uBright: { value: 0 }, uSceneDepth: this.beams.userData.depth },
     });
     for (let i = 0; i < PANELS; i++) {
       const m = new THREE.Mesh(cone, this.beamMaterial);
@@ -334,7 +343,7 @@ export class LightModel {
     square.setIndex([0, 1, 2, 0, 2, 3]);
     this.flareMaterial = makeMaterial({
       name: 'light flare', vertex: FLARE_VERTEX, fragment: FLARE_FRAGMENT, params: glow,
-      uniforms: { uAt: { value: this.middle }, uSize: { value: 1 }, uBright: { value: 0 } },
+      uniforms: { uAt: { value: this.middle }, uSize: { value: 1 }, uBright: { value: 0 }, uSceneDepth: this.beams.userData.depth },
     });
     this.flare = new THREE.Mesh(square, this.flareMaterial);
     this.flare.frustumCulled = false;
@@ -344,8 +353,11 @@ export class LightModel {
 
   update(light: Light, found: readonly Thing[], exposure: number, eye: THREE.Vector3): void {
     const s = light.state;
-    if (found.includes('oil')) this.oil.put(null);
-    if (found.includes('panel')) this.loose.put(null);
+    this.oil.mesh.visible = this.oil.shadow.visible = !found.includes('oil');
+    this.loose.mesh.visible = this.loose.shadow.visible = !found.includes('panel');
+    // From across the island only the lens and its light can be told apart.
+    const close = eye.distanceToSquared(this.middle) < 60 * 60;
+    for (const p of [this.crank, ...this.governors]) if (!close) p.put(null);
     const hub = this.base.clone().multiply(new THREE.Matrix4().makeTranslation(0, deck + LENS_Y, 0))
       .multiply(new THREE.Matrix4().makeRotationY(-light.turn));
     this.carriage.put(hub);
@@ -359,7 +371,7 @@ export class LightModel {
       const here = i > 0 || s.panel;
       const m = hub.clone().multiply(new THREE.Matrix4().makeRotationY((i * Math.PI * 2) / PANELS));
       p.put(here ? m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, LENS_R)) : null);
-      p.lit(s.lit ? 9 * k : 0);
+      p.lit(s.lit ? 3.2 * k : 0);
       const cone = this.cones[i]!;
       cone.visible = here && s.lit;
       cone.matrix.copy(m);
@@ -371,16 +383,17 @@ export class LightModel {
     this.beamMaterial.uniforms.uBright!.value = 1.15 * k * (0.12 + 0.88 * G.uNight.value);
     this.flareMaterial.uniforms.uBright!.value = (0.35 + 15 * facing ** 2) * k * (0.3 + 0.7 * G.uNight.value);
     this.flareMaterial.uniforms.uSize!.value = 0.35 + 0.9 * facing;
+    this.tower.lit(s.mended ? 0.12 + G.uNight.value * 0.6 : 0.06);
+    if (!close) return;
     // The crank goes round while the weight is being wound.
     if (s.wound > this.wound) this.winding += (s.wound - this.wound) * 26;
     this.wound = s.wound;
     const works = (quarter: number): THREE.Matrix4 =>
-      this.base.clone().multiply(new THREE.Matrix4().makeRotationY(-(LAMP_WORKS + (quarter * Math.PI) / 2)));
+      this.base.clone().multiply(new THREE.Matrix4().makeRotationY(-(LAMP_WORKS + quarter * WORKS_APART)));
     this.crank.put(works(2).multiply(new THREE.Matrix4().makeTranslation(0.56, deck + 0.62, 0)).multiply(new THREE.Matrix4().makeRotationX(this.winding)));
     this.governors.forEach((g, i) => g.put(i === s.notch
       ? works(3).multiply(new THREE.Matrix4().makeTranslation(0.66, deck + 0.43, 0)).multiply(new THREE.Matrix4().makeRotationY(light.turn * 40))
       : null));
-    this.tower.lit(s.mended ? 0.12 + G.uNight.value * 0.6 : 0.06);
   }
 
   /** The glow of the lamp, and daylight from whichever window on the stair is nearest. */
@@ -391,7 +404,7 @@ export class LightModel {
     const [angle, y] = WINDOWS.reduce((a, b) => (Math.abs(b[1] - up) < Math.abs(a[1] - up) ? b : a));
     const day = 1 - G.uNight.value;
     // Fades as you leave one window behind for the next, so that nothing jumps.
-    const near = clamp(1.25 - Math.abs(y - up) / 1.7);
+    const near = clamp(1.1 - Math.abs(y - up) / 1.36);
     engine.lamp(2, LIGHT.x + Math.cos(angle) * (inner - 0.45), LIGHT.y + y, LIGHT.z + Math.sin(angle) * (inner - 0.45),
       8, 8 * near * (0.12 + 0.88 * day), [0.92, 0.96, 1]);
   }
