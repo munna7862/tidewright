@@ -47,9 +47,9 @@ try {
     return Math.hypot(game.player.x - x, game.player.z - z);
   });
   assert.ok(walked > 3 && walked < 8, `walked ${walked} m in two seconds`);
-  const seen = await page.evaluate(() => {
+  const look = (weather: string) => page.evaluate((weather) => {
     const t = (window as unknown as { tidewright: Handle }).tidewright;
-    t.shoot({ x: 40, z: 676, yaw: 0.25, hours: 9 });
+    t.shoot({ x: 40, z: 676, yaw: 0.25, hours: 9, weather });
     const flat = document.createElement('canvas');
     flat.width = 64;
     flat.height = 36;
@@ -62,9 +62,12 @@ try {
       return s;
     };
     return { sky: mean(3), ground: mean(32) };
-  });
-  assert.ok(seen.sky[2] > seen.sky[0] + 30, `the morning sky is not blue: ${seen.sky}`);
-  assert.ok(seen.ground[0] > seen.ground[2] + 20 && seen.ground[0] > 60, `the beach is not sandy: ${seen.ground}`);
+  }, weather);
+  const clear = await look('clear');
+  assert.ok(clear.sky[2] > clear.sky[0] + 30, `the clear morning sky is not blue: ${clear.sky}`);
+  assert.ok(clear.ground[0] > clear.ground[2] + 20 && clear.ground[0] > 60, `the beach is not sandy: ${clear.ground}`);
+  const storm = await look('storm');
+  assert.ok(storm.sky[2] < storm.sky[0] + 25 && storm.sky[0] > 30, `the storm has no clouds: ${storm.sky}`);
 
   const leaves = await page.evaluate(() => {
     const t = (window as unknown as { tidewright: Handle }).tidewright;
