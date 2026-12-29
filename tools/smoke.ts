@@ -110,6 +110,26 @@ try {
   });
   assert.ok(mill > 0.04, `the mill is not to be seen: ${mill}`);
 
+  // The lighthouse at night: its beams have to brighten the sky beside it.
+  const beams = await page.evaluate(() => {
+    const t = (window as unknown as { tidewright: Handle }).tidewright;
+    const { forest, meadow } = t.game.engine;
+    forest.group.visible = meadow.visible = false;
+    const glow = (beam?: number): number => {
+      t.shoot({ x: 742, z: 622, at: [890, 34, 716], hours: 22.6, beam });
+      const flat = document.createElement('canvas');
+      flat.width = 64;
+      flat.height = 36;
+      const c = flat.getContext('2d')!;
+      c.drawImage(t.game.engine.renderer.domElement, 0, 0, 64, 36);
+      return c.getImageData(0, 0, 64, 18).data.reduce((s, v, i) => s + (i % 4 === 3 ? 0 : v), 0) / (64 * 18 * 3);
+    };
+    const [dark, lit] = [glow(), glow(0.35)];
+    forest.group.visible = meadow.visible = true;
+    return { dark, lit };
+  });
+  assert.ok(beams.lit > beams.dark + 4, `the light has no beams: ${JSON.stringify(beams)}`);
+
   // Render some weather to a buffer: it has to be heard, and must not hurt.
   const loud = await page.evaluate(async () => {
     const { Sound } = (window as unknown as { tidewright: { Sound: new (c: BaseAudioContext) => {
@@ -120,7 +140,7 @@ try {
     sound.volume(1);
     sound.update(0.1, {
       wind: 0.9, leaves: 0.5, surf: 0.6, surfSide: 0.3, river: 0, riverSide: 0, rain: 1, birds: 0, gulls: 0, crickets: 0,
-      mill: 0, millSide: 0, walls: 0,
+      mill: 0, millSide: 0, walls: 0, clock: 0,
     }, 0, 0, false);
     sound.thunder(1);
     const heard = (await ctx.startRendering()).getChannelData(0);

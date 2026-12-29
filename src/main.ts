@@ -1,6 +1,7 @@
 import { Sound } from './audio/sound.ts';
 import { clockText, heavens } from './game/clock.ts';
 import { Game } from './game/game.ts';
+import { newLight } from './game/light.ts';
 import { isQuality, QUALITY, type QualityName } from './game/quality.ts';
 import { dropSave, loadSave } from './game/save.ts';
 import { forecast, type WeatherName } from './game/weather.ts';
@@ -28,6 +29,8 @@ export interface Shot {
   time?: number;
   /** Shows the mill finished and running. */
   mended?: boolean;
+  /** Shows the lighthouse lit and turning, at this angle. */
+  beam?: number;
   weather?: WeatherName;
 }
 
@@ -139,7 +142,7 @@ async function main(): Promise<void> {
     const { player, story } = game;
     chart.draw(player.x, player.z, player.yaw, story.places);
     $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours)} ${forecast(game.hours)}`;
-    $('aim').textContent = story.aim;
+    $('aim').replaceChildren(...story.aims.map((line) => Object.assign(document.createElement('p'), { textContent: line })));
     $('carrying').textContent = story.carried.length
       ? `You carry ${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(', ')} teeth.` : '';
   };
@@ -229,6 +232,13 @@ async function main(): Promise<void> {
       Object.assign(mill.state, { wallower: 32, nut: 18, cloths: true, brake: false, mended: true, cap: 2.2 });
       mill.flour = 1;
       game.story.taken = [32, 18];
+    }
+    if (s.beam === undefined) game.story.light.state = newLight();
+    else {
+      const { light } = game.story;
+      Object.assign(light.state, { panel: true, oil: true, lit: true, wound: 1, notch: 2, mended: true });
+      light.turn = s.beam;
+      game.story.found = ['oil', 'panel'];
     }
     game.mood.fixed = s.weather ?? 'fair';
     game.mood.wet = s.weather === 'rain' || s.weather === 'storm' ? 1 : 0;

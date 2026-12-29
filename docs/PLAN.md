@@ -43,7 +43,8 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 4. Grass, flowers, trees, rocks.
 5. Gannet Mill, and mending it. Saved games.
 6. Clouds, rain, wind and sound.
-7. If the night allows: the lighthouse, then the lock.
+7. The Skerry Light, its stair and its beams; the quay.
+8. If the night allows: the lock.
 
 ### Growing it into a bigger open world
 

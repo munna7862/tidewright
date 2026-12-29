@@ -170,7 +170,17 @@ export interface Ring {
 }
 
 /** Feet can step up this much without jumping. */
-const STEP = 0.45;
+export const STEP = 0.45;
+
+/** Anything that is neither round nor a ring: it answers for itself. */
+export interface Shape {
+  x: number;
+  z: number;
+  /** It matters to nobody further away than this. */
+  reach: number;
+  floor(x: number, z: number, y: number): number;
+  push(x: number, z: number, y: number, radius: number): [number, number];
+}
 
 /** Finds and pushes against round obstacles quickly. */
 export class Solids {
@@ -178,6 +188,7 @@ export class Solids {
   private readonly data: number[] = [];
 
   private readonly rings: Ring[] = [];
+  private readonly shapes: Shape[] = [];
 
   constructor(list: Float32Array = new Float32Array()) {
     for (let i = 0; i < list.length; i += 4) this.add(list[i]!, list[i + 1]!, list[i + 2]!, list[i + 3]!);
@@ -201,12 +212,37 @@ export class Solids {
     this.rings.push(ring);
   }
 
+  shape(shape: Shape): void {
+    this.shapes.push(shape);
+  }
+
+  /** A block with straight sides, square to the map. You can stand on it. */
+  block(x0: number, z0: number, x1: number, z1: number, top: number): void {
+    const x = (x0 + x1) / 2;
+    const z = (z0 + z1) / 2;
+    this.shape({
+      x, z, reach: Math.hypot(x1 - x0, z1 - z0) / 2 + 0.6,
+      floor: (px, pz, y) => (px > x0 && px < x1 && pz > z0 && pz < z1 && y > top - STEP ? top : -Infinity),
+      push: (px, pz, y, r) => {
+        if (y > top - STEP || px < x0 - r || px > x1 + r || pz < z0 - r || pz > z1 + r) return [px, pz];
+        const out = [px - (x0 - r), x1 + r - px, pz - (z0 - r), z1 + r - pz];
+        const least = out.indexOf(Math.min(...out));
+        if (least === 0) return [x0 - r, pz];
+        if (least === 1) return [x1 + r, pz];
+        return [px, least === 2 ? z0 - r : z1 + r];
+      },
+    });
+  }
+
   /** The top of anything low enough to stand on here, or -Infinity. */
   floor(x: number, z: number, y: number): number {
     const list = this.cells.get((Math.floor(z / 8) + 500) * 1000 + Math.floor(x / 8) + 500);
     let best = -Infinity;
     for (const r of this.rings) {
       if (Math.hypot(x - r.x, z - r.z) < r.outer && y > r.y - STEP) best = Math.max(best, r.y);
+    }
+    for (const s of this.shapes) {
+      if (Math.abs(x - s.x) < s.reach && Math.abs(z - s.z) < s.reach) best = Math.max(best, s.floor(x, z, y));
     }
     for (const id of list ?? []) {
       const top = this.data[id + 3]!;
@@ -234,6 +270,9 @@ export class Solids {
       }
       x = w.x + Math.cos(angle) * to;
       z = w.z + Math.sin(angle) * to;
+    }
+    for (const s of this.shapes) {
+      if (Math.abs(x - s.x) < s.reach && Math.abs(z - s.z) < s.reach) [x, z] = s.push(x, z, y, radius);
     }
     const list = this.cells.get((Math.floor(z / 8) + 500) * 1000 + Math.floor(x / 8) + 500);
     if (!list) return [x, z];

@@ -1,7 +1,8 @@
 import { clamp, smoothstep } from '../core/math.ts';
+import { insideTower, TOWER } from '../game/light.ts';
 import { insideMill, type Mill } from '../game/mill.ts';
 import type { Air } from '../game/weather.ts';
-import { HALF, MILL } from '../world/layout.ts';
+import { HALF, LIGHT, MILL, QUAY } from '../world/layout.ts';
 import { STRIDE, type Scatter } from '../world/scatter.ts';
 import type { Ground } from '../world/terrain.ts';
 
@@ -21,6 +22,8 @@ export interface Heard {
   millSide: number;
   /** How much a wall muffles everything outside. */
   walls: number;
+  /** The ticking of the light's clockwork. */
+  clock: number;
 }
 
 export type Underfoot = 'grass' | 'sand' | 'path' | 'rock' | 'floor' | 'water';
@@ -88,7 +91,7 @@ export class Ears {
     const wood = this.wooded(x, z);
     const day = smoothstep(-0.05, 0.12, sunUp);
     const dry = 1 - smoothstep(0.02, 0.25, air.rain);
-    const walls = insideMill(x, z) ? 1 : 0;
+    const walls = insideMill(x, z) || insideTower(x, y - 1.6, z) ? 1 : 0;
     const height = smoothstep(15, 190, y);
     const toMill = Math.hypot(x - MILL.x, z - MILL.z, y - MILL.y);
     return {
@@ -105,12 +108,15 @@ export class Ears {
       mill: 1 / (1 + (toMill / 9) ** 2) * clamp(mill.speed),
       millSide: side(MILL.x - x, MILL.z - z),
       walls,
+      clock: smoothstep(14, 1, Math.hypot(x - LIGHT.x, z - LIGHT.z, y - LIGHT.y - TOWER.deck - 1)),
     };
   }
 
   underfoot(x: number, y: number, z: number, water: number): Underfoot {
     if (water > y + 0.04) return 'water';
     if (insideMill(x, z)) return 'floor';
+    const { pier } = QUAY;
+    if (y > 2 && x > pier.x0 && x < pier.x1 && z > pier.z0 && z < pier.z1) return 'floor';
     if (y > this.ground.height(x, z) + 0.15) return 'rock';
     if (this.ground.mask(x, z, 0) > 0.4) return y < 3 ? 'sand' : 'path';
     if (this.ground.mask(x, z, 2) > 0.5) return 'rock';
