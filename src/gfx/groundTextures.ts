@@ -1,0 +1,67 @@
+import * as THREE from 'three';
+import { Pass } from './pass.ts';
+
+/** Order of the layers in both texture arrays. */
+export const LAYERS = ['turf', 'moor', 'earth', 'sand', 'rock', 'shingle'] as const;
+
+/**
+ * Paints the ground materials. `matAt` gives colour, height and roughness for a
+ * point on a tile that repeats; the second pass turns height into normals.
+ */
+const MATERIALS = /* glsl */ `
+struct Mat{ vec3 a; float h; float r; };
+Mat turf(vec2 u){ vec2 p=u*8.; float clump=tfbm(p,8.,1.,5)*.5+.5; float blade=0.;
+  for(int i=0;i<3;i++){ float s=float(i); mat2 m=i==0?mat2(1,0,0,1):i==1?mat2(0,1,-1,0):mat2(1,1,-1,1); vec2 q=m*u; blade=max(blade,(tnoise(q*vec2(96.,24.)+s*3.,24.,5.+s)*.5+.5)*(tnoise(q*vec2(32.,32.),32.,9.+s)*.5+.6)); }
+  float h=clump*.55+blade*.5; vec3 lo=vec3(.030,.040,.014),hi=vec3(.105,.145,.036),dry=vec3(.19,.17,.07);
+  vec3 a=mix(lo,hi,smoothstep(.2,1.,h)); a=mix(a,dry,smoothstep(.62,.95,tnoise(u*48.,48.,30.)*.5+.5)*.45); return Mat(a,h,.95); }
+Mat moor(vec2 u){ vec3 w=tworley(u*14.+.25*vec2(tnoise(u*20.,20.,2.),tnoise(u*20.,20.,3.)),14.,4.); float tuft=1.-w.x; float f=tfbm(u*30.,30.,6.,4)*.5+.5; float h=tuft*.6+f*.45;
+  vec3 a=mix(vec3(.050,.042,.022),mix(vec3(.17,.14,.065),vec3(.11,.115,.045),w.z),smoothstep(.25,.95,h)); a=mix(a,vec3(.17,.085,.115),smoothstep(.66,.95,w.z)*smoothstep(.5,.8,f)*.55); return Mat(a,h,.96); }
+Mat earth(vec2 u){ float f=tfbm(u*6.,6.,11.,6)*.5+.5; vec3 w=tworley(u*18.,18.,12.); float peb=smoothstep(.34,.18,w.x)*step(.55,w.z); vec3 w2=tworley(u*44.,44.,13.); float grit=smoothstep(.40,.15,w2.x)*step(.5,w2.z);
+  float h=f*.55+peb*.35+grit*.12; vec3 a=mix(vec3(.080,.056,.036),vec3(.185,.140,.092),f); a=mix(a,mix(vec3(.20,.185,.165),vec3(.28,.25,.21),w.z),peb*.85); a=mix(a,vec3(.24,.21,.17),grit*.4); return Mat(a,h,.92-peb*.15); }
+Mat sand(vec2 u){ float w=tnoise(u*2.,2.,21.)*.085+tnoise(u*7.,7.,22.)*.012; float r=sin((u.y*20.+w*20.)*6.2831853)*.5+.5; r=pow(r,1.4)*(.35+.65*smoothstep(-.3,.5,tnoise(u*3.,3.,23.))); float g=tnoise(u*170.,170.,24.)*.5+.5; vec3 s=tworley(u*26.,26.,25.); float shell=smoothstep(.13,.07,s.x)*step(.9,s.z);
+  float h=r*.55+g*.10+shell*.3; vec3 a=mix(vec3(.40,.315,.205),vec3(.56,.465,.325),.35*r+.4*g+.25*(tfbm(u*5.,5.,26.,4)*.5+.5)); a=mix(a,vec3(.78,.73,.66),shell); return Mat(a,h,.88); }
+Mat rock(vec2 u){ vec2 q=u*4.+.35*vec2(tfbm(u*4.,4.,31.,4),tfbm(u*4.,4.,32.,4)); vec3 w=tworley(q,4.,33.); float crack=smoothstep(.0,.10,w.y-w.x); vec3 w2=tworley(q*3.+.2*tnoise(u*24.,24.,34.),12.,35.); float crack2=smoothstep(.0,.07,w2.y-w2.x);
+  float n=tfbm(u*8.,8.,36.,6)*.5+.5; float rd=tridge(u*6.,6.,37.,5); float bed=tnoise(vec2(u.x*3.,u.y*20.)+.8*vec2(0.,tfbm(u*3.,3.,38.,3)),20.,39.)*.5+.5;
+  float h=.34*w.z*crack+.20*crack+.10*crack2+.24*n+.16*rd+.10*bed;
+  vec3 a=mix(vec3(.105,.100,.095),vec3(.33,.315,.29),smoothstep(.15,.85,h)); a*=mix(vec3(1.05,.99,.92),vec3(.93,.98,1.04),w.z); a*=mix(.55,1.,crack)*mix(.8,1.,crack2);
+  float li=smoothstep(.56,.72,tfbm(u*11.,11.,40.,5)*.5+.5); a=mix(a,vec3(.36,.37,.27),li*.42); float ye=smoothstep(.70,.80,tfbm(u*15.,15.,43.,4)*.5+.5); a=mix(a,vec3(.42,.30,.07),ye*.5); return Mat(a,h,.86); }
+Mat shingle(vec2 u){ vec3 w=tworley(u*11.,11.,51.); vec3 w2=tworley(u*25.,25.,52.); float a1=smoothstep(.55,.15,w.x),a2=smoothstep(.5,.15,w2.x)*.55; bool big=a1>a2; float id=big?w.z:w2.z; float h=max(sqrt(a1),sqrt(a2)*.6); float n=tfbm(u*40.,40.,53.,3)*.5+.5;
+  vec3 a=mix(vec3(.13,.13,.135),vec3(.42,.39,.35),id*id); a=mix(a,vec3(.33,.22,.17),step(.82,fract(id*7.3))); a*=.65+.5*n; a*=mix(.28,1.,smoothstep(.05,.5,h)); return Mat(a,h,.72); }
+uniform int uLayer;
+Mat matAt(vec2 u){ if(uLayer==0)return turf(u); if(uLayer==1)return moor(u); if(uLayer==2)return earth(u); if(uLayer==3)return sand(u); if(uLayer==4)return rock(u); return shingle(u); }
+`;
+
+const COLOUR = `${MATERIALS} out vec4 o; void main(){ Mat m=matAt(vUv); o=vec4(sqrt(clamp(m.a,0.,1.)),clamp(m.h,0.,1.)); }`;
+const SHAPE = `${MATERIALS} out vec4 o; uniform float uTexel; uniform float uBump;
+void main(){ Mat m=matAt(vUv); float x=matAt(vUv+vec2(uTexel,0.)).h-matAt(vUv-vec2(uTexel,0.)).h, y=matAt(vUv+vec2(0.,uTexel)).h-matAt(vUv-vec2(0.,uTexel)).h;
+  float s=uBump/(2.*uTexel); vec3 n=normalize(vec3(-x*s,-y*s,1.)); float hollow=smoothstep(.0,.55,m.h); o=vec4(n.xy*.5+.5,m.r,mix(.45,1.,hollow)); }`;
+
+/** How deep each material is, as a part of its tile's width. */
+const BUMP = [0.03, 0.045, 0.014, 0.0045, 0.055, 0.024];
+
+export function bakeGroundTextures(renderer: THREE.WebGLRenderer, size: number, anisotropy: number): {
+  colour: THREE.Texture;
+  shape: THREE.Texture;
+} {
+  const make = (): THREE.WebGLArrayRenderTarget => {
+    const t = new THREE.WebGLArrayRenderTarget(size, size, LAYERS.length, {
+      depthBuffer: false, generateMipmaps: true, type: THREE.UnsignedByteType, format: THREE.RGBAFormat,
+      minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
+      wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy,
+    });
+    return t;
+  };
+  const colour = make();
+  const shape = make();
+  const layer = { value: 0 };
+  const bump = { value: 0 };
+  const colourPass = new Pass('ground colour', COLOUR, { uLayer: layer });
+  const shapePass = new Pass('ground shape', SHAPE, { uLayer: layer, uBump: bump, uTexel: { value: 1 / size } });
+  LAYERS.forEach((_, i) => {
+    layer.value = i;
+    bump.value = BUMP[i]!;
+    colourPass.render(renderer, colour, i);
+    shapePass.render(renderer, shape, i);
+  });
+  return { colour: colour.texture, shape: shape.texture };
+}
