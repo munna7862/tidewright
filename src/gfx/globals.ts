@@ -24,9 +24,18 @@ export const G = {
   uNight: u(0),
   /** How thick the haze is; 1 is clear air. */
   uHaze: u(1),
+  /** Fog: light lost a metre, the height it fills, how it thins above, and how much it follows the land. */
   uMist: u(new THREE.Vector4(0, 0, 24, 0)),
-  /** Direction x and z, strength 0 to 1, gust phase. */
+  /** Direction x and z, and strength 0 to 1. */
   uWind: u(new THREE.Vector4(0.6, -0.8, 0.4, 0)),
+  /** How far gusts have travelled over the land, metres. */
+  uRun: u(new THREE.Vector2()),
+  /** Cloud: cover, tallness, solidity, and thin ice clouds. */
+  uCloud: u(new THREE.Vector4(0.4, 0.45, 1, 0.3)),
+  /** How far the clouds have drifted, kilometres. */
+  uCloudMove: u(new THREE.Vector2()),
+  /** Lightning: direction x and z, unused, strength. */
+  uFlash: u(new THREE.Vector4(1, 0, 0, 0)),
   /** 0 dry, 1 soaked. */
   uWet: u(0),
   uRain: u(0),
@@ -59,8 +68,8 @@ precision highp float; precision highp int; precision highp sampler2D; precision
 #define HALFW ${HALF.toFixed(1)}
 uniform float uTime,uNight,uHaze,uWet,uRain,uSeaLevel,uCsmSize;
 uniform vec3 uCamPos,uKeyDir,uKeyColor,uSunDir,uSunColor,uMoonDir,uMoonColor,uCsmTexel;
-uniform vec4 uMist,uWind,uCloudShadowRect;
-uniform vec2 uResolution;
+uniform vec4 uMist,uWind,uCloudShadowRect,uCloud,uFlash;
+uniform vec2 uResolution,uRun,uCloudMove;
 uniform sampler2D uSkyLut,uPano,uIrradiance,uHeightMap,uNormalMap,uMaskMap,uCoastMap,uGroundShadow,uCloudShadow;
 uniform sampler2DShadow uCsm0,uCsm1,uCsm2;
 uniform mat4 uCsmMatrix[3];
@@ -73,13 +82,13 @@ float groundHeight(vec2 xz){ return textureLod(uHeightMap,groundUv(xz),0.).r; }
 vec3 groundNormal(vec2 xz){ vec2 g=textureLod(uNormalMap,groundUv(xz),0.).rg; return normalize(vec3(-g.x,1.,-g.y)); }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 /* Wind as a slow swell of gusts that travels across the land: x and z push, and strength. */
-vec3 windAt(vec2 p){ vec2 d=uWind.xy; float along=dot(p,d);
-  float g=vnoise(p*.021-d*uWind.w*.021)*.65+vnoise(p*.083-d*uWind.w*.10)*.35;
+vec3 windAt(vec2 p){ vec2 d=uWind.xy;
+  float g=vnoise(p*.021-uRun*.021)*.65+vnoise(p*.083-uRun*.10)*.35;
   float s=uWind.z*(.25+1.5*g*g); return vec3(d*s,s); }
 `;
 
 export const LIGHTING = /* glsl */ `
-vec3 skyLight(vec3 n){ return textureLod(uIrradiance,panoUv(n),0.).rgb; }
+vec3 skyLight(vec3 n){ return textureLod(uIrradiance,panoUv(n),0.).rgb+uFlash.w*vec3(.75,.82,1.)*(.8+.6*dot(n,vec3(uFlash.x*.8,.6,uFlash.y*.8))); }
 vec3 skyMirror(vec3 d,float rough){ return textureLod(uPano,panoUv(d),rough*6.).rgb; }
 /* Light blocked by the hills. The table holds how high the hill's shadow reaches here. */
 float groundShade(vec3 p){ vec2 s=textureLod(uGroundShadow,(p.xz+HALFW)/WORLD,0.).rg; return smoothstep(-s.y,s.y,p.y-s.x); }

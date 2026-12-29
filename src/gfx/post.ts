@@ -17,7 +17,7 @@ void main(){ float d=textureLod(uDepth,vUv,0.).r; vec3 p=worldAt(vUv,d); vec3 r=
   vec3 amb=skyLight(vec3(0.,1.,0.))/(4.*PI)*1.6; vec3 L=vec3(0.); float T=1.,lit=0.,sum=0.,prev=0.;
   const int N=18; for(int i=0;i<N;i++){ float f=(float(i)+jit)/float(N); float t=reach*f*f*.96+.4*f; float dt=t-prev; prev=t; vec3 q=uCamPos+r*t; float s=groundShade(q)*cloudShade(q);
     if(t<250.) s*=nearShade(q); float w=exp(-t*.0011)*dt; lit+=s*w; sum+=w;
-    float m=uMist.x*exp(-max(0.,q.y-uMist.y)/uMist.z); if(m>1e-6){ m*=.55+.9*vfbm(q.xz*.012-uWind.xy*uWind.w*.006+q.y*.02); float a=exp(-m*dt); L+=T*(1.-a)*(uKeyColor*s*ph+amb); T*=a; } }
+    float m=0.; if(uMist.x>1e-6) m=uMist.x*exp(-max(0.,q.y-max(uMist.y,uMist.w*groundHeight(clamp(q.xz,-HALFW,HALFW))))/uMist.z); if(m>1e-6){ m*=.55+.9*vfbm(q.xz*.012-uRun*.006+q.y*.02); float a=exp(-m*dt); L+=T*(1.-a)*(uKeyColor*s*ph+amb); T*=a; } }
   o=vec4(L,sum>0.?lit/sum:1.); oT=vec4(T); }`;
 
 const OCCLUSION = /* glsl */ `${DEPTH} out vec4 o; uniform vec2 uProj;
@@ -38,7 +38,7 @@ void main(){ vec3 c=textureLod(uScene,vUv,0.).rgb; float d=textureLod(uDepth,vUv
   if(d<1.){ float ao=textureLod(uOcc,vUv,0.).r; c*=mix(vec3(1.),vec3(ao),.85*smoothstep(400.,60.,len));
     float h0=max(uCamPos.y,0.),h1=max(p.y,0.); float k=(h1-h0)/320.; float avg=exp(-h0/320.)*(abs(k)>1e-3?(1.-exp(-k))/k:1.);
     vec3 t=exp(-vec3(.95,1.2,1.75)*1.25e-4*(.45+.55*uHaze)*avg*len); t*=1.-smoothstep(4200.,9500.,len);
-    vec3 f=textureLod(uSkyLut,skyUv(normalize(vec3(r.x,max(r.y,.012),r.z))),0.).rgb; c=c*t+f*(1.-t)*mix(.42,1.,vol.a); }
+    vec3 far=normalize(vec3(r.x,max(r.y,.012),r.z)); vec3 f=textureLod(uSkyLut,skyUv(far),0.).rgb; f=mix(f,textureLod(uPano,panoUv(normalize(vec3(r.x,.16,r.z))),3.).rgb,smoothstep(.5,.95,uCloud.x)*.9); c=c*t+f*(1.-t)*mix(.42,1.,vol.a); }
   c=c*T+vol.rgb; if(any(isnan(c))||any(isinf(c))) c=vec3(0.); o=vec4(max(c,0.),1.); }`;
 
 const DOWN = /* glsl */ `out vec4 o; uniform sampler2D uSource; uniform float uFirst;
@@ -162,7 +162,8 @@ export class Post {
     return value.at(-1)!;
   }
 
-  adapt(): void {
-    this.exposure = Post.exposureFor(G.uSunDir.value.y);
+  /** `gloom` is how much of the sun the clouds take away, 0 to 1. */
+  adapt(gloom: number): void {
+    this.exposure = Post.exposureFor(G.uSunDir.value.y) * (1 + 0.75 * gloom);
   }
 }

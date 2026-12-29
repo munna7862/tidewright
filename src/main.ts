@@ -1,7 +1,9 @@
+import { Sound } from './audio/sound.ts';
 import { clockText, heavens } from './game/clock.ts';
 import { Game } from './game/game.ts';
 import { isQuality, QUALITY, type QualityName } from './game/quality.ts';
 import { dropSave, loadSave } from './game/save.ts';
+import { forecast, type WeatherName } from './game/weather.ts';
 import { Hud } from './ui/hud.ts';
 import { Chart } from './ui/map.ts';
 import { loadTerrain } from './world/load.ts';
@@ -26,17 +28,19 @@ export interface Shot {
   time?: number;
   /** Shows the mill finished and running. */
   mended?: boolean;
+  weather?: WeatherName;
 }
 
 const SETTINGS = 'tidewright.settings';
-interface Settings { quality: QualityName; mouse: number }
+interface Settings { quality: QualityName; mouse: number; volume: number }
 
 function readSettings(): Settings {
-  const s: Settings = { quality: 'high', mouse: 1 };
+  const s: Settings = { quality: 'high', mouse: 1, volume: 0.7 };
   try {
     const raw = JSON.parse(localStorage.getItem(SETTINGS) ?? '{}') as Partial<Settings>;
     if (isQuality(raw.quality ?? null)) s.quality = raw.quality!;
     if (typeof raw.mouse === 'number' && raw.mouse >= 0.3 && raw.mouse <= 3) s.mouse = raw.mouse;
+    if (typeof raw.volume === 'number' && raw.volume >= 0 && raw.volume <= 1) s.volume = raw.volume;
   } catch {
     // The defaults will do.
   }
@@ -67,7 +71,9 @@ async function main(): Promise<void> {
   const save = still ? null : loadSave();
   const game = new Game(canvas, terrain, QUALITY[settings.quality], save);
   game.keeping = !still;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) game.flashes = 0;
   game.engine.onLost = () => {
+    game.sound?.volume(0);
     title.classList.remove('gone');
     game.paused = true;
     game.input.active = false;
@@ -93,6 +99,21 @@ async function main(): Promise<void> {
   }
   begin.focus();
 
+  // Browsers only let a page make sound after you have pressed something on it.
+  let speaker: AudioContext | null = null;
+  const speak = (loud: boolean): void => {
+    if (!speaker && loud) {
+      try {
+        speaker = new AudioContext();
+        game.sound = new Sound(speaker);
+      } catch {
+        return; // No sound card, or none allowed: the game is as good without it.
+      }
+    }
+    game.sound?.volume(loud ? settings.volume : 0);
+    if (loud) speaker?.resume().catch(() => {});
+  };
+
   const open = (what: 'play' | 'menu' | 'journal'): void => {
     const play = what === 'play';
     title.classList.toggle('gone', what !== 'menu');
@@ -100,6 +121,7 @@ async function main(): Promise<void> {
     $('hud').hidden = !play;
     game.paused = !play;
     game.input.active = play;
+    speak(play);
     if (play) {
       canvas.focus();
       game.input.grab();
@@ -116,7 +138,7 @@ async function main(): Promise<void> {
     }
     const { player, story } = game;
     chart.draw(player.x, player.z, player.yaw, story.places);
-    $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours)}`;
+    $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours)} ${forecast(game.hours)}`;
     $('aim').textContent = story.aim;
     $('carrying').textContent = story.carried.length
       ? `You carry ${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(', ')} teeth.` : '';
@@ -160,6 +182,18 @@ async function main(): Promise<void> {
   applyMouse();
   mouse.addEventListener('input', applyMouse);
 
+  const volume = $<HTMLInputElement>('volume');
+  volume.value = String(settings.volume);
+  volume.addEventListener('input', () => {
+    settings.volume = Number(volume.value);
+    keepSettings(settings);
+  });
+  // A page out of sight falls silent.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) speaker?.suspend().catch(() => {});
+    else if (!game.paused) speaker?.resume().catch(() => {});
+  });
+
   let measuring = query.has('fps');
   addEventListener('keydown', (e) => {
     if (e.code === 'Tab' && (game.input.active || !journal.hidden)) {
@@ -196,6 +230,8 @@ async function main(): Promise<void> {
       mill.flour = 1;
       game.story.taken = [32, 18];
     }
+    game.mood.fixed = s.weather ?? 'fair';
+    game.mood.wet = s.weather === 'rain' || s.weather === 'storm' ? 1 : 0;
     game.step(0);
     const y = Math.max(game.ground.height(s.x, s.z), 0) + (s.up ?? 1.68);
     cam.position.set(s.x, y, s.z);
@@ -204,7 +240,7 @@ async function main(): Promise<void> {
     game.engine.render(heavens(game.hours), true);
     game.engine.render(heavens(game.hours), true);
   };
-  Object.assign(window, { tidewright: { game, shoot } });
+  Object.assign(window, { tidewright: { game, shoot, Sound } });
   if (still) document.documentElement.dataset.ready = 'yes';
   else game.start();
 }

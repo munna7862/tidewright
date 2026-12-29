@@ -47,9 +47,9 @@ try {
     return Math.hypot(game.player.x - x, game.player.z - z);
   });
   assert.ok(walked > 3 && walked < 8, `walked ${walked} m in two seconds`);
-  const seen = await page.evaluate(() => {
+  const look = (weather: string) => page.evaluate((weather) => {
     const t = (window as unknown as { tidewright: Handle }).tidewright;
-    t.shoot({ x: 40, z: 676, yaw: 0.25, hours: 9 });
+    t.shoot({ x: 40, z: 676, yaw: 0.25, hours: 9, weather });
     const flat = document.createElement('canvas');
     flat.width = 64;
     flat.height = 36;
@@ -62,9 +62,12 @@ try {
       return s;
     };
     return { sky: mean(3), ground: mean(32) };
-  });
-  assert.ok(seen.sky[2] > seen.sky[0] + 30, `the morning sky is not blue: ${seen.sky}`);
-  assert.ok(seen.ground[0] > seen.ground[2] + 20 && seen.ground[0] > 60, `the beach is not sandy: ${seen.ground}`);
+  }, weather);
+  const clear = await look('clear');
+  assert.ok(clear.sky[2] > clear.sky[0] + 30, `the clear morning sky is not blue: ${clear.sky}`);
+  assert.ok(clear.ground[0] > clear.ground[2] + 20 && clear.ground[0] > 60, `the beach is not sandy: ${clear.ground}`);
+  const storm = await look('storm');
+  assert.ok(storm.sky[2] < storm.sky[0] + 25 && storm.sky[0] > 30, `the storm has no clouds: ${storm.sky}`);
 
   const leaves = await page.evaluate(() => {
     const t = (window as unknown as { tidewright: Handle }).tidewright;
@@ -106,6 +109,30 @@ try {
     return there.reduce((n, v, i) => n + Number(Math.abs(v - gone[i]!) > 24), 0) / there.length;
   });
   assert.ok(mill > 0.04, `the mill is not to be seen: ${mill}`);
+
+  // Render some weather to a buffer: it has to be heard, and must not hurt.
+  const loud = await page.evaluate(async () => {
+    const { Sound } = (window as unknown as { tidewright: { Sound: new (c: BaseAudioContext) => {
+      volume(v: number): void; thunder(near: number): void; update(dt: number, h: unknown, turn: number, speed: number, on: boolean): void;
+    } } }).tidewright;
+    const ctx = new OfflineAudioContext(2, 44100 * 4, 44100);
+    const sound = new Sound(ctx);
+    sound.volume(1);
+    sound.update(0.1, {
+      wind: 0.9, leaves: 0.5, surf: 0.6, surfSide: 0.3, river: 0, riverSide: 0, rain: 1, birds: 0, gulls: 0, crickets: 0,
+      mill: 0, millSide: 0, walls: 0,
+    }, 0, 0, false);
+    sound.thunder(1);
+    const heard = (await ctx.startRendering()).getChannelData(0);
+    let peak = 0;
+    let sum = 0;
+    for (const v of heard) {
+      peak = Math.max(peak, Math.abs(v));
+      sum += v * v;
+    }
+    return { peak, mean: Math.sqrt(sum / heard.length) };
+  });
+  assert.ok(loud.mean > 0.03 && loud.peak < 1, `the storm sounds wrong: ${JSON.stringify(loud)}`);
 
   // Pick up the wheel by the landing with the real key, then read the journal.
   await page.evaluate(() => {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { smoothstep } from '../core/math.ts';
 import type { Heavens } from '../game/clock.ts';
+import { CLOUD_LAYER, cloudUniforms } from './clouds.ts';
 import { G } from './globals.ts';
 import { makeTarget, Pass } from './pass.ts';
 
@@ -48,7 +49,7 @@ out vec4 o;
 void main(){ vec3 d=panoDir(vUv); vec3 up=normalize(vec3(d.x,max(d.y,.004),d.z)); vec3 c=textureLod(uSkyLut,skyUv(up),0.).rgb;
   vec3 zen=textureLod(uSkyLut,skyUv(vec3(0.,1.,0.)),0.).rgb;
   vec3 land=vec3(.10,.115,.06)*(uKeyColor*max(uKeyDir.y,0.)*cloudMean()/PI+zen*2.);
-  c=mix(c,land,smoothstep(.02,-.10,d.y)); o=vec4(c,1.); }`;
+  vec4 cl=cloudLayer(up); c=c*cl.a+cl.rgb; c=mix(c,land,smoothstep(.02,-.10,d.y)); o=vec4(c,1.); }`;
 
 const IRRADIANCE = /* glsl */ `
 out vec4 o;
@@ -57,10 +58,10 @@ void main(){ vec3 n=panoDir(vUv); vec3 a=abs(n.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0
   o=vec4(s/96.*PI,1.); }`;
 
 /** Optical depth from sea level to space, for the colour of direct light on the ground. */
-function directTransmittance(up: number, haze: number, out: THREE.Color): THREE.Color {
+function directTransmittance(up: number, haze: number, out: THREE.Color, height = 0.05): THREE.Color {
   const rg = 6360;
   const rt = 6460;
-  const y0 = rg + 0.05;
+  const y0 = rg + height;
   const b = y0 * up;
   const length = -b + Math.sqrt(Math.max(0, b * b - y0 * y0 + rt * rt));
   if (up < 0 && b * b - y0 * y0 + rg * rg > 0) return out.setRGB(0, 0, 0);
@@ -99,13 +100,14 @@ export class Atmosphere {
     uAir: this.air, uTrans: { value: this.trans.texture }, uMulti: { value: this.multi.texture },
     uSunRaw: { value: new THREE.Color() }, uMoonRaw: { value: new THREE.Color() },
   });
-  /** Clouds are added to the panorama by whoever owns them. */
-  readonly panoPass: Pass;
+  private readonly panoPass = new Pass('panorama', CLOUD_LAYER + PANO, cloudUniforms);
+  /** The light on the clouds, which sit above the thickest air and see the sun for longer. */
+  readonly cloudSun = new THREE.Color();
+  readonly cloudDir = new THREE.Vector3(0, 1, 0);
   private readonly irradiancePass = new Pass('irradiance', IRRADIANCE);
   private builtHaze = -1;
 
-  constructor(cloudGlsl = 'float cloudMean(){ return 1.; }') {
-    this.panoPass = new Pass('panorama', cloudGlsl + PANO);
+  constructor() {
     G.uSkyLut.value = this.view.texture;
     G.uPano.value = this.pano.texture;
     G.uIrradiance.value = this.irradiance.texture;
@@ -118,6 +120,10 @@ export class Atmosphere {
     G.uNight.value = sky.night;
     const haze = G.uHaze.value;
     const sun = directTransmittance(sky.sun[1], haze, G.uSunColor.value).multiply(SUN);
+    // The low sun loses a little of its red, as an eye that has got used to it would see it.
+    const pale = 0.22 * smoothstep(0.35, 0.02, sky.sun[1]);
+    const grey = sun.r * 0.3 + sun.g * 0.5 + sun.b * 0.2;
+    sun.lerp(new THREE.Color(grey, grey, grey), pale);
     sun.multiplyScalar(smoothstep(-0.012, 0.03, sky.sun[1]));
     const moon = directTransmittance(sky.moon[1], haze, G.uMoonColor.value).multiply(MOON);
     moon.multiplyScalar((0.15 + 0.85 * sky.moonLit) * smoothstep(0, 0.08, sky.moon[1]));
@@ -130,17 +136,24 @@ export class Atmosphere {
     }
     G.uKeyColor.value.copy(bySun ? sun : moon);
     if (!bySun) G.uKeyColor.value.multiplyScalar(smoothstep(-0.035, -0.12, sky.sun[1]));
+    const high = sky.sun[1] > -0.03;
+    this.cloudDir.copy(high ? G.uSunDir.value : G.uMoonDir.value);
+    directTransmittance(this.cloudDir.y, haze, this.cloudSun, 1.6).multiply(high ? SUN : MOON);
+    if (high) this.cloudSun.multiplyScalar(smoothstep(-0.03, -0.012, sky.sun[1]));
+    else this.cloudSun.multiplyScalar((0.15 + 0.85 * sky.moonLit) * smoothstep(-0.03, -0.1, sky.sun[1]) * smoothstep(-0.02, 0.06, sky.moon[1]));
     this.viewPass.material.uniforms.uSunRaw!.value.copy(SUN);
     this.viewPass.material.uniforms.uMoonRaw!.value.copy(MOON).multiplyScalar(0.15 + 0.85 * sky.moonLit);
   }
 
-  render(renderer: THREE.WebGLRenderer): void {
+  /** `clouds` paints the clouds, once the clear sky behind them is known. */
+  render(renderer: THREE.WebGLRenderer, clouds: () => void): void {
     if (Math.abs(this.builtHaze - G.uHaze.value) > 0.02) {
       this.builtHaze = this.air.value = G.uHaze.value;
       this.transPass.render(renderer, this.trans);
       this.multiPass.render(renderer, this.multi);
     }
     this.viewPass.render(renderer, this.view);
+    clouds();
     this.panoPass.render(renderer, this.pano);
     this.irradiancePass.render(renderer, this.irradiance);
   }

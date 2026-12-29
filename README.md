@@ -33,6 +33,8 @@ Then open the address it prints, normally http://localhost:5173.
 
 If it runs slowly, choose a lower picture quality in the menu; Ultra is for strong graphics cards. The game also draws fewer pixels by itself when frames come late. It saves on its own, in your browser.
 
+A day lasts 24 minutes, and the weather changes every four or so: fair skies, grey ones, rain, fog, and now and then a storm. The journal tells you what is coming.
+
 ## Working on it
 
 ```
