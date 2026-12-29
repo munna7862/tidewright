@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Player, type Footing } from '../src/game/player.ts';
 import { resample } from '../src/core/spline.ts';
 import { PADS, PATHS, TARN } from '../src/world/layout.ts';
 import { scatter, Solids, SPECIES, STRIDE } from '../src/world/scatter.ts';
@@ -31,8 +32,36 @@ test('nothing grows in water, on paths or on building ground', () => {
       assert.ok(freshWaterAt(ground, x, z, 0) < y + 0.4, `${s} in water at ${x.toFixed(0)},${z.toFixed(0)}`);
       assert.ok(Math.hypot(x - TARN.x, z - TARN.z) > TARN.radius);
       for (const p of PADS) assert.ok(Math.hypot(x - p.x, z - p.z) > p.inner);
+      assert.ok(ground.mask(x, z, 0) < 0.3, `${s} on a path at ${x.toFixed(0)},${z.toFixed(0)}`);
     }
   }
+});
+
+test('rocks can be walked around and stood on, and never throw you about', () => {
+  const solids = new Solids(all.solids);
+  const world: Footing = {
+    height: (x, z, y) => Math.max(ground.height(x, z), solids.floor(x, z, y)),
+    water: () => -Infinity,
+    push: (x, z, y, r) => solids.push(x, z, y, r),
+  };
+  let worst = 0;
+  let stood = 0;
+  for (let i = 0; i < all.solids.length; i += 4 * 7) {
+    const [sx, sz, r] = [all.solids[i]!, all.solids[i + 1]!, all.solids[i + 2]!];
+    if (r < 0.6) continue;
+    for (let a = 0; a < 6.28; a += 1.57) {
+      const p = new Player(world, sx + Math.cos(a) * (r + 2), sz + Math.sin(a) * (r + 2));
+      p.yaw = Math.atan2(Math.cos(a), Math.sin(a));
+      for (let t = 0; t < 180; t++) {
+        const { x, z } = p;
+        p.step(1 / 60, { forward: 1, side: 0, run: false, jump: t % 60 === 20 });
+        worst = Math.max(worst, Math.hypot(p.x - x, p.z - z));
+        if (p.grounded && solids.floor(p.x, p.z, p.y) >= p.y - 0.01) stood++;
+      }
+    }
+  }
+  assert.ok(worst < 0.4, `moved ${worst.toFixed(2)} m in one frame`);
+  assert.ok(stood > 100);
 });
 
 test('every path can be walked without bumping into anything', () => {

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { clamp } from '../core/math.ts';
 import { makeRng, noise2 } from '../core/noise.ts';
 import { SPECIES, STRIDE, type Scatter, type Species } from '../world/scatter.ts';
 import { makeMaterial } from './globals.ts';
 import { GRASS_TINT } from './groundMesh.ts';
 import { makeLeafTexture } from './leaves.ts';
 import { makeTarget } from './pass.ts';
+import type { ShadowBall } from './shadows.ts';
 import { growAll, type TreeShape } from './treeShapes.ts';
 
 const VIEWS = 8;
@@ -13,7 +13,7 @@ const CELL = 80;
 
 const PLACE = /* glsl */ `
 in vec4 aSpot; in vec4 aTurn; /* x y z size; turn tint leanx leanz */
-mat3 turned(){ float c=cos(aTurn.x),s=sin(aTurn.x); vec3 up=normalize(vec3(aTurn.z,1.,aTurn.w)); mat3 r=mat3(c,0.,-s,0.,1.,0.,s,0.,c); vec3 x=normalize(cross(vec3(0.,0.,1.),up)); return mat3(x,up,cross(x,up))*r; }
+mat3 turned(){ float c=cos(aTurn.x),s=sin(aTurn.x); vec3 up=normalize(vec3(aTurn.z,1.,aTurn.w)); mat3 r=mat3(c,0.,-s,0.,1.,0.,s,0.,c); vec3 x=normalize(cross(up,vec3(0.,0.,1.))); return mat3(x,up,cross(x,up))*r; }
 vec3 sway(vec3 p,vec4 bend,vec3 n){ vec3 w=windAt(aSpot.xz); float ph=aTurn.y*20.; float slow=.75+.35*sin(uTime*1.15+ph)+.18*sin(uTime*2.7+ph*1.7); p.xz+=w.xy*slow*bend.x*aSpot.w*.55; p.y-=dot(w.xy,w.xy)*bend.x*bend.x*aSpot.w*.10;
   float f=sin(uTime*6.3+dot(p,vec3(1.7,2.3,1.3)))*bend.y*w.z; return p+n*f*.06; }
 `;
@@ -52,7 +52,14 @@ const CARD_FRAGMENT = /* glsl */ `
 in vec3 vPos,vRight; in vec2 vUv; in vec2 vCell; in float vTint,vFade; layout(location=0) out vec4 o; uniform sampler2D uCardColour,uCardShape;
 void main(){ vec2 size=vec2(textureSize(uCardColour,0)); vec2 cell=vec2(${VIEWS}.,${SPECIES.length}.); vec2 u=(vCell+clamp(vUv,.004,.996))/cell; vec4 c=texture(uCardColour,u),m=texture(uCardShape,u); float lod=max(0.,log2(max(fwidth(vUv.x)*size.x/cell.x,fwidth(vUv.y)*size.y/cell.y))); float a=c.a*(1.+lod*.24); float cover=clamp((a-.40)/max(fwidth(a),.10)+.5,0.,1.); if(cover<.08) discard; c.rgb/=max(c.a,.02); m/=max(c.a,.02);
   vec3 f=normalize(vec3(uCamPos.x-vPos.x,0.,uCamPos.z-vPos.z)); vec2 q=m.xy*2.-1.; float up=sqrt(max(0.,1.-dot(q,q))); vec3 n=normalize(vRight*q.x+f*q.y+vec3(0.,up,0.)); Surface s; s.normal=n; s.albedo=c.rgb*c.rgb*mix(vec3(1.),mix(vec3(.88,.96,.92),vec3(1.20,1.06,.78),vTint),m.a); s.metal=0.; s.rough=.75; gGloss=mix(.5,.12,m.a); s.thin=.8*m.a; s.ao=clamp(m.b,0.,1.); s.glow=vec3(0.); soak(s,uWet*.6);
-  vec3 v=normalize(uCamPos-vPos); float sh=keyShade(vPos+n*.8+uKeyDir*1.5,n,gl_FragCoord.xy); o=vec4(shade(s,vPos,v,sh*mix(.55,1.,s.ao)),cover); }`;
+  s.albedo*=.80; vec3 v=normalize(uCamPos-vPos); float sh=keyShade(vPos+n*.6+uKeyDir*1.2,n,gl_FragCoord.xy); o=vec4(shade(s,vPos,v,sh*mix(.55,1.,s.ao)),cover); }`;
+
+/** Far shadows are thrown by the same pictures, turned to face the light. */
+const CARD_SHADE_VERTEX = /* glsl */ `
+in vec4 aSpot; in vec4 aTurn; out vec2 vUv; uniform vec4 uBox; uniform float uRow;
+void main(){ vec2 e=normalize(uKeyDir.xz+vec2(1e-4)); vec3 right=vec3(e.y,0.,-e.x); vec3 up=normalize(vec3(aTurn.z,1.,aTurn.w)); vec2 q=position.xy; vec3 p=aSpot.xyz+right*q.x*uBox.x*aSpot.w+up*(q.y*uBox.y+uBox.z)*aSpot.w;
+  float a=atan(e.y,e.x)+aTurn.x; float k=mod(floor(a/6.2831853*${VIEWS}.+.5),${VIEWS}.); vUv=(vec2(k,uRow)+clamp(vec2(q.x*.5+.5,q.y),.004,.996))/vec2(${VIEWS}.,${SPECIES.length}.); gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
+const CARD_SHADE_FRAGMENT = 'in vec2 vUv; out vec4 o; uniform sampler2D uCardColour; void main(){ if(texture(uCardColour,vUv).a<.4) discard; o=vec4(1.); }';
 
 const ROCK_VERTEX = /* glsl */ `out vec3 vPos,vNormal; out float vId; ${PLACE} void main(){ mat3 m=turned(); vPos=m*(position*aSpot.w)+aSpot.xyz; vNormal=m*normal; vId=aTurn.y; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.); }`;
 const ROCK_FRAGMENT = /* glsl */ `
@@ -61,7 +68,7 @@ void main(){ vec3 n=normalize(vNormal); vec3 b=pow(abs(n),vec3(5.)); b/=b.x+b.y+
   vec3 c=cx.rgb*cx.rgb*b.x+cy.rgb*cy.rgb*b.y+cz.rgb*cz.rgb*b.z; vec3 bend=vec3(0.,sx.y*2.-1.,sx.x*2.-1.)*b.x+vec3(sy.x*2.-1.,0.,sy.y*2.-1.)*b.y+vec3(sz.x*2.-1.,sz.y*2.-1.,0.)*b.z; float ground=groundHeight(vPos.xz); float over=vPos.y-ground;
   Surface s; s.normal=normalize(n+bend*.8); s.albedo=c*(.85+.5*vId); s.rough=.85; s.metal=0.; s.thin=0.; s.glow=vec3(0.); s.ao=(sx.w*b.x+sy.w*b.y+sz.w*b.z)*mix(.35,1.,smoothstep(-.05,.55,over)); float moss=smoothstep(.35,.8,n.y+.6*(vfbm(vPos.xz*2.3)-.5))*smoothstep(4.,9.,vPos.y)*smoothstep(.35,.6,vfbm(vPos.xz*.7+vId*9.)); s.albedo=mix(s.albedo,grassTint(vPos.xz,vPos.y,.7)*.7,moss*.8);
   float weed=smoothstep(.9,.0,vPos.y+(vfbm(vPos.xz*3.)-.5)*.8)*smoothstep(-.4,.3,n.y); s.albedo=mix(s.albedo,vec3(.030,.034,.010),weed*.85); soak(s,max(smoothstep(.75,.1,vPos.y-uSeaLevel),uWet*.8)); vec3 v=normalize(uCamPos-vPos); o=vec4(shade(s,vPos,v,keyShade(vPos,n,gl_FragCoord.xy)),1.); }`;
-const ROCK_SHADE = /* glsl */ `${PLACE} void main(){ gl_Position=projectionMatrix*viewMatrix*vec4(turned()*(position*aSpot.w)+aSpot.xyz,1.); }`;
+const ROCK_SHADE = /* glsl */ `${PLACE} void main(){ gl_Position=projectionMatrix*viewMatrix*vec4(turned()*(position*aSpot.w*.94)+aSpot.xyz,1.); }`;
 const PLAIN = 'out vec4 o; void main(){ o=vec4(1.); }';
 
 interface Look { leaf: [number, number, number]; bark: [number, number, number] }
@@ -141,14 +148,14 @@ class Field {
   }
 
   /** Calls back for everything within `reach`, and inside the view if one is given. */
-  each(eye: THREE.Vector3, reach: number, frustum: THREE.Frustum | null, fn: (at: number, distance: number) => void): void {
+  each(eye: THREE.Vector3, reach: number, frustum: THREE.Frustum, height: number, fn: (at: number, distance: number) => void): void {
     const ball = new THREE.Sphere(new THREE.Vector3(), CELL * 0.72 + 45);
     const one = new THREE.Sphere(new THREE.Vector3(), 11);
     for (const c of this.cells) {
       const d = Math.hypot(c.x - eye.x, c.z - eye.z);
       if (d > reach + CELL * 0.75) continue;
       ball.center.set(c.x, c.y, c.z);
-      if (frustum && !frustum.intersectsSphere(ball)) continue;
+      if (!frustum.intersectsSphere(ball)) continue;
       for (let i = c.from; i < c.to; i++) {
         const at = i * STRIDE;
         const x = this.list[at]!;
@@ -156,11 +163,25 @@ class Field {
         const z = this.list[at + 2]!;
         const near = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
         if (near > reach) continue;
-        if (frustum && near > 14) {
-          one.center.set(x, y + 6, z);
+        if (near > 14) {
+          const tall = height * this.list[at + 3]!;
+          one.center.set(x, y + tall / 2, z);
+          one.radius = tall / 2 + 3;
           if (!frustum.intersectsSphere(one)) continue;
         }
         fn(at, near);
+      }
+    }
+  }
+
+  /** Calls back for everything whose shadow can fall inside a ball, for light from one direction. */
+  casters(ball: ShadowBall, room: number, fn: (at: number, distance: number) => void): void {
+    for (const c of this.cells) {
+      if (!ball.touches(c.x, c.y, c.z, CELL * 0.72 + 45 + room)) continue;
+      for (let i = c.from; i < c.to; i++) {
+        const at = i * STRIDE;
+        const [x, y, z] = [this.list[at]!, this.list[at + 1]!, this.list[at + 2]!];
+        if (ball.touches(x, y, z, room)) fn(at, Math.hypot(x - ball.eye.x, y - ball.eye.y, z - ball.eye.z));
       }
     }
   }
@@ -222,8 +243,9 @@ interface Kind {
   near: Crowd;
   middle: Crowd;
   far: Crowd;
-  /** Two shadow crowds: close ones with every leaf, the rest with few. */
-  shade: Crowd[];
+  height: number;
+  /** Shadow casters, one set for each shadow map: every leaf, few leaves, a picture. */
+  shade: [Crowd, Crowd, Crowd];
 }
 
 /** All the trees, bushes and boulders. */
@@ -260,13 +282,18 @@ export class Forest {
         name: `${name} far`, vertex: CARD_VERTEX, fragment: CARD_FRAGMENT, params: soft,
         uniforms: { ...cards.uniforms, uRow: { value: i }, uBox: { value: cards.boxes[i]! } },
       });
+      const cardShade = makeMaterial({
+        name: `${name} far shadow`, vertex: CARD_SHADE_VERTEX, fragment: CARD_SHADE_FRAGMENT, params: { side: THREE.DoubleSide },
+        uniforms: { ...cards.uniforms, uRow: { value: i }, uBox: { value: cards.boxes[i]! } },
+      });
       const total = scatter.plants[name].length / STRIDE;
       const kind: Kind = {
         field: new Field(scatter.plants[name]),
-        near: new Crowd(shape.near, tree, Math.min(total, 500)),
-        middle: new Crowd(shape.far, tree, Math.min(total, 2500)),
+        near: new Crowd(shape.near, tree, total),
+        middle: new Crowd(shape.far, tree, total),
         far: new Crowd(quad(), card, total),
-        shade: [new Crowd(shape.near, shade, Math.min(total, 400)), new Crowd(shape.far, shade, Math.min(total, 3000))],
+        height: shape.height,
+        shade: [new Crowd(shape.near, shade, total), new Crowd(shape.far, shade, total), new Crowd(quad(), cardShade, total)],
       };
       this.kinds.push(kind);
       this.group.add(kind.near.mesh, kind.middle.mesh, kind.far.mesh);
@@ -283,8 +310,8 @@ export class Forest {
       const fine = boulder(500 + i * 31, 9);
       const rough = boulder(500 + i * 31, 3);
       const rock = {
-        field: new Field(list), near: new Crowd(fine, stone, Math.min(total, 600)),
-        far: new Crowd(rough, stone, total), shade: new Crowd(rough, stoneShade, Math.min(total, 2500)),
+        field: new Field(list), near: new Crowd(fine, stone, total),
+        far: new Crowd(rough, stone, total), shade: new Crowd(rough, stoneShade, total),
       };
       this.rocks.push(rock);
       this.group.add(rock.near.mesh, rock.far.mesh);
@@ -356,7 +383,7 @@ export class Forest {
       const a = small ? close * 0.7 : close;
       const b = small ? mid * 0.6 : mid;
       k.near.count = k.middle.count = k.far.count = 0;
-      k.field.each(eye, small ? 700 : 5000, this.frustum, (at, d) =>
+      k.field.each(eye, small ? 700 : 5000, this.frustum, k.height, (at, d) =>
         (d < a ? k.near : d < b ? k.middle : k.far).add(k.field.list, at));
       k.near.send();
       k.middle.send();
@@ -364,7 +391,7 @@ export class Forest {
     });
     for (const r of this.rocks) {
       r.near.count = r.far.count = 0;
-      r.field.each(eye, 900, this.frustum, (at, d) => {
+      r.field.each(eye, 900, this.frustum, 1.2, (at, d) => {
         const size = r.field.list[at + 3]!;
         if (d < 16 * size) r.near.add(r.field.list, at);
         else if (d < 170 * size * this.reach + 40) r.far.add(r.field.list, at);
@@ -375,20 +402,21 @@ export class Forest {
   }
 
   /** Fills the shadow crowds for one of the three shadow maps. */
-  cast(cascade: number, eye: THREE.Vector3, reach: number): void {
+  cast(cascade: number, ball: ShadowBall): void {
     this.kinds.forEach((k, i) => {
-      const small = SPECIES[i] === 'gorse';
-      const [fine, rough] = k.shade as [Crowd, Crowd];
-      fine.count = rough.count = 0;
-      if (!small || cascade < 2) {
-        k.field.each(eye, reach + 25, null, (at, d) => (cascade === 0 && d < 30 ? fine : rough).add(k.field.list, at));
+      for (const s of k.shade) s.count = 0;
+      if (SPECIES[i] !== 'gorse' || cascade < 2) {
+        const [fine, rough, card] = k.shade;
+        k.field.casters(ball, k.height, (at, d) =>
+          (cascade === 2 ? card : cascade === 0 && d < 32 ? fine : rough).add(k.field.list, at));
       }
-      fine.send();
-      rough.send();
+      for (const s of k.shade) s.send();
     });
     for (const r of this.rocks) {
       r.shade.count = 0;
-      r.field.each(eye, clamp(reach, 0, 120), null, (at) => r.shade.add(r.field.list, at));
+      r.field.casters(ball, 2, (at) => {
+        if (cascade < 2 || r.field.list[at + 3]! > 1) r.shade.add(r.field.list, at);
+      });
       r.shade.send();
     }
   }

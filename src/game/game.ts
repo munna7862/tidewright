@@ -33,7 +33,7 @@ export class Game {
     this.solids = new Solids(this.engine.plants.solids);
     const start = place('landing');
     this.player = new Player({
-      height: (x, z) => this.ground.height(x, z),
+      height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
       water: (x, z) => this.waterAt(x, z),
       push: (x, z, y, radius) => this.solids.push(x, z, y, radius),
     }, start.x, start.z, 0.25);

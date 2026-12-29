@@ -135,9 +135,9 @@ function pine(far: boolean): THREE.BufferGeometry {
       if (!far) b.tube([base, mid, tip], [0.055 * (1.25 - t), 0.035, 0.012], 4, (p) => sway(p.y) + 0.05);
       const cards = far ? 1 : Math.max(3, Math.round(len * 2.6));
       for (let c = 0; c < cards; c++) {
-        const f = far ? 0.68 : 0.32 + 0.72 * ((c + rng() * 0.5) / cards);
+        const f = far ? 0.56 : 0.32 + 0.72 * ((c + rng() * 0.5) / cards);
         const p = base.clone().lerp(tip, f).add(new V((rng() - 0.5) * 0.4, (rng() - 0.2) * 0.35, (rng() - 0.5) * 0.4));
-        const size = far ? 0.55 + len * 0.34 : 0.44 + rng() * 0.24;
+        const size = far ? 0.42 + len * 0.27 : 0.44 + rng() * 0.24;
         const forward = dir.clone().add(randomUnit(rng).multiplyScalar(0.35)).normalize();
         const flat = new V(0, 1, 0).add(randomUnit(rng).multiplyScalar(0.75)).normalize();
         const right = new V().crossVectors(forward, flat).normalize();

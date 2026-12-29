@@ -20,10 +20,11 @@ float growth(vec2 xz,float y,vec4 mask,float slope,out float moor){ float n1=vfb
 
 const BLADE_VERTEX = /* glsl */ `${LIGHTING}
 uniform float uWide,uTall; out vec3 vPos; out vec3 vNormal; out vec3 vColour; out float vLight; out float vUp; ${SPOT}
-void main(){ vec2 cell; vec2 xz=spotAt(gl_InstanceID,cell); vec3 h=hash32(mod(cell,4096.)+11.); float d=distance(xz,uCamPos.xz); float nearFade=uRing.z>0.?smoothstep(uRing.z*.72,uRing.z,d+h.z*3.):1.; float farFade=smoothstep(uRing.w,uRing.w*.72,d+h.x*uRing.w*.12);
+void main(){ vec2 cell; vec2 xz=spotAt(gl_InstanceID,cell); vec3 h=hash32(mod(cell,4096.)+11.); float d=distance(xz,uCamPos.xz); /* Rings hand over by dropping blades at random, so no line shows. */
+  vec2 luck=hash22(mod(cell,4096.)+71.); float nearFade=uRing.z>0.?step(luck.x,smoothstep(uRing.z*.5,uRing.z,d)):1.; float farFade=step(luck.y,smoothstep(uRing.w,uRing.w*.6,d))*smoothstep(uRing.w,uRing.w*.85,d);
   gl_Position=vec4(2.,2.,2.,1.); vPos=vec3(0.); vNormal=vec3(0.,1.,0.); vColour=vec3(0.); vLight=0.; vUp=0.; if(nearFade*farFade<=.01||max(abs(xz.x),abs(xz.y))>HALFW-4.) return;
   vec2 uv=groundUv(xz); float y=textureLod(uHeightMap,uv,0.).r; if(y<1.2) return; vec4 c0=viewMatrix*vec4(xz.x,y+.2,xz.y,1.); if(c0.z>1.||(c0.z<-3.&&abs(c0.x)*projectionMatrix[0][0]>-c0.z*1.12+1.)) return;
-  vec2 grad=textureLod(uNormalMap,uv,0.).rg; vec4 mask=textureLod(uMaskMap,uv,0.); float moor; float grow=growth(xz,y,mask,length(grad),moor); if(grow<.05+h.y*.6) return;
+  vec2 grad=textureLod(uNormalMap,uv,0.).rg; vec4 mask=textureLod(uMaskMap,uv,0.); if(mask.b>.45) return; float moor; float grow=growth(xz,y,mask,length(grad),moor); if(grow<.05+h.y*.6) return;
   float clump=vfbm(xz*.42+7.),patchy=vfbm(xz*.075+2.); float tall=uTall*(.45+.75*h.x)*(.42+1.15*clump*clump+.55*smoothstep(.5,.75,patchy))*mix(1.,.72,moor)*smoothstep(.05,.7,grow)*nearFade*farFade; float t=position.y;
   float a=h.z*6.2831853+floor(clump*5.)*.9; vec2 face=vec2(cos(a),sin(a)); vec3 w=windAt(xz); float flick=sin(uTime*(4.5+3.*h.x)+h.y*20.+xz.x*.6)*.10*(.4+w.z);
   vec2 lean=face*(.16+.5*h.y)*tall+(w.xy*(.95+.35*h.x)+vec2(-face.y,face.x)*flick)*tall*1.25; float push=length(lean); lean*=min(1.,tall*.92/max(push,1e-4)); push=min(push,tall*.92);
@@ -43,7 +44,7 @@ const FLOWER_VERTEX = /* glsl */ `${LIGHTING}
 out vec3 vPos; out vec3 vNormal; out vec3 vColour; out float vLight; out float vPetal; ${SPOT}
 void main(){ vec2 cell; vec2 xz=spotAt(gl_InstanceID,cell); vec3 h=hash32(mod(cell,4096.)+37.); float d=distance(xz,uCamPos.xz); gl_Position=vec4(2.,2.,2.,1.); vPos=vec3(0.); vNormal=vec3(0.,1.,0.); vColour=vec3(0.); vLight=0.; vPetal=0.;
   float fade=smoothstep(uRing.w,uRing.w*.7,d); if(fade<=.01||max(abs(xz.x),abs(xz.y))>HALFW-4.) return; float bed=vfbm(xz*.055+60.),kind=vfbm(xz*.031+90.); if(h.x>smoothstep(.42,.66,bed)*.95+.05) return;
-  vec2 uv=groundUv(xz); float y=textureLod(uHeightMap,uv,0.).r; if(y<1.6) return; vec2 grad=textureLod(uNormalMap,uv,0.).rg; vec4 mask=textureLod(uMaskMap,uv,0.); float moor; float grow=growth(xz,y,mask,length(grad),moor); if(grow<.5) return;
+  vec2 uv=groundUv(xz); float y=textureLod(uHeightMap,uv,0.).r; if(y<1.6) return; vec2 grad=textureLod(uNormalMap,uv,0.).rg; vec4 mask=textureLod(uMaskMap,uv,0.); if(mask.b>.45) return; float moor; float grow=growth(xz,y,mask,length(grad),moor); if(grow<.5) return;
   float pick=kind+(h.y-.5)*.12; vec3 col=pick<.42?vec3(.86,.84,.78):pick<.50?vec3(.88,.62,.05):pick<.58?vec3(.40,.22,.62):vec3(.74,.27,.46); if(moor>.5) col=h.z<.6?vec3(.52,.24,.46):vec3(.85,.66,.10);
   float tall=(.20+.26*h.z)*fade; vec3 w=windAt(xz); float t=position.y; float a=h.y*6.2831853; float s=sin(a),c=cos(a); bool head=position.z>.5; vec3 p=vec3(xz.x,y,xz.y); vec2 lean=(w.xy*.5+vec2(c,s)*.18+sin(uTime*3.2+h.x*30.)*.03)*tall;
   if(head){ float r=length(position.xy),q=atan(position.y,position.x); float size=(.020+.016*h.x)*(1.+d*.035); vec3 up=normalize(vec3(lean.x*2.2+.25*c,1.,lean.y*2.2+.25*s)); vec3 x=normalize(cross(up,vec3(s,.1,c))),z=cross(up,x); p+=vec3(lean.x,tall,lean.y)+(x*cos(q)+z*sin(q))*r*size+up*(r*r*.35-.1)*size; vNormal=up; vPetal=r; vColour=r<.3?mix(vec3(.55,.36,.04),col,step(.5,moor)):col*(.7+.35*r); }

@@ -1,7 +1,7 @@
 import { clamp, smoothstep } from '../core/math.ts';
 import { fbm2, hash2, noise2 } from '../core/noise.ts';
 import { HALF, PADS, PLACES, TARN } from './layout.ts';
-import type { Ground } from './terrain.ts';
+import type { Ground, Terrain } from './terrain.ts';
 
 export const SPECIES = ['pine', 'oak', 'birch', 'thorn', 'gorse'] as const;
 export type Species = (typeof SPECIES)[number];
@@ -108,7 +108,7 @@ export function scatter(ground: Ground): Scatter {
       if (kept(ground, x, z, size)) continue;
       const kind = Math.min(2, Math.floor(h(6) * 3));
       rocks[kind]!.push(x, y - size * 0.22, z, size, h(7) * Math.PI * 2, h(8), (h(9) - 0.5) * 0.5, (h(10) - 0.5) * 0.5);
-      if (size > 0.75) solids.push(x, z, size * 0.82, y + size * 0.62);
+      if (size > 0.75) solids.push(x, z, size * 0.82, y + size * 0.5);
     }
   }
   const pack = (a: number[]): Float32Array => new Float32Array(a);
@@ -121,6 +121,32 @@ export function scatter(ground: Ground): Scatter {
     solids: pack(solids),
   };
 }
+
+/** Marks where big rocks lie, so that no grass grows through them. */
+export function stampRocks(terrain: Terrain, all: Scatter): void {
+  const { size: n, mask } = terrain;
+  const cell = (HALF * 2) / (n - 1);
+  for (const list of all.rocks) {
+    for (let i = 0; i < list.length; i += STRIDE) {
+      const r = list[i + 3]! * 0.95;
+      const u = (list[i]! + HALF) / cell;
+      const v = (list[i + 2]! + HALF) / cell;
+      const span = Math.ceil(r / cell) + 1;
+      for (let b = Math.floor(v) - span; b <= v + span; b++) {
+        for (let a = Math.floor(u) - span; a <= u + span; a++) {
+          if (a < 0 || b < 0 || a >= n || b >= n) continue;
+          // Fades over one sample, which keeps small rocks from marking too much.
+          const cover = clamp((r - Math.hypot(a - u, b - v) * cell) / cell + 0.5);
+          const k = (b * n + a) * 4 + 2;
+          mask[k] = Math.max(mask[k]!, cover * 255);
+        }
+      }
+    }
+  }
+}
+
+/** Feet can step up this much without jumping. */
+const STEP = 0.45;
 
 /** Finds and pushes against round obstacles quickly. */
 export class Solids {
@@ -145,6 +171,18 @@ export class Solids {
     }
   }
 
+  /** The top of anything low enough to stand on here, or -Infinity. */
+  floor(x: number, z: number, y: number): number {
+    const list = this.cells.get((Math.floor(z / 8) + 500) * 1000 + Math.floor(x / 8) + 500);
+    let best = -Infinity;
+    for (const id of list ?? []) {
+      const top = this.data[id + 3]!;
+      const d2 = (x - this.data[id]!) ** 2 + (z - this.data[id + 1]!) ** 2;
+      if (d2 < this.data[id + 2]! ** 2 && y > top - STEP) best = Math.max(best, top);
+    }
+    return best;
+  }
+
   push(x: number, z: number, y: number, radius: number): [number, number] {
     const list = this.cells.get((Math.floor(z / 8) + 500) * 1000 + Math.floor(x / 8) + 500);
     if (!list) return [x, z];
@@ -153,7 +191,7 @@ export class Solids {
       const dz = z - this.data[id + 1]!;
       const min = this.data[id + 2]! + radius;
       const d2 = dx * dx + dz * dz;
-      if (d2 >= min * min || y > this.data[id + 3]! - 0.25) continue;
+      if (d2 >= min * min || y > this.data[id + 3]! - STEP) continue;
       const d = Math.sqrt(d2);
       if (d < 1e-4) x += min;
       else {
