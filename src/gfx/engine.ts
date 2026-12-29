@@ -26,8 +26,12 @@ export class Engine {
   private readonly groundShadows = new GroundShadows();
   private readonly ground: GroundMesh;
   readonly water: Water;
+  readonly meadow: ReturnType<typeof makeMeadow>;
   readonly forest: Forest;
   readonly plants: Scatter;
+  /** Holds stand-ins for built things, which move with their parts. */
+  readonly built = new THREE.Group();
+  readonly builtShadows = new THREE.Group();
   private readonly quality: Quality;
   private main!: THREE.WebGLRenderTarget;
   private size: [number, number] = [0, 0];
@@ -61,8 +65,10 @@ export class Engine {
     const textures = bakeGroundTextures(r, quality.textureSize, Math.min(8, r.capabilities.getMaxAnisotropy()));
     this.ground = new GroundMesh(r, ground.terrain, textures, quality.detail);
     this.forest = new Forest(r, this.plants, textures, quality.plantReach, quality.samples > 0);
-    this.scene.add(this.ground.mesh, this.forest.group, makeMeadow(quality.grass), makeSkyDome());
-    this.shadows.scene.add(this.forest.shadowGroup);
+    this.meadow = makeMeadow(quality.grass);
+    this.scene.add(this.ground.mesh, this.forest.group, this.meadow, makeSkyDome());
+    this.scene.add(this.built);
+    this.shadows.scene.add(this.forest.shadowGroup, this.builtShadows);
     this.water = new Water(ground, quality.mirror, quality.seaDetail);
     this.post.occlusion = quality.occlusion;
   }
@@ -91,6 +97,16 @@ export class Engine {
     this.main = makeTarget(w, h, { depthBuffer: true, depthTexture: depth, samples: this.quality.samples });
     this.water.resize(w, h);
     this.post.resize(w, h);
+  }
+
+  /**
+   * Sets a small warm light. Eyes that are used to the dark make a lamp look
+   * brighter, but not a hundred times, so its strength follows the exposure.
+   */
+  lamp(i: number, x: number, y: number, z: number, reach: number, strength: number, colour: readonly [number, number, number] = [1, 0.58, 0.24]): void {
+    G.uLampPos.value[i]!.set(x, y, z, reach);
+    const k = strength * (0.8 / this.post.exposure) ** 0.8;
+    G.uLampColor.value[i]!.setRGB(colour[0] * k, colour[1] * k, colour[2] * k);
   }
 
   /** `still` draws every shadow map at once, for a picture rather than a moving view. */

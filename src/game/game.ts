@@ -1,13 +1,26 @@
+import * as THREE from 'three';
 import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
-import { place } from '../world/layout.ts';
+import { makeLandmarks } from '../gfx/landmarks.ts';
+import { LANTERN, MillModel } from '../gfx/millModel.ts';
+import { MILL, place } from '../world/layout.ts';
 import { Solids } from '../world/scatter.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
 import { Input } from './input.ts';
+import { millSolids } from './mill.ts';
 import { Player } from './player.ts';
 import { Pacer, type Quality } from './quality.ts';
+import { storeSave, type Save } from './save.ts';
+import { pickDeed, Story, type Deed } from './story.ts';
+
+/** What the game tells the page to show. */
+export interface Watcher {
+  offer(label: string | null): void;
+  say(text: string, good?: boolean): void;
+  arrive(name: string): void;
+}
 
 export class Game {
   readonly engine: Engine;
@@ -15,28 +28,44 @@ export class Game {
   readonly input: Input;
   readonly player: Player;
   readonly solids: Solids;
+  readonly story: Story;
+  readonly millModel: MillModel;
+  watcher: Watcher | null = null;
   /** Hours since midnight before the first day. You land in the morning. */
   hours = 8.4;
   /** Seconds of play; waves, wind and stars run on it. */
   time = 0;
   /** How fast the sun moves; 0 stops it. */
   clockRate = 1;
-  private last = 0;
+  /** True while a menu or the journal is open: the world waits. */
+  paused = true;
+  /** Off when the page only shows fixed views, or when you have asked to begin again. */
+  keeping = true;
   readonly pacer = new Pacer();
+  private last = 0;
+  private sinceSave = 0;
   private readonly canvas: HTMLCanvasElement;
 
-  constructor(canvas: HTMLCanvasElement, terrain: Terrain, quality: Quality) {
+  constructor(canvas: HTMLCanvasElement, terrain: Terrain, quality: Quality, save: Save | null) {
     this.canvas = canvas;
     this.ground = new Ground(terrain);
     this.engine = new Engine(canvas, this.ground, quality);
     this.input = new Input(canvas);
     this.solids = new Solids(this.engine.plants.solids);
+    this.story = new Story(save);
+    this.millModel = new MillModel(this.ground);
+    const marks = makeLandmarks(this.ground, this.solids);
+    this.engine.built.add(this.millModel.group, marks.group);
+    this.engine.builtShadows.add(this.millModel.shadows, marks.shadows);
+    millSolids(this.solids);
+
     const start = place('landing');
     this.player = new Player({
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
       water: (x, z) => this.waterAt(x, z),
       push: (x, z, y, radius) => this.solids.push(x, z, y, radius),
-    }, start.x, start.z, 0.25);
+    }, save?.x ?? start.x, save?.z ?? start.z, save?.yaw ?? 0.62);
+    if (save) this.hours = save.hours;
     this.fit();
     addEventListener('resize', () => this.fit());
   }
@@ -50,7 +79,21 @@ export class Game {
   }
 
   private fit(): void {
-    this.engine.resize(this.canvas.clientWidth, this.canvas.clientHeight, Math.min(devicePixelRatio, 2) * this.pacer.ease);
+    this.engine.resize(
+      this.canvas.clientWidth, this.canvas.clientHeight, Math.min(devicePixelRatio, 2) * this.pacer.ease,
+    );
+  }
+
+  snapshot(): Save {
+    return {
+      version: 1, hours: this.hours, x: this.player.x, z: this.player.z, yaw: this.player.yaw,
+      carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
+    };
+  }
+
+  /** Writes the game down. False if this browser will not keep it. */
+  store(): boolean {
+    return this.keeping && storeSave(this.snapshot());
   }
 
   start(): void {
@@ -61,7 +104,7 @@ export class Game {
       const real = (now - this.last) / 1000;
       this.last = now;
       if (this.pacer.tick(real)) this.fit();
-      this.step(Math.min(real, 0.1));
+      this.step(this.paused ? 0 : Math.min(real, 0.1));
       this.engine.render(heavens(this.hours));
     };
     requestAnimationFrame(frame);
@@ -71,12 +114,48 @@ export class Game {
     this.time += dt;
     this.hours += (dt * 24 * this.clockRate) / DAY_SECONDS;
     G.uTime.value = this.time;
-    G.uWind.value.w += dt * (3 + 9 * G.uWind.value.z);
+    const wind = G.uWind.value;
+    wind.w += dt * (3 + 9 * wind.z);
     const [dx, dy] = this.input.takeTurn();
-    this.player.look(dx, dy);
-    this.player.step(dt, this.input.steer());
-    this.input.endFrame();
+    if (!this.paused) {
+      this.player.look(dx, dy);
+      this.player.step(dt, this.input.steer());
+    }
     this.placeCamera();
+    const from = Math.atan2(-wind.y, -wind.x);
+    if (!this.paused) {
+      this.story.step(dt, this.player.x, this.player.z, wind.z, from);
+      this.meddle(dt);
+    }
+    this.millModel.update(this.story.mill, this.story.taken, G.uNight.value);
+    this.light();
+    this.input.endFrame();
+    this.sinceSave += dt;
+    if (this.sinceSave > 8) {
+      this.sinceSave = 0;
+      this.store();
+    }
+  }
+
+  /** The deed in reach, if any. */
+  private reach(): Deed | null {
+    const eye = this.engine.camera.position;
+    const look = new THREE.Vector3(0, 0, -1).applyQuaternion(this.engine.camera.quaternion);
+    return pickDeed(this.story.deeds(), eye, look, (x, z) => this.ground.height(x, z));
+  }
+
+  private meddle(dt: number): void {
+    const { story, input } = this;
+    if (input.took('KeyQ')) story.hand++;
+    const deed = this.reach();
+    this.watcher?.offer(deed?.label ?? null);
+    if (deed && (deed.hold ? input.held('KeyE') : input.took('KeyE'))) deed.act(dt);
+    for (const t of story.tell.splice(0)) this.watcher?.say(t.text, t.good);
+    if (story.arrived) this.watcher?.arrive(story.arrived);
+  }
+
+  private light(): void {
+    this.engine.lamp(0, MILL.x + LANTERN.x, MILL.y + LANTERN.y, MILL.z + LANTERN.z, 9, 9);
   }
 
   placeCamera(): void {
@@ -88,5 +167,6 @@ export class Game {
     const eye = Math.max(p.eye, this.waterAt(p.x, p.z) + 0.2);
     cam.position.set(p.x, eye + Math.abs(Math.sin(beat)) * 0.045 * sway, p.z);
     cam.rotation.set(p.pitch, p.yaw, Math.sin(beat) * 0.0022 * sway, 'YXZ');
+    cam.updateMatrixWorld();
   }
 }

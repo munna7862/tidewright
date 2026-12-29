@@ -9,12 +9,49 @@
   </head>
   <body>
     <canvas id="view" tabindex="-1" aria-label="The island of Skerrow"></canvas>
+
+    <div id="hud" hidden>
+      <div id="dot"></div>
+      <p id="arrival" aria-live="polite"></p>
+      <p id="said" aria-live="polite"></p>
+      <p id="prompt"><kbd>E</kbd> <span id="prompt-text"></span></p>
+      <p id="speed" hidden></p>
+    </div>
+
+    <section id="journal" class="sheet" hidden aria-label="Journal">
+      <div class="page">
+        <canvas id="chart"></canvas>
+        <div class="notes">
+          <h2>Skerrow</h2>
+          <p id="when"></p>
+          <p id="aim"></p>
+          <p id="carrying"></p>
+          <p class="keys">Tab closes this.</p>
+        </div>
+      </div>
+    </section>
+
     <main id="title">
       <div class="card">
         <h1>Tidewright</h1>
-        <p class="lead">The machines of Skerrow have stopped. You can hear the sea, and nothing else.</p>
-        <div class="track"><div id="bar"></div></div>
-        <button id="begin" hidden>Step ashore</button>
+        <p class="lead" id="lead">The machines of Skerrow have stopped. You can hear the sea, and nothing else.</p>
+        <div class="track" id="track"><div id="bar"></div></div>
+        <div id="choices" hidden>
+          <button id="begin">Step ashore</button>
+          <button id="fresh" class="quiet" hidden>Start again</button>
+          <fieldset id="settings">
+            <legend>Settings</legend>
+            <label>Picture
+              <select id="quality">
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="ultra">Ultra</option>
+              </select>
+            </label>
+            <label>Mouse speed <input id="mouse" type="range" min="0.3" max="3" step="0.1" /></label>
+          </fieldset>
+        </div>
         <p id="note" role="status">Shaping the island</p>
       </div>
     </main>

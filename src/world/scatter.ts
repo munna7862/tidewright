@@ -1,6 +1,7 @@
-import { clamp, smoothstep } from '../core/math.ts';
+import { clamp, smoothstep, wrapAngle } from '../core/math.ts';
 import { fbm2, hash2, noise2 } from '../core/noise.ts';
-import { HALF, PADS, PLACES, TARN } from './layout.ts';
+import { nearestOnLine } from '../core/spline.ts';
+import { HALF, MILL, PADS, PLACES, TARN } from './layout.ts';
 import type { Ground, Terrain } from './terrain.ts';
 
 export const SPECIES = ['pine', 'oak', 'birch', 'thorn', 'gorse'] as const;
@@ -27,6 +28,14 @@ function kept(ground: Ground, x: number, z: number, room: number): boolean {
     if (ground.mask(x + Math.cos(a * 1.047) * (1.6 + room), z + Math.sin(a * 1.047) * (1.6 + room), 0) > 0.1) return true;
   }
   return ground.mask(x, z, 0) > 0.05;
+}
+
+/** The mill has to be seen from the beach, so no tall trees stand near it or in between. */
+function inTheWay(x: number, z: number): boolean {
+  if (Math.hypot(x - MILL.x, z - MILL.z) < 55) return true;
+  const bay = PLACES.find((p) => p.id === 'landing')!;
+  const near = nearestOnLine([[MILL.x, MILL.z], [bay.x, bay.z]], x, z);
+  return near.dist < 26 && near.t < 0.75;
 }
 
 export function scatter(ground: Ground): Scatter {
@@ -76,6 +85,7 @@ export function scatter(ground: Ground): Scatter {
           continue;
         }
         const small = kind === 'gorse' || kind === 'thorn';
+        if (!small && inTheWay(x, z)) break;
         if (kept(ground, x, z, small ? 0.4 : 1.2)) break;
         const edge = small ? 1 : 0.72 + 0.4 * h(5);
         const size = edge * (0.82 + 0.36 * h(4));
@@ -145,6 +155,20 @@ export function stampRocks(terrain: Terrain, all: Scatter): void {
   }
 }
 
+/** A round wall with one doorway. */
+export interface Ring {
+  x: number;
+  z: number;
+  inner: number;
+  outer: number;
+  /** Direction of the door, and half its width in metres. */
+  door: number;
+  doorHalf: number;
+  /** Floor inside, and the top of the wall. */
+  y: number;
+  top: number;
+}
+
 /** Feet can step up this much without jumping. */
 const STEP = 0.45;
 
@@ -153,7 +177,9 @@ export class Solids {
   private readonly cells = new Map<number, number[]>();
   private readonly data: number[] = [];
 
-  constructor(list: Float32Array) {
+  private readonly rings: Ring[] = [];
+
+  constructor(list: Float32Array = new Float32Array()) {
     for (let i = 0; i < list.length; i += 4) this.add(list[i]!, list[i + 1]!, list[i + 2]!, list[i + 3]!);
   }
 
@@ -171,10 +197,17 @@ export class Solids {
     }
   }
 
+  ring(ring: Ring): void {
+    this.rings.push(ring);
+  }
+
   /** The top of anything low enough to stand on here, or -Infinity. */
   floor(x: number, z: number, y: number): number {
     const list = this.cells.get((Math.floor(z / 8) + 500) * 1000 + Math.floor(x / 8) + 500);
     let best = -Infinity;
+    for (const r of this.rings) {
+      if (Math.hypot(x - r.x, z - r.z) < r.outer && y > r.y - STEP) best = Math.max(best, r.y);
+    }
     for (const id of list ?? []) {
       const top = this.data[id + 3]!;
       const d2 = (x - this.data[id]!) ** 2 + (z - this.data[id + 1]!) ** 2;
@@ -184,6 +217,24 @@ export class Solids {
   }
 
   push(x: number, z: number, y: number, radius: number): [number, number] {
+    for (const w of this.rings) {
+      const dx = x - w.x;
+      const dz = z - w.z;
+      const r = Math.hypot(dx, dz);
+      if (r > w.outer + radius || r < w.inner - radius || y > w.top) continue;
+      const off = wrapAngle(Math.atan2(dz, dx) - w.door) * r;
+      const room = w.doorHalf - radius * 0.8;
+      if (Math.abs(off) < room) continue;
+      let to = r > (w.inner + w.outer) / 2 ? w.outer + radius : w.inner - radius;
+      let angle = Math.atan2(dz, dx);
+      if (Math.abs(off) < w.doorHalf + radius && r > w.inner && r < w.outer) {
+        // Brushing a door post: stay in the doorway.
+        to = r;
+        angle = w.door + (Math.sign(off) * room) / r;
+      }
+      x = w.x + Math.cos(angle) * to;
+      z = w.z + Math.sin(angle) * to;
+    }
     const list = this.cells.get((Math.floor(z / 8) + 500) * 1000 + Math.floor(x / 8) + 500);
     if (!list) return [x, z];
     for (const id of list) {

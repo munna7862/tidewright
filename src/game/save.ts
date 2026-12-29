@@ -1,0 +1,91 @@
+import { HALF, place } from '../world/layout.ts';
+import { newMill, type MillState } from './mill.ts';
+
+/** Everything that is remembered between visits. */
+export interface Save {
+  version: 1;
+  hours: number;
+  x: number;
+  z: number;
+  yaw: number;
+  /** Wheels picked up but not fitted, by their teeth. */
+  carried: number[];
+  /** Wheels that no longer lie where they were found. */
+  taken: number[];
+  places: string[];
+  mill: MillState;
+}
+
+const KEY = 'tidewright.save';
+/** Every pinion on the island. The puzzle needs each one exactly once. */
+export const WHEELS = [32, 28, 22, 18] as const;
+
+const START = place('landing');
+
+const number = (v: unknown, lo: number, hi: number, other: number): number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : other;
+
+/** Reads a save that may be old, damaged or edited by hand. Returns null if it is not one at all. */
+export function readSave(text: string | null): Save | null {
+  if (!text) return null;
+  let raw: Partial<Save>;
+  try {
+    raw = JSON.parse(text) as Partial<Save>;
+  } catch {
+    return null;
+  }
+  if (typeof raw !== 'object' || raw === null || raw.version !== 1) return null;
+  const fresh = newMill();
+  const m = (typeof raw.mill === 'object' && raw.mill !== null ? raw.mill : fresh) as Partial<MillState>;
+  // Each wheel is in one place: fitted, carried, or still lying on the island.
+  const left = new Set<number>(WHEELS);
+  const claim = (v: unknown): number | null => (typeof v === 'number' && left.delete(v) ? v : null);
+  const nut = m.nut === 18 ? claim(m.nut) : null;
+  const wallower = claim(m.wallower);
+  const carried = (Array.isArray(raw.carried) ? raw.carried : []).filter((t) => claim(t) !== null) as number[];
+  // Out of bounds one way is out of bounds altogether.
+  const x = number(raw.x, -HALF, HALF, NaN);
+  const z = number(raw.z, -HALF, HALF, NaN);
+  const lost = Number.isNaN(x + z);
+  const mended = m.mended === true && nut === 18 && wallower === 32;
+  return {
+    version: 1,
+    hours: number(raw.hours, 0, 1e7, 8.4),
+    x: lost ? START.x : x,
+    z: lost ? START.z : z,
+    yaw: number(raw.yaw, -10, 10, 0),
+    carried,
+    taken: WHEELS.filter((t) => !left.has(t)),
+    places: (Array.isArray(raw.places) ? raw.places : []).filter((p): p is string => typeof p === 'string'),
+    mill: {
+      wallower, nut, mended, cloths: m.cloths === true, brake: m.brake !== false,
+      cap: number(m.cap, -10, 10, fresh.cap),
+    },
+  };
+}
+
+/** Storage can be missing or full, and the game must go on without it. */
+export function loadSave(): Save | null {
+  try {
+    return readSave(localStorage.getItem(KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function storeSave(save: Save): boolean {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(save));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function dropSave(): void {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // Nothing was stored, so there is nothing to remove.
+  }
+}

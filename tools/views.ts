@@ -2,6 +2,7 @@ import type { Shot } from '../src/main.ts';
 
 /** Places and hours worth looking at after every change to the picture. */
 export const VIEWS: Record<string, Shot> = {
+  'start': { x: 40, z: 672, yaw: 0.62, hours: 8.4 },
   'bay-morning': { x: 40, z: 676, yaw: 0.25, pitch: 0.03, hours: 8.4 },
   'mill-noon': { x: -350, z: 440, at: [-120, 90, -300], up: 3, hours: 12.5 },
   'tarn-evening': { x: 150, z: 40, at: [120, 90, -300], up: 4, hours: 18.6 },
@@ -22,6 +23,12 @@ export const VIEWS: Record<string, Shot> = {
   'valley': { x: 330, z: 236, at: [240, 40, 90], up: 2.2, hours: 16.5 },
   'meadow': { x: -60, z: 420, yaw: 0.2, pitch: -0.05, hours: 17.5 },
   'trees': { x: -300, z: 440, at: [-330, 40, 300], up: 3, hours: 11 },
+  'mill': { x: -386, z: 384, at: [-418, 60, 352], hours: 10 },
+  'mill-evening': { x: -432, z: 392, at: [-417, 61, 352], hours: 18.4, mended: true },
+  'mill-inside': { x: -416.2, z: 354.4, at: [-419.6, 54.6, 351.4], up: 1.7, hours: 10 },
+  'mill-up': { x: -416.4, z: 353.4, at: [-418.4, 64, 351.5], up: 1.7, hours: 10 },
+  'boat': { x: 43.5, z: 669, at: [49.5, 3, 665], hours: 8.4 },
+  'stones': { x: -470, z: -286, at: [-487, 93.2, -301], hours: 17.6 },
   'above': { x: 300, z: 1150, at: [0, 20, 0], up: 420, hours: 10 },
   'path-close': { x: -210, z: 566, at: [-268, 24, 500], hours: 9.5 },
 };

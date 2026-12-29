@@ -3,7 +3,7 @@
  * complaint, draw something, and let you walk?  Run `npm run build` first.
  */
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright-core';
+import { chromium, type Page } from 'playwright-core';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { port: 0 }, logLevel: 'error' });
@@ -15,18 +15,27 @@ const complaints: string[] = [];
 interface Handle {
   game: {
     time: number;
-    player: { x: number; z: number };
-    engine: { renderer: { domElement: HTMLCanvasElement }; forest: { group: { visible: boolean } } };
+    player: { x: number; z: number; yaw: number; pitch: number };
+    story: { carried: number[]; places: Set<string> };
+    millModel: { group: { visible: boolean } };
+    engine: { renderer: { domElement: HTMLCanvasElement }; forest: { group: { visible: boolean } }; meadow: { visible: boolean } };
     step(dt: number): void;
   };
   shoot(view: unknown): void;
 }
 try {
-  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
-  page.on('console', (m) => {
-    if (m.type() === 'error' || m.type() === 'warning') complaints.push(m.text());
-  });
-  page.on('pageerror', (e) => complaints.push(e.message));
+  // One browsing session, so that both pages share the same saved game.
+  const session = await browser.newContext({ viewport: { width: 320, height: 180 } });
+  const open = async (): Promise<Page> => {
+    const p = await session.newPage();
+    p.setDefaultTimeout(90_000);
+    p.on('console', (m) => {
+      if (m.type() === 'error' || m.type() === 'warning') complaints.push(m.text());
+    });
+    p.on('pageerror', (e) => complaints.push(e.message));
+    return p;
+  };
+  let page = await open();
   await page.goto(`${server.resolvedUrls!.local[0]}?still&quality=low`);
   await page.waitForSelector('html[data-ready=yes]', { state: 'attached', timeout: 120_000 });
   await page.click('#begin');
@@ -76,9 +85,59 @@ try {
   });
   assert.ok(leaves > 0.15, `the wood has hardly any trees: ${leaves}`);
 
-  // Now the way a player meets it: the game running by itself.
+  const mill = await page.evaluate(() => {
+    const t = (window as unknown as { tidewright: Handle }).tidewright;
+    const picture = (): Uint8ClampedArray => {
+      t.shoot({ x: -406, z: 368, at: [-418, 59, 352], hours: 10 });
+      const flat = document.createElement('canvas');
+      flat.width = 64;
+      flat.height = 36;
+      const c = flat.getContext('2d')!;
+      c.drawImage(t.game.engine.renderer.domElement, 0, 0, 64, 36);
+      return c.getImageData(0, 0, 64, 36).data;
+    };
+    // Drawing in software takes a lot of memory, so leave the plants out.
+    const { forest, meadow } = t.game.engine;
+    forest.group.visible = meadow.visible = false;
+    const there = picture();
+    t.game.millModel.group.visible = false;
+    const gone = picture();
+    t.game.millModel.group.visible = forest.group.visible = meadow.visible = true;
+    return there.reduce((n, v, i) => n + Number(Math.abs(v - gone[i]!) > 24), 0) / there.length;
+  });
+  assert.ok(mill > 0.04, `the mill is not to be seen: ${mill}`);
+
+  // Pick up the wheel by the landing with the real key, then read the journal.
+  await page.evaluate(() => {
+    const { game } = (window as unknown as { tidewright: Handle }).tidewright;
+    Object.assign(game.player, { x: 47.9, z: 669.7, yaw: 0, pitch: -0.7 });
+    game.step(1 / 30);
+  });
+  await page.keyboard.up('KeyW');
+  await page.keyboard.press('KeyE');
+  const carried = await page.evaluate(() => {
+    const { game } = (window as unknown as { tidewright: Handle }).tidewright;
+    game.step(1 / 30);
+    return [...game.story.carried];
+  });
+  assert.deepEqual(carried, [32], 'E picks up the wheel you look at');
+  await page.keyboard.press('Tab');
+  await page.waitForSelector('#journal:not([hidden])');
+  assert.match(await page.innerText('#carrying'), /32/);
+  await page.keyboard.press('Tab');
+  await page.waitForSelector('#journal', { state: 'hidden' });
+  await page.evaluate(() => localStorage.setItem('tidewright.save', JSON.stringify({ version: 1, carried: [28] })));
+
+  // Now the way a player meets it: a saved game, thrown away for a new one, running by itself.
+  await page.close();
+  page = await open();
   await page.goto(`${server.resolvedUrls!.local[0]}?quality=low`);
-  await page.waitForSelector('#begin:not([hidden])', { timeout: 120_000 });
+  await page.waitForSelector('#choices:not([hidden])', { timeout: 120_000 });
+  assert.equal(await page.innerText('#begin'), 'Go on');
+  await page.click('#fresh');
+  await Promise.all([page.waitForEvent('load'), page.click('#fresh')]);
+  await page.waitForSelector('#choices:not([hidden])', { timeout: 120_000 });
+  assert.notEqual(await page.innerText('#begin'), 'Go on', 'Start again forgets the old game');
   await page.click('#begin');
   // Software drawing is slow, so wait for a few frames rather than a few seconds.
   await page.waitForFunction(

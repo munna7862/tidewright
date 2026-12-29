@@ -28,7 +28,7 @@ void main(){ float size=aPatch.z; vec2 cell=floor(position.xy*${GRID.toFixed(1)}
 const FRAGMENT = /* glsl */ `
 in vec3 vPos; layout(location=0) out vec4 o; uniform sampler2DArray uColour,uShape;
 ${GRASS_TINT}
-const float TILE[6]=float[6](2.6,3.4,2.4,3.6,8.5,2.2);
+const float TILE[6]=float[6](2.6,3.4,1.55,3.6,8.5,2.2);
 struct Tex{ vec3 a; float h; vec2 n; float r; float ao; };
 /* Gradients come in from outside, because they are undefined inside branches.
    Two copies at different sizes and angles, swapped by slow noise, so tiles never line up. */

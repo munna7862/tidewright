@@ -14,7 +14,7 @@ vec2 spotAt(int id,out vec2 cell){ float n=uRing.y,s=uRing.x; vec2 g=vec2(float(
 /* How much wants to grow here, 0 to 1. The same rules paint the ground. */
 float growth(vec2 xz,float y,vec4 mask,float slope,out float moor){ float n1=vfbm(xz*.09),n2=vfbm(xz*.53+9.),big=vfbm(xz*.017+4.);
   moor=smoothstep(.46,.62,big*.55+n1*.32+smoothstep(55.,150.,y)*.38-mask.g*.22); float rock=smoothstep(.62,.98,slope+(n2-.5)*.42+(n1-.5)*.22+smoothstep(150.,250.,y)*.22);
-  float shore=smoothstep(3.4,1.9,y+(n1-.5)*1.7+(n2-.5)*.5); float path=smoothstep(.10,.45,mask.r+(n2-.5)*.3); float pool=step(distance(xz,vec2(${TARN.x.toFixed(1)},${TARN.z.toFixed(1)})),${(TARN.radius + 20).toFixed(1)})*smoothstep(${(TARN.level + 0.5).toFixed(1)},${(TARN.level + 0.15).toFixed(1)},y);
+  float shore=smoothstep(3.4,1.9,y+(n1-.5)*1.7+(n2-.5)*.5); float path=smoothstep(.24,.60,mask.r+(n2-.5)*.3); float pool=step(distance(xz,vec2(${TARN.x.toFixed(1)},${TARN.z.toFixed(1)})),${(TARN.radius + 20).toFixed(1)})*smoothstep(${(TARN.level + 0.5).toFixed(1)},${(TARN.level + 0.15).toFixed(1)},y);
   return (1.-rock)*(1.-shore)*(1.-path)*(1.-pool)*smoothstep(.985,.955,mask.g); }
 `;
 
