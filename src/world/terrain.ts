@@ -311,6 +311,10 @@ function carve(h: Float32Array, n: number, mask: Uint8Array): River {
         const r = length2(i * cell - HALF - pad.x, j * cell - HALF - pad.z);
         if (r > pad.outer) continue;
         const k = j * n + i;
+        if (pad.bare) {
+          const edge = r + 1.4 * noise2(i / 2.4, j / 2.4, SEED + 24);
+          mask[k * 4] = Math.max(mask[k * 4]!, 255 * smoothstep(pad.bare + 1.2, pad.bare - 0.6, edge));
+        }
         if (!inRiver[k]) h[k] = lerp(pad.y, h[k]!, smoothstep(pad.inner, pad.outer, r));
       }
     }

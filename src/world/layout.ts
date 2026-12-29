@@ -41,13 +41,15 @@ export interface Pad {
   y: number;
   inner: number;
   outer: number;
+  /** Worn to bare earth out to here. */
+  bare?: number;
 }
 
 export const PADS: readonly Pad[] = [
-  { x: -418, z: 352, y: 47, inner: 15, outer: 62 },
-  { x: 905, z: 716, y: 13, inner: 13, outer: 46 },
+  { x: -418, z: 352, y: 53, inner: 15, outer: 74, bare: 6.5 },
+  { x: 905, z: 716, y: 13, inner: 13, outer: 46, bare: 6 },
   { x: 40, z: 660, y: 2.6, inner: 16, outer: 60 },
-  { x: 520, z: 470, y: 2.4, inner: 34, outer: 90 },
+  { x: 520, z: 470, y: 2.4, inner: 34, outer: 90, bare: 16 },
   { x: -486, z: -300, y: 92, inner: 20, outer: 80 },
 ];
 
@@ -87,3 +89,18 @@ export const CAUSEWAY: { points: readonly Pt[]; y: number; halfWidth: number } =
   y: -0.12,
   halfWidth: 2.6,
 };
+
+/** Gannet Mill: a round tower with its door towards the path. */
+export const MILL = { x: -418, z: 352, y: 53.1, inner: 3.35, outer: 4.12, door: Math.PI / 4, doorHalf: 0.68, height: 10.2 } as const;
+
+/** Where each wooden wheel lies until someone picks it up. The numbers are its teeth. */
+export const WHEEL_SPOTS: Readonly<Record<number, { x: number; z: number; lean: number; turn: number; lift: number }>> = {
+  32: { x: 47.9, z: 667.9, lean: 1.12, turn: -0.95, lift: 0.46 },
+  28: { x: -420.6, z: 353.0, lean: 1.3, turn: 3.3, lift: 0.5 },
+  22: { x: -421.4, z: 356.6, lean: 1.2, turn: 2.2, lift: 0.36 },
+  18: { x: -486, z: -300, lean: 0, turn: 0.4, lift: 0.74 },
+};
+
+/** The Reckoners: nine standing stones around a flat one. */
+export const STONES = { x: -486, z: -300, radius: 11.5, count: 9 } as const;
+export const BOAT = { x: 50, z: 666, turn: 0.55 } as const;

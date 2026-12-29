@@ -78,7 +78,7 @@ try {
 
   // Now the way a player meets it: the game running by itself.
   await page.goto(`${server.resolvedUrls!.local[0]}?quality=low`);
-  await page.waitForSelector('#begin:not([hidden])', { timeout: 120_000 });
+  await page.waitForSelector('#choices:not([hidden])', { timeout: 120_000 });
   await page.click('#begin');
   // Software drawing is slow, so wait for a few frames rather than a few seconds.
   await page.waitForFunction(

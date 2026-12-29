@@ -35,7 +35,7 @@ Three rules for every idea that gets added:
 
 Each step is one pull request: built, looked at in a real browser, reviewed once by someone who did not write it, fixed, merged.
 
-### Tonight
+### The first night
 
 1. The island's shape, this plan, and checks.
 2. Ground, sky, sun, moon, stars, shadows and haze. Walking.

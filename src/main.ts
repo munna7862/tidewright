@@ -1,13 +1,16 @@
+import { clockText, heavens } from './game/clock.ts';
 import { Game } from './game/game.ts';
-import { heavens } from './game/clock.ts';
-import { isQuality, QUALITY } from './game/quality.ts';
+import { isQuality, QUALITY, type QualityName } from './game/quality.ts';
+import { dropSave, loadSave, storeSave } from './game/save.ts';
+import { Hud } from './ui/hud.ts';
+import { Chart } from './ui/map.ts';
 import { loadTerrain } from './world/load.ts';
 
-const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
-const title = document.querySelector<HTMLElement>('#title')!;
-const bar = document.querySelector<HTMLElement>('#bar')!;
-const begin = document.querySelector<HTMLButtonElement>('#begin')!;
-const note = document.querySelector<HTMLElement>('#note')!;
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>('view');
+const title = $('title');
+const note = $('note');
+const begin = $<HTMLButtonElement>('begin');
 
 /** Fixed views for checking the picture, used by tools/shoot.ts. */
 export interface Shot {
@@ -16,47 +19,170 @@ export interface Shot {
   /** Metres above the ground. */
   up?: number;
   /** A spot to look at. */
-  at?: [number, number, number];
+  at?: readonly [number, number, number];
   yaw?: number;
   pitch?: number;
   hours: number;
   time?: number;
+  /** Shows the mill finished and running. */
+  mended?: boolean;
+}
+
+const SETTINGS = 'tidewright.settings';
+interface Settings { quality: QualityName; mouse: number }
+
+function readSettings(): Settings {
+  const s: Settings = { quality: 'high', mouse: 1 };
+  try {
+    const raw = JSON.parse(localStorage.getItem(SETTINGS) ?? '{}') as Partial<Settings>;
+    if (isQuality(raw.quality ?? null)) s.quality = raw.quality!;
+    if (typeof raw.mouse === 'number' && raw.mouse >= 0.3 && raw.mouse <= 3) s.mouse = raw.mouse;
+  } catch {
+    // The defaults will do.
+  }
+  const asked = new URLSearchParams(location.search).get('quality');
+  if (isQuality(asked)) s.quality = asked;
+  return s;
+}
+
+function keepSettings(s: Settings): void {
+  try {
+    localStorage.setItem(SETTINGS, JSON.stringify(s));
+  } catch {
+    // They will be asked for again next time.
+  }
 }
 
 async function main(): Promise<void> {
   const query = new URLSearchParams(location.search);
-  const asked = query.get('quality');
-  const quality = QUALITY[isQuality(asked) ? asked : 'high'];
+  const settings = readSettings();
   if (!canvas.getContext('webgl2', { antialias: false, depth: false, powerPreference: 'high-performance' })) {
     note.textContent = 'This game needs WebGL 2, and this browser has it switched off or does not support it.';
     return;
   }
+  const bar = $('bar');
   const terrain = await loadTerrain((done) => (bar.style.transform = `scaleX(${done * 0.9})`));
   await new Promise((r) => setTimeout(r, 30));
-  const game = new Game(canvas, terrain, quality);
+  const still = query.has('still');
+  const save = still ? null : loadSave();
+  const game = new Game(canvas, terrain, QUALITY[settings.quality], save);
   game.engine.onLost = () => {
     title.classList.remove('gone');
+    game.paused = true;
     game.input.active = false;
     game.input.release();
-    begin.hidden = true;
+    $('choices').hidden = true;
     note.textContent = 'The browser lost its connection to the graphics card. Reload the page to go on.';
   };
   await game.engine.prepare();
   bar.style.transform = 'scaleX(1)';
-  note.textContent = 'W A S D to walk, mouse to look, Shift to run, Space to jump';
-  begin.hidden = false;
+  $('track').hidden = true;
+  $('choices').hidden = false;
+
+  const hud = new Hud();
+  game.watcher = hud;
+  const chart = new Chart(game.ground, $<HTMLCanvasElement>('chart'));
+  const journal = $('journal');
+
+  const keys = 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, Tab opens your map.';
+  note.textContent = keys;
+  if (save) {
+    begin.textContent = 'Go on';
+    $('fresh').hidden = false;
+  }
   begin.focus();
-  begin.addEventListener('click', () => {
-    title.classList.add('gone');
-    game.input.active = true;
-    game.input.grab();
-    canvas.focus();
+
+  const open = (what: 'play' | 'menu' | 'journal'): void => {
+    const play = what === 'play';
+    title.classList.toggle('gone', what !== 'menu');
+    journal.hidden = what !== 'journal';
+    $('hud').hidden = !play;
+    game.paused = !play;
+    game.input.active = play;
+    if (play) {
+      canvas.focus();
+      game.input.grab();
+      return;
+    }
+    game.input.release();
+    if (!still) storeSave(game.snapshot());
+    if (what === 'menu') {
+      begin.textContent = 'Go on';
+      begin.focus();
+      return;
+    }
+    const { player, story } = game;
+    chart.draw(player.x, player.z, player.yaw, story.places);
+    $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours)}`;
+    $('aim').textContent = story.aim;
+    $('carrying').textContent = story.carried.length
+      ? `You carry ${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(', ')} teeth.` : '';
+  };
+
+  begin.addEventListener('click', () => open('play'));
+  $('fresh').addEventListener('click', () => {
+    dropSave();
+    location.reload();
   });
+  const quality = $<HTMLSelectElement>('quality');
+  quality.value = settings.quality;
+  quality.addEventListener('change', () => {
+    if (!isQuality(quality.value)) return;
+    keepSettings({ ...settings, quality: quality.value });
+    storeSave(game.snapshot());
+    // Every texture and shadow map changes size, so the island is built again.
+    const url = new URL(location.href);
+    url.searchParams.delete('quality');
+    location.replace(url);
+  });
+  const mouse = $<HTMLInputElement>('mouse');
+  mouse.value = String(settings.mouse);
+  const applyMouse = (): void => {
+    settings.mouse = Number(mouse.value);
+    game.input.sensitivity = 0.0022 * settings.mouse;
+    keepSettings(settings);
+  };
+  applyMouse();
+  mouse.addEventListener('input', applyMouse);
+
+  let measuring = query.has('fps');
+  addEventListener('keydown', (e) => {
+    if (e.code === 'Tab' && (game.input.active || !journal.hidden)) {
+      e.preventDefault();
+      if (!e.repeat) open(journal.hidden ? 'journal' : 'play');
+    } else if (e.code === 'Escape' && !journal.hidden) open('play');
+    else if (e.code === 'Escape' && game.input.active && !game.input.locked) open('menu');
+    else if (e.code === 'F3') {
+      e.preventDefault();
+      measuring = !measuring;
+    }
+  });
+  // The browser frees the mouse itself when Esc is pressed, and that is the moment to stop.
+  let held = false;
+  document.addEventListener('pointerlockchange', () => {
+    if (held && !game.input.locked && game.input.active) open('menu');
+    held = game.input.locked;
+  });
+  addEventListener('pagehide', () => {
+    if (!still) storeSave(game.snapshot());
+  });
+  setInterval(() => {
+    if (!measuring) return hud.measure(null);
+    const i = game.engine.renderer.info;
+    hud.measure(`${(1 / game.pacer.frame).toFixed(0)} fps  ${settings.quality} ${Math.round(game.pacer.ease * 100)}%\n`
+      + `${(i.render.triangles / 1e6).toFixed(2)} M triangles\n${clockText(game.hours)}`);
+  }, 400);
 
   const shoot = (s: Shot): void => {
     const cam = game.engine.camera;
     game.hours = s.hours;
     game.time = s.time ?? 40;
+    if (s.mended) {
+      const { mill } = game.story;
+      Object.assign(mill.state, { wallower: 32, nut: 18, cloths: true, brake: false, mended: true, cap: 2.2 });
+      mill.flour = 1;
+      game.story.taken = [32, 18];
+    }
     game.step(0);
     const y = Math.max(game.ground.height(s.x, s.z), 0) + (s.up ?? 1.68);
     cam.position.set(s.x, y, s.z);
@@ -66,8 +192,17 @@ async function main(): Promise<void> {
     game.engine.render(heavens(game.hours), true);
   };
   Object.assign(window, { tidewright: { game, shoot } });
-  if (query.has('still')) document.documentElement.dataset.ready = 'yes';
+  if (still) document.documentElement.dataset.ready = 'yes';
   else game.start();
+}
+
+function tideText(hours: number): string {
+  const now = heavens(hours).sea;
+  const soon = heavens(hours + 0.1).sea;
+  const way = soon > now ? 'coming in' : 'going out';
+  if (now > 0.65) return 'High water.';
+  if (now < -0.65) return 'Low water. The causeway is dry.';
+  return `The tide is ${way}.${now < -0.25 ? ' The causeway is dry.' : ''}`;
 }
 
 main().catch((reason: unknown) => {

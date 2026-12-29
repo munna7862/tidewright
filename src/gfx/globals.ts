@@ -98,6 +98,8 @@ float keyShade(vec3 p,vec3 n,vec2 frag){ float g=groundShade(p+n*.4)*cloudShade(
 
 /* Leaves and grass are too rough and broken up to mirror the sky like a solid thing does. */
 float gGloss=1.;
+/* Indoors, daylight has bounced off walls and lost its blue. */
+float gIndoor=0.;
 struct Surface{ vec3 albedo; vec3 normal; float rough; float metal; float ao; float thin; vec3 glow; };
 float ggx(float nh,float a){ float a2=a*a,d=nh*nh*(a2-1.)+1.; return a2/(PI*d*d); }
 float smith(float nv,float nl,float a){ float k=a*a; return .5/(nl*sqrt(nv*nv*(1.-k)+k)+nv*sqrt(nl*nl*(1.-k)+k)+1e-5); }
@@ -116,8 +118,9 @@ vec3 shade(Surface s,vec3 p,vec3 v,float shadow){
   vec3 amb=skyLight(s.normal)*s.albedo*(1.-s.metal)*sky; if(s.thin>0.) amb+=skyLight(-s.normal)*s.albedo*s.thin*.5*sky;
   /* Light that bounces off sunlit ground. */
   float up=.5-.5*s.normal.y; amb+=s.albedo*uKeyColor*max(uKeyDir.y,0.)*vec3(.10,.105,.06)*up*sky/PI*2.;
+  amb=mix(amb,dot(amb,vec3(.3,.5,.2))*vec3(1.12,1.,.80),gIndoor);
   vec3 r=reflect(-v,s.normal); float occ=clamp(pow(nv+sky,exp2(-16.*s.rough-1.))-1.+sky,0.,1.);
-  c+=amb/PI*1.+skyMirror(r,s.rough)*envBrdf(f0,s.rough,nv)*occ*gGloss;
+  c+=amb/PI*1.+skyMirror(r,s.rough)*envBrdf(f0,s.rough,nv)*occ*gGloss*(1.-.7*gIndoor);
   for(int i=0;i<4;i++){ vec3 d=uLampPos[i].xyz-p; float l2=dot(d,d),w=uLampPos[i].w; if(l2<w*w){ float f=1.-l2/(w*w); c+=lobe(s,v,d/sqrt(l2),f0)*uLampColor[i]*f*f/(l2+.25); } }
   return c+s.glow; }
 void soak(inout Surface s,float w){ float open=smoothstep(.0,.7,s.normal.y); w*=mix(.55,1.,open); s.albedo*=mix(1.,.55,w); s.rough=mix(s.rough,.22,w*.85); }

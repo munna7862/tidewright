@@ -25,9 +25,13 @@ Then open the address it prints, normally http://localhost:5173.
 | Mouse | Look (or drag, if the page cannot hide the mouse) |
 | Shift | Run |
 | Space | Jump |
-| Esc | Free the mouse |
+| E | Do the thing you are looking at; hold it for the winch |
+| Q | Change which wheel is in your hand |
+| Tab | Map and journal |
+| Esc | Menu |
+| F3 | Frames per second |
 
-If it runs slowly, add `?quality=medium` or `?quality=low` to the address. `?quality=ultra` is for strong graphics cards. The game also draws fewer pixels by itself when frames come late.
+If it runs slowly, choose a lower picture quality in the menu; Ultra is for strong graphics cards. The game also draws fewer pixels by itself when frames come late. It saves on its own, in your browser.
 
 ## Working on it
 

@@ -1,0 +1,101 @@
+import { clamp } from '../core/math.ts';
+import { HALF, PLACES, WORLD_SIZE } from '../world/layout.ts';
+import type { Ground } from '../world/terrain.ts';
+
+const SIZE = 640;
+
+/** The island as an inked chart, drawn once. */
+function drawChart(ground: Ground): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = SIZE;
+  const c = canvas.getContext('2d')!;
+  const image = c.createImageData(SIZE, SIZE);
+  const step = WORLD_SIZE / SIZE;
+  const row = new Float32Array(SIZE + 1);
+  let above = new Float32Array(SIZE + 1);
+  for (let j = 0; j < SIZE; j++) {
+    for (let i = 0; i <= SIZE; i++) row[i] = ground.height(i * step - HALF, j * step - HALF);
+    for (let i = 0; i < SIZE; i++) {
+      const y = row[i]!;
+      const light = clamp(0.62 + ((row[i + 1]! - y) * 0.5 + (y - above[i]!) * -0.5) * 0.1, 0.25, 1.05);
+      let [r, g, b] = [0, 0, 0];
+      if (y < 0) {
+        // Lines of shallow water, as old charts show them.
+        const ring = y > -9 && Math.abs(((-y * 0.55) % 1) - 0.5) > 0.4 ? 12 : 0;
+        const deep = clamp(-y / 26);
+        [r, g, b] = [178 - 64 * deep - ring, 190 - 48 * deep - ring, 178 - 26 * deep - ring];
+      } else {
+        const wood = ground.mask(i * step - HALF, j * step - HALF, 1);
+        [r, g, b] = [226 - 22 * wood, 211 - 12 * wood, 170 - 34 * wood];
+        const contour = Math.floor(y / 25) !== Math.floor(above[i]! / 25) || Math.floor(y / 25) !== Math.floor(row[i + 1]! / 25);
+        const k = light * (contour && y > 3 ? 0.84 : 1);
+        [r, g, b] = [r * k, g * k, b * k];
+        if (above[i]! < 0 || row[i + 1]! < 0) [r, g, b] = [84, 66, 48];
+        if (ground.mask(i * step - HALF, j * step - HALF, 0) > 0.5) [r, g, b] = [146, 92, 58];
+      }
+      image.data.set([r, g, b, 255], (j * SIZE + i) * 4);
+    }
+    above = row.slice();
+  }
+  c.putImageData(image, 0, 0);
+  c.strokeStyle = 'rgb(62,104,116)';
+  c.lineWidth = 2;
+  c.beginPath();
+  ground.terrain.river.points.forEach(([x, z], i) => {
+    if (ground.terrain.river.levels[i]! < 0.1) return;
+    const p: [number, number] = [(x + HALF) / step, (z + HALF) / step];
+    if (i === 0) c.moveTo(...p);
+    else c.lineTo(...p);
+  });
+  c.stroke();
+  return canvas;
+}
+
+export class Chart {
+  private chart: HTMLCanvasElement | null = null;
+  private readonly ground: Ground;
+  readonly canvas: HTMLCanvasElement;
+
+  constructor(ground: Ground, canvas: HTMLCanvasElement) {
+    this.ground = ground;
+    this.canvas = canvas;
+    canvas.width = canvas.height = SIZE;
+  }
+
+  /** Draws the chart with the places you know and an arrow where you stand. */
+  draw(x: number, z: number, yaw: number, known: ReadonlySet<string>): void {
+    this.chart ??= drawChart(this.ground);
+    const c = this.canvas.getContext('2d')!;
+    c.drawImage(this.chart, 0, 0);
+    const at = (v: number): number => ((v + HALF) / WORLD_SIZE) * SIZE;
+    c.font = "italic 17px 'Iowan Old Style', Palatino, Georgia, serif";
+    c.textAlign = 'center';
+    for (const p of PLACES) {
+      if (!known.has(p.id)) continue;
+      c.fillStyle = '#4a2d1c';
+      c.beginPath();
+      c.arc(at(p.x), at(p.z), 3.5, 0, 7);
+      c.fill();
+      c.lineWidth = 4;
+      c.strokeStyle = 'rgba(232,218,180,0.85)';
+      const side = Math.min(SIZE - 58, Math.max(58, at(p.x)));
+      c.strokeText(p.name, side, at(p.z) - 9);
+      c.fillText(p.name, side, at(p.z) - 9);
+    }
+    c.save();
+    c.translate(at(x), at(z));
+    c.rotate(-yaw);
+    c.fillStyle = '#9c2f1c';
+    c.strokeStyle = '#f4ead2';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(0, -11);
+    c.lineTo(7, 8);
+    c.lineTo(0, 4);
+    c.lineTo(-7, 8);
+    c.closePath();
+    c.stroke();
+    c.fill();
+    c.restore();
+  }
+}
