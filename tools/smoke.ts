@@ -61,9 +61,10 @@ try {
   await page.goto(`${server.resolvedUrls!.local[0]}?quality=low`);
   await page.waitForSelector('#begin:not([hidden])', { timeout: 120_000 });
   await page.click('#begin');
-  await page.waitForTimeout(6000);
-  const time = await page.evaluate(() => (window as unknown as { tidewright: Handle }).tidewright.game.time);
-  assert.ok(time > 0.2, 'the game does not run by itself');
+  // Software drawing is slow, so wait for a few frames rather than a few seconds.
+  await page.waitForFunction(
+    () => (window as unknown as { tidewright: Handle }).tidewright.game.time > 0.25, undefined, { timeout: 90_000 },
+  );
   assert.deepEqual(complaints, []);
   console.log(`Fine: walked ${walked.toFixed(1)} m, ran by itself, nothing to complain about.`);
 } catch (reason) {

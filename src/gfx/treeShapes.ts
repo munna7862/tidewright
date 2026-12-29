@@ -165,6 +165,9 @@ interface Crown {
   leaf: number;
   leaves: number;
   droop: number;
+  /** Lowest limb, as a part of the trunk, and how long limbs are beside it. */
+  from: number;
+  limb: number;
 }
 
 function broadleaf(o: Crown, far: boolean): THREE.BufferGeometry {
@@ -196,8 +199,12 @@ function broadleaf(o: Crown, far: boolean): THREE.BufferGeometry {
       const side = new V(Math.cos(a), 0, Math.sin(a));
       side.addScaledVector(d, -side.dot(d)).normalize();
       const wide = o.spread * (0.65 + rng() * 0.6);
-      const start = points[level === 0 ? 3 + (k % 3) : 2 + (k % 2)]!;
-      grow(start, d.clone().addScaledVector(side, wide).normalize(), length * (level === 0 ? 0.62 : 0.68) * (0.8 + rng() * 0.4), radius * 0.52, level + 1);
+      const f = level === 0 ? (o.from + (1 - o.from) * ((k + 0.5) / kids)) * steps : 2 + (k % 2);
+      const i = Math.min(steps - 1, Math.floor(f));
+      const start = points[i]!.clone().lerp(points[i + 1]!, f - i);
+      // Limbs near the top are shorter, which rounds the crown.
+      const taper = level === 0 ? 1.15 - 0.55 * (k / kids) : 1;
+      grow(start, d.clone().addScaledVector(side, wide).normalize(), length * (level === 0 ? o.limb * taper : 0.68) * (0.8 + rng() * 0.4), radius * 0.52, level + 1);
     }
   };
   grow(new V(0, 0, 0), new V((rng() - 0.5) * 0.16, 1, (rng() - 0.5) * 0.16).normalize(), o.height * o.fork, o.trunk, 0);
@@ -241,9 +248,9 @@ function gorse(far: boolean): THREE.BufferGeometry {
 }
 
 export function growAll(): Record<Species, TreeShape> {
-  const oak: Crown = { seed: 23, height: 9.5, trunk: 0.42, radius: 1.25, fork: 0.42, limbs: 6, spread: 0.95, tile: LEAF_TILE.oak, leaf: 0.56, leaves: 9, droop: 0 };
-  const birch: Crown = { seed: 47, height: 10.5, trunk: 0.16, radius: 0.95, fork: 0.55, limbs: 5, spread: 0.55, tile: LEAF_TILE.birch, leaf: 0.46, leaves: 6, droop: 0.5 };
-  const thorn: Crown = { seed: 59, height: 4.2, trunk: 0.15, radius: 0.5, fork: 0.42, limbs: 4, spread: 1.05, tile: LEAF_TILE.oak, leaf: 0.32, leaves: 6, droop: 0 };
+  const oak: Crown = { seed: 23, height: 9.5, trunk: 0.42, radius: 1.25, fork: 0.42, limbs: 6, spread: 0.95, tile: LEAF_TILE.oak, leaf: 0.56, leaves: 9, droop: 0, from: 0.55, limb: 0.66 };
+  const birch: Crown = { seed: 47, height: 10.5, trunk: 0.15, radius: 0.7, fork: 0.92, limbs: 9, spread: 0.85, tile: LEAF_TILE.birch, leaf: 0.46, leaves: 4, droop: 0.4, from: 0.3, limb: 0.2 };
+  const thorn: Crown = { seed: 59, height: 4.2, trunk: 0.15, radius: 0.5, fork: 0.42, limbs: 4, spread: 1.05, tile: LEAF_TILE.oak, leaf: 0.32, leaves: 6, droop: 0, from: 0.5, limb: 0.7 };
   const shape = (make: (far: boolean) => THREE.BufferGeometry): TreeShape => {
     const near = make(false);
     near.computeBoundingBox();
