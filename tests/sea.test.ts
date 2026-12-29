@@ -48,9 +48,11 @@ test('the distance to the coast is right on both sides of it', () => {
     }
   }
   assert.ok(wrong / seen < 0.01, `${wrong} of ${seen}`);
-  // Walk along a row: distance can never change faster than you move.
+  // The canal's tail and the berth at the quay count as deep water, so that no surf breaks there.
+  assert.ok(at(540, 436) === 200 && at(575, 460) === 200);
+  // Walk along a row clear of them: distance can never change faster than you move.
   for (let i = 1; i < size; i++) {
-    const row = 700 * size;
+    const row = 640 * size;
     assert.ok(Math.abs(distance[row + i]! - distance[row + i - 1]!) <= (WORLD_SIZE / (size - 1)) * 1.01);
   }
   assert.ok(Math.abs(at(...(CAUSEWAY.points[1]! as [number, number]))) < 60);
