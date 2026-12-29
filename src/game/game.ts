@@ -7,14 +7,16 @@ import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
 import { makeLandmarks } from '../gfx/landmarks.ts';
 import { LightModel } from '../gfx/lightModel.ts';
+import { LockModel } from '../gfx/lockModel.ts';
 import { LANTERN, MillModel } from '../gfx/millModel.ts';
-import { MILL, PASTURES, place } from '../world/layout.ts';
+import { LOCK, MILL, PASTURES, place } from '../world/layout.ts';
 import { Solids } from '../world/scatter.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
 import { Flock } from './flock.ts';
 import { Input } from './input.ts';
+import { aboard, canalWater, lockSolids } from './lock.ts';
 import { lightSolids } from './light.ts';
 import { millSolids } from './mill.ts';
 import { Player } from './player.ts';
@@ -42,6 +44,7 @@ export class Game {
   readonly story: Story;
   readonly millModel: MillModel;
   readonly lightModel: LightModel;
+  readonly lockModel: LockModel;
   readonly flocks: Flock[];
   readonly life: Life;
   readonly mood: Mood;
@@ -82,6 +85,11 @@ export class Game {
     this.engine.builtShadows.add(this.millModel.shadows, this.lightModel.shadows, marks.shadows);
     millSolids(this.solids);
     lightSolids(this.solids);
+    lockSolids(this.solids, this.story.lock);
+    this.lockModel = new LockModel((x, z) => this.ground.height(x, z));
+    this.engine.built.add(this.lockModel.group);
+    this.engine.builtShadows.add(this.lockModel.shadows);
+    this.engine.water.addSheet(this.lockModel.water);
     // Beams are light in the air, so they come after everything else.
     const land = {
       height: (x: number, z: number) => this.ground.height(x, z),
@@ -96,6 +104,8 @@ export class Game {
     this.engine.post.beams = this.lightModel.beams;
 
     const start = place('landing');
+    // The barge has to float at the right height before anyone is set down on it.
+    this.story.lock.sea = heavens(save?.hours ?? this.hours).sea;
     this.player = new Player({
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
       water: (x, z) => this.waterAt(x, z),
@@ -112,6 +122,8 @@ export class Game {
   private waterAt(x: number, z: number): number {
     const y = this.ground.height(x, z);
     const fresh = freshWaterAt(this.ground, x, z, G.uSeaLevel.value);
+    const canal = canalWater(this.story.lock, x, z);
+    if (canal > -Infinity) return canal;
     const sea = y < 2.5 ? this.engine.water.heightAt(this.ground, x, z, this.time) : -Infinity;
     return Math.max(fresh > y ? fresh : -Infinity, sea);
   }
@@ -127,6 +139,7 @@ export class Game {
       version: 1, hours: this.hours, x: this.player.x, y: this.player.y, z: this.player.z, yaw: this.player.yaw,
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
       found: this.story.found, bag: this.story.bag, light: this.story.light.state,
+      lock: this.story.lock.state,
     };
   }
 
@@ -164,13 +177,31 @@ export class Game {
     this.placeCamera();
     const from = Math.atan2(-wind.y, -wind.x);
     if (!this.paused) {
-      this.story.step(dt, this.player.x, this.player.z, wind.z, from);
+      // Whoever stands on the barge goes where it goes.
+      const { lock } = this.story;
+      const p = this.player;
+      const before = lock.float();
+      const riding = p.grounded && aboard(lock, p.x, p.z) && p.y > before.y + 0.3 && p.y < before.y + 1;
+      this.story.step(dt, p.x, p.z, wind.z, from, G.uSeaLevel.value);
+      if (riding) {
+        const now = lock.float();
+        const swing = now.turn - before.turn;
+        const [rx, rz] = [p.x - before.x, p.z - before.z];
+        p.x = now.x + rx * Math.cos(swing) - rz * Math.sin(swing);
+        p.z = now.z + rx * Math.sin(swing) + rz * Math.cos(swing);
+        p.yaw -= swing;
+      }
+      if (this.story.lift) {
+        p.put(this.story.lift.x, this.story.lift.y, this.story.lift.z);
+        this.story.lift = null;
+      }
       this.meddle(dt);
       for (const f of this.flocks) f.step(dt, this.player.x, this.player.z);
       this.listen(dt);
     }
     this.millModel.update(this.story.mill, this.story.taken, G.uNight.value);
     this.life.update(this.flocks, this.engine.post.exposure);
+    this.lockModel.update(this.story.lock, this.story.found, this.time);
     this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);
     this.light();
     this.input.endFrame();
@@ -239,6 +270,10 @@ export class Game {
     if (!this.heard || this.sinceHeard > 0.12) {
       this.heard = this.ears.hear(p.x, p.eye, p.z, p.yaw, mood.air, G.uSunDir.value.y, mill);
       this.sinceHeard = 0;
+      // Water that rushes through the lock sounds like a small fall.
+      const { rush } = this.story.lock;
+      const near = 1 / (1 + (Math.hypot(p.x - LOCK.lowerGate + 10, p.z - LOCK.z) / 14) ** 2);
+      this.heard.river = Math.max(this.heard.river, rush * near);
     }
     sound.update(dt, this.heard, mill.sails, mill.speed, mill.state.nut !== null && mill.state.wallower !== null);
     sound.tick(this.story.light.turn, this.heard.clock);

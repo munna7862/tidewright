@@ -59,4 +59,12 @@ export const VIEWS: Record<string, Shot> = {
   'gulls': { x: 598, z: 486, at: [600, 22, 460], up: 3, hours: 10 },
   'fireflies': { x: 440, z: -150, yaw: -0.3, pitch: -0.05, hours: 23.2, weather: 'clear' },
   'path-close': { x: -210, z: 566, at: [-268, 24, 500], hours: 9.5 },
+  'lock': { x: 527, z: 446, at: [500, 4.5, 436], up: 3.4, hours: 16 },
+  'lock-low': { x: 489, z: 447, at: [512, 3.4, 434], up: 3.2, hours: 9.6 },
+  'lock-gates': { x: 505, z: 440.6, at: [517, 4.6, 437], hours: 16.5, lock: { windlass: true, upperGate: 0.5, level: 4.6 } },
+  'lock-full': { x: 486, z: 442, at: [506, 4.6, 435], up: 2.6, hours: 17, lock: { windlass: true, level: 4.6, upperGate: 1, barge: 504 } },
+  'lock-bridge': { x: 540, z: 441.5, at: [518, 3, 435.5], up: 2.6, hours: 11, lock: { windlass: true, lowerGate: 1, barge: 522 } },
+  'barge': { x: 474, z: 443.6, at: [478, 5.2, 436], hours: 10, up: 2 },
+  'barge-quay': { x: 578, z: 469.5, at: [567, 1.6, 455], up: 5.2, hours: 17.5, lock: { windlass: true, mended: true, barge: 700 } },
+  'windlass': { x: -9.4, z: -352.6, at: [-6.4, 279.9, -354.6], up: 2.6, hours: 9 },
 };

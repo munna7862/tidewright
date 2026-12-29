@@ -55,6 +55,15 @@ export class Player {
     this.eye = this.y + EYE;
   }
 
+  /** Sets you down somewhere else. */
+  put(x: number, y: number, z: number): void {
+    [this.x, this.y, this.z] = [x, y, z];
+    this.vx = this.vy = this.vz = 0;
+    this.eye = y + EYE;
+    this.swimming = false;
+    this.grounded = true;
+  }
+
   look(dx: number, dy: number): void {
     this.yaw = wrapAngle(this.yaw - dx);
     this.pitch = clamp(this.pitch - dy, -1.5, 1.5);

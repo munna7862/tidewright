@@ -25,7 +25,7 @@ Then open the address it prints, normally http://localhost:5173.
 | Mouse | Look (or drag, if the page cannot hide the mouse) |
 | Shift | Run |
 | Space | Jump |
-| E | Do the thing you are looking at; hold it for the winches |
+| E | Do the thing you are looking at; hold it for winches, gates and the barge |
 | Q | Change which wheel is in your hand |
 | Tab | Map and journal |
 | Esc | Menu |

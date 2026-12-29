@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { resample } from '../src/core/spline.ts';
-import { CAUSEWAY, HALF, PADS, PATHS, PLACES, TARN, WORLD_SIZE } from '../src/world/layout.ts';
+import { CAUSEWAY, HALF, LOCK, PADS, PATHS, PLACES, TARN, WORLD_SIZE } from '../src/world/layout.ts';
 import { Ground, buildTerrain } from '../src/world/terrain.ts';
 
 const terrain = buildTerrain();
@@ -16,7 +16,7 @@ test('the same seed always makes the same island', () => {
   assert.deepEqual(a.mask, b.mask);
   // A fixed print of the ground: a different one here means a different island for someone.
   // Changing the island on purpose changes this line.
-  assert.equal(createHash('sha256').update(new Uint8Array(a.height.buffer)).digest('hex').slice(0, 16), '7be86893b6a20445');
+  assert.equal(createHash('sha256').update(new Uint8Array(a.height.buffer)).digest('hex').slice(0, 16), '27e1f7370a1505cb');
 });
 
 test('every height is a real number and the edge of the world is deep water', () => {
@@ -53,10 +53,15 @@ test('Old Skerrow is the top of the island', () => {
   assert.ok(top - ground.height(p.x, p.z) < 4, `${top - ground.height(p.x, p.z)} m below the top`);
 });
 
+/** The canal is dug through whatever was there. */
+const byCanal = (x: number, z: number): boolean => Math.abs(z - LOCK.z) < 19 && x > LOCK.pool.x0 - 12 && x < LOCK.cut.x1 + 18;
+
 test('building ground is level', () => {
   for (const pad of PADS) {
     for (let a = 0; a < 6.28; a += 0.4) {
-      const y = ground.height(pad.x + Math.cos(a) * pad.inner * 0.7, pad.z + Math.sin(a) * pad.inner * 0.7);
+      const [x, z] = [pad.x + Math.cos(a) * pad.inner * 0.7, pad.z + Math.sin(a) * pad.inner * 0.7];
+      if (byCanal(x, z)) continue;
+      const y = ground.height(x, z);
       assert.ok(Math.abs(y - pad.y) < 0.6, `pad at ${pad.x},${pad.z}: ${y}`);
     }
   }
@@ -122,7 +127,7 @@ test('the river falls from the tarn to the sea, inside its own banks', () => {
     for (const side of [-17, 17]) {
       const bx = x - ((qz - pz) / len) * side;
       const bz = z + ((qx - px) / len) * side;
-      if (nearRiver(bx, bz) < 14) continue;
+      if (nearRiver(bx, bz) < 14 || byCanal(bx, bz)) continue;
       const over = ground.height(bx, bz) - level;
       assert.ok(over > -0.9, `bank ${over.toFixed(1)} m at ${bx.toFixed(0)},${bz.toFixed(0)}`);
     }

@@ -17,7 +17,7 @@ Three rules for every idea that gets added:
 | Landing Bay | Where you begin: a wide sandy beach in the south |
 | Gannet Mill | A windmill on the south-west headland |
 | The Skerry Light | A lighthouse on an islet, reached by a causeway that the tide covers |
-| Harrow Lock | A canal lock near the river mouth, beside the quay |
+| Harrow Lock | A canal lock near the river mouth, beside the quay, with a barge stranded above it |
 | Harrow Quay | A stone quay at the river mouth |
 | Lantern Tarn | A deep round lake under the mountain |
 | Old Skerrow | The summit, with a view of everything |
@@ -45,7 +45,7 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 6. Clouds, rain, wind and sound.
 7. The Skerry Light, its stair and its beams; the quay.
 8. Gulls, sheep, butterflies and fireflies.
-9. If the night allows: the lock.
+9. Harrow Lock: the canal, its gates and water, and the barge.
 
 ### Growing it into a bigger open world
 

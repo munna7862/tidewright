@@ -20,7 +20,7 @@ export const PLACES: readonly Place[] = [
   { id: 'landing', name: 'Landing Bay', x: 40, z: 672, radius: 90 },
   { id: 'mill', name: 'Gannet Mill', x: -418, z: 352, radius: 75 },
   { id: 'light', name: 'The Skerry Light', x: 905, z: 716, radius: 70 },
-  { id: 'lock', name: 'Harrow Lock', x: 486, z: 376, radius: 60 },
+  { id: 'lock', name: 'Harrow Lock', x: 505, z: 443, radius: 38 },
   { id: 'harbour', name: 'Harrow Quay', x: 520, z: 470, radius: 80 },
   { id: 'tarn', name: 'Lantern Tarn', x: 168, z: -96, radius: 110 },
   { id: 'summit', name: 'Old Skerrow', x: -9, z: -356, radius: 60 },
@@ -66,8 +66,10 @@ export const RIVER_HALF_WIDTH = 5.5;
 export const PATHS: readonly (readonly Pt[])[] = [
   // Landing Bay to the mill
   [[40, 668], [-20, 630], [-96, 590], [-190, 560], [-268, 500], [-318, 424], [-372, 392], [-404, 366]],
-  // Landing Bay to the quay and the lock
-  [[40, 668], [108, 632], [196, 600], [300, 570], [400, 530], [492, 478], [470, 420], [434, 346]],
+  // Landing Bay to the quay, and on to the bridge over the lock's tail
+  [[40, 668], [108, 632], [196, 600], [300, 570], [400, 530], [492, 478], [516, 462], [525.75, 447]],
+  // From the bridge along the river
+  [[525.75, 425], [512, 414], [476, 405], [448, 372], [434, 346]],
   // Lock up to the tarn
   [[434, 346], [372, 292], [300, 214], [208, 130], [168, 62], [120, 10], [92, -60]],
   // Mill over the moor to the stones
@@ -110,12 +112,28 @@ export const QUAY = {
   pier: { x0: 565, z0: 467, x1: 612, z1: 472.4 },
   shed: { x: 541, z: 451, w: 7, d: 4.6 },
   /** Dug out in front of the edge, so that boats can lie there. */
-  basin: { x0: 565.4, z0: 450, x1: 616, z1: 492, y: -2.3 },
+  basin: { x0: 565.4, z0: 436, x1: 616, z1: 492, y: -2.3 },
 } as const;
 /** Things the keeper needs, where they lie. */
 export const THING_SPOTS = {
   oil: { x: 607.6, z: 471.2, y: 3.09 },
   panel: { x: 116.5, z: -33.5 },
+  windlass: { x: -7.2, z: -354.4 },
+} as const;
+
+/**
+ * Harrow Lock, on a canal that runs due east along `z` from a pool on the hillside
+ * to the tidal river. The river is too steep for boats, so they came down here.
+ */
+export const LOCK = {
+  z: 436,
+  /** Half the clear width between the walls, how thick those are, and their top. */
+  half: 2.7, wall: 1.5, top: 5.2,
+  pool: { x0: 460, level: 4.6, half: 5.2, bed: 2.7 },
+  upperGate: 493, lowerGate: 517,
+  cut: { x1: 556, half: 3.3, bed: -2.4 },
+  walls: { x0: 487, x1: 521 },
+  bridge: { x0: 524, x1: 527.5, y: 3.8, reach: 10.4 },
 } as const;
 
 /** Where sheep graze, and how many. */

@@ -81,7 +81,7 @@ void main(){ float dist=distance(vPos,uCamPos); vec2 w=vFlat; bool inside=max(ab
   /* Rain rings. */
   if(uRain>.01&&dist<60.){ vec2 q=w*2.2; vec2 i=floor(q),f=fract(q)-.5; vec3 h=hash32(i); float t=fract(uTime*(.8+h.z*.5)+h.x*7.); float rr=length(f-(h.xy-.5)*.4); float ring=sin((rr-t*.45)*42.)*exp(-pow((rr-t*.45)*11.,2.))*(1.-t); n=normalize(n+vec3(f.x,0.,f.y)/max(rr,.02)*ring*.35*uRain*step(h.z,uRain)); }
   float rocks=inside?smoothstep(7.,.0,d+2.5*vnoise(w*.35+uTime*.05))*steep*(.45+.55*sin(uTime*.8+vnoise(w*.06)*9.)):0.;
-  float amount=foamy*1.05+(a.w*.35+b.w*.55)*calm*smoothstep(.35,.8,uWind.z)*1.1+rocks*.5+smoothstep(.35,.0,depth)*.28*step(-3.,d);
+  float amount=foamy*1.05+(a.w*.35+b.w*.55)*calm*smoothstep(.35,.8,uWind.z)*1.1+rocks*.5*step(d,150.)+smoothstep(.35,.0,depth)*.28*step(-3.,d);
   float foam=dist<700.?lace(w,clamp(amount,0.,1.15)):clamp(amount,0.,1.)*.35;
   o=vec4(waterColour(vPos,n,rough,clamp(foam,0.,.95),vCrest*.9+.1,0.),1.); }`;
 
@@ -162,6 +162,13 @@ export class Water {
     const sea = new THREE.Mesh(seaGeometry(seaDetail), this.sea);
     sea.frustumCulled = false;
     this.scene.add(sea, new THREE.Mesh(tarnGeometry(ground), this.fresh), new THREE.Mesh(riverGeometry(ground), this.fresh));
+  }
+
+  /** Adds still water that is made elsewhere, like the lock's. */
+  addSheet(g: THREE.BufferGeometry): void {
+    const m = new THREE.Mesh(g, this.fresh);
+    m.frustumCulled = false;
+    this.scene.add(m);
   }
 
   resize(width: number, height: number): void {

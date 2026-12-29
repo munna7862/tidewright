@@ -2,7 +2,7 @@ import { bell, clamp, length2, lerp, smin, smoothstep } from '../core/math.ts';
 import { GRAD_X, GRAD_Y, fbm2, makeRng, noise2, ridged2 } from '../core/noise.ts';
 import { nearestOnLine, resample, type Pt } from '../core/spline.ts';
 import {
-  CAUSEWAY, HALF, PADS, PATHS, PATH_HALF_WIDTH, QUAY, RIVER, RIVER_HALF_WIDTH, TARN, WORLD_SIZE,
+  CAUSEWAY, HALF, PADS, PATHS, LOCK, PATH_HALF_WIDTH, QUAY, RIVER, RIVER_HALF_WIDTH, TARN, WORLD_SIZE,
 } from './layout.ts';
 
 /** Everything the rest of the game needs to know about the ground. */
@@ -503,6 +503,37 @@ function dredge(h: Float32Array, n: number): void {
   }
 }
 
+/** Digs the canal and banks up the ground beside it: pool, lock chamber, and the cut down to the river. */
+function canal(h: Float32Array, n: number, mask: Uint8Array): void {
+  const cell = WORLD_SIZE / (n - 1);
+  const { z: mid, half, wall, top, pool, cut, walls, upperGate, bridge } = LOCK;
+  const west = pool.x0 - 14;
+  const east = cut.x1 + 18;
+  for (let j = Math.ceil((mid - 20 + HALF) / cell); j <= (mid + 20 + HALF) / cell; j++) {
+    for (let i = Math.ceil((west + HALF) / cell); i <= (east + HALF) / cell; i++) {
+      const x = i * cell - HALF;
+      const d = Math.abs(j * cell - HALF - mid);
+      const k = j * n + i;
+      // The towpath stands level with the walls, then slopes down to the bridge.
+      const path = lerp(top - 0.08, bridge.y - 0.1, smoothstep(walls.x1 - 3, bridge.x0, x));
+      const near = smoothstep(18, 8, d) * smoothstep(pool.x0 - 12, pool.x0 - 2, x) * smoothstep(548, 534, x);
+      let y = lerp(h[k]!, path, near);
+      const stone = x > walls.x0 && x < walls.x1;
+      const wide = x < walls.x0 ? lerp(pool.half, half + 0.6, smoothstep(walls.x0 - 7, walls.x0, x)) : stone ? half + 0.6 : cut.half;
+      const bed = x < upperGate - 1.6 ? pool.bed : cut.bed;
+      const off = Math.max(d - wide, pool.x0 - x, 0);
+      // Stone walls stand sheer; earth banks slope as steeply as you can still climb.
+      if (off === 0) y = Math.min(y, bed);
+      else if (!stone) y = Math.min(y, bed + off * 0.95);
+      h[k] = y;
+      // Mud on the bed, where grass would drown.
+      if (off < 5 && x < 548) mask[k * 4] = 255;
+      if (stone && d > half - 0.4 && d < half + wall + 0.5) mask[k * 4 + 2] = 255;
+      if (x > walls.x0 - 6 && x < bridge.x1 + 1 && d > half + wall - 0.4 && d < half + wall + 2.6) mask[k * 4] = Math.max(mask[k * 4]!, 200);
+    }
+  }
+}
+
 export interface TerrainOptions {
   /** Samples per side of the finished ground. */
   size?: number;
@@ -564,6 +595,16 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
   const river = carve(h, size, mask);
   soften(h, size);
   dredge(h, size);
+  // No surf breaks in the canal, so the shoreline is measured before it is dug.
+  const coast = coastDistance(h, size, Math.min(1025, size));
+  canal(h, size, mask);
+  // Nor in its tail or along the quay: as far as the surf knows, that is deep water.
+  const m = WORLD_SIZE / (coast.size - 1);
+  for (const [x0, z0, x1, z1] of [[LOCK.walls.x0, LOCK.z - 13, LOCK.cut.x1, LOCK.z + 13], [QUAY.edge.x1 - 6, LOCK.z + 13, QUAY.edge.x1 + 28, QUAY.edge.z1]] as const) {
+    for (let j = Math.ceil((z0 + HALF) / m); j <= (z1 + HALF) / m; j++) {
+      for (let i = Math.ceil((x0 + HALF) / m); i <= (x1 + HALF) / m; i++) coast.distance[j * coast.size + i] = 200;
+    }
+  }
   progress(0.92);
 
   const coarse = 512;
@@ -583,7 +624,6 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
     }
   }
   progress(0.97);
-  const coast = coastDistance(h, size, Math.min(1025, size));
   progress(1);
   return { size, height: h, mask, river, coast };
 }
