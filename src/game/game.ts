@@ -1,6 +1,7 @@
 import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
 import { place } from '../world/layout.ts';
+import { Solids } from '../world/scatter.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
@@ -13,6 +14,7 @@ export class Game {
   readonly ground: Ground;
   readonly input: Input;
   readonly player: Player;
+  readonly solids: Solids;
   /** Hours since midnight before the first day. You land in the morning. */
   hours = 8.4;
   /** Seconds of play; waves, wind and stars run on it. */
@@ -28,10 +30,12 @@ export class Game {
     this.ground = new Ground(terrain);
     this.engine = new Engine(canvas, this.ground, quality);
     this.input = new Input(canvas);
+    this.solids = new Solids(this.engine.plants.solids);
     const start = place('landing');
     this.player = new Player({
       height: (x, z) => this.ground.height(x, z),
       water: (x, z) => this.waterAt(x, z),
+      push: (x, z, y, radius) => this.solids.push(x, z, y, radius),
     }, start.x, start.z, 0.25);
     this.fit();
     addEventListener('resize', () => this.fit());

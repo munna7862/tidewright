@@ -1,0 +1,403 @@
+import * as THREE from 'three';
+import { clamp } from '../core/math.ts';
+import { makeRng, noise2 } from '../core/noise.ts';
+import { SPECIES, STRIDE, type Scatter, type Species } from '../world/scatter.ts';
+import { makeMaterial } from './globals.ts';
+import { GRASS_TINT } from './groundMesh.ts';
+import { makeLeafTexture } from './leaves.ts';
+import { makeTarget } from './pass.ts';
+import { growAll, type TreeShape } from './treeShapes.ts';
+
+const VIEWS = 8;
+const CELL = 80;
+
+const PLACE = /* glsl */ `
+in vec4 aSpot; in vec4 aTurn; /* x y z size; turn tint leanx leanz */
+mat3 turned(){ float c=cos(aTurn.x),s=sin(aTurn.x); vec3 up=normalize(vec3(aTurn.z,1.,aTurn.w)); mat3 r=mat3(c,0.,-s,0.,1.,0.,s,0.,c); vec3 x=normalize(cross(vec3(0.,0.,1.),up)); return mat3(x,up,cross(x,up))*r; }
+vec3 sway(vec3 p,vec4 bend,vec3 n){ vec3 w=windAt(aSpot.xz); float ph=aTurn.y*20.; float slow=.75+.35*sin(uTime*1.15+ph)+.18*sin(uTime*2.7+ph*1.7); p.xz+=w.xy*slow*bend.x*aSpot.w*.55; p.y-=dot(w.xy,w.xy)*bend.x*bend.x*aSpot.w*.10;
+  float f=sin(uTime*6.3+dot(p,vec3(1.7,2.3,1.3)))*bend.y*w.z; return p+n*f*.06; }
+`;
+
+const TREE_VERTEX = /* glsl */ `
+in vec4 aBend; out vec3 vPos,vNormal; out vec2 vUv; out vec2 vCrown; out float vTint; ${PLACE}
+void main(){ mat3 m=turned(); vec3 p=m*(position*aSpot.w)+aSpot.xyz; vNormal=m*normal; p=sway(p,aBend,vNormal); vPos=p; vUv=uv; vCrown=aBend.zw; vTint=aTurn.y; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
+
+/** Leaf cards show cut-out edges; multisampling turns their coverage into smooth ones. */
+const TREE_FRAGMENT = /* glsl */ `
+in vec3 vPos,vNormal; in vec2 vUv; in vec2 vCrown; in float vTint; layout(location=0) out vec4 o; uniform sampler2D uLeaves; uniform vec3 uLeafColour,uBark; uniform float uKind; ${GRASS_TINT}
+void main(){ Surface s; s.metal=0.; s.glow=vec3(0.); vec3 v=normalize(uCamPos-vPos); vec3 n=normalize(vNormal); vec4 t=texture(uLeaves,vUv); vec2 g=fwidth(vUv)*512.; float cover=1.;
+  if(vCrown.y>.5){ float lod=max(0.,log2(max(g.x,g.y))); float a=t.a*(1.+lod*.22); cover=clamp((a-.42)/max(fwidth(a),.08)+.5,0.,1.); if(cover<.06) discard;
+    if(dot(n,v)<-.2) n=normalize(n+v*(-.2-dot(n,v))); vec3 c=t.rgb*t.rgb; vec3 tone=uLeafColour*mix(vec3(.88,.96,.92),vec3(1.20,1.06,.78),vTint); bool bloom=uKind>3.5&&t.r>t.g*1.12; s.albedo=bloom?c*vec3(.95,.86,.5):c*tone; s.normal=n; s.rough=.62; gGloss=.16; s.thin=bloom?.3:1.; s.ao=mix(.22,1.,vCrown.x*vCrown.x); }
+  else { float len=vUv.y,a=vUv.x; float wob=vnoise(vec2(a*6.,len*1.3))*.9; float ridge=abs(fract(a*17.+wob+vnoise(vec2(a*20.,len*3.2))*.8)*2.-1.),fine=vfbm(vec2(a*40.,len*9.)); float plate=smoothstep(.0,.75,ridge)*(.45+.95*fine); s.albedo=uBark*mix(.48,1.12,plate)*(.8+.4*vnoise(vec2(a*5.,len*.7))); if(uKind>1.5&&uKind<2.5){ float scar=smoothstep(.60,.72,vfbm(vec2(a*5.,len*11.)))*.85+smoothstep(.55,.7,vfbm(vec2(a*3.,len*1.3+5.)))*smoothstep(3.2,.4,len); s.albedo=mix(vec3(.60,.575,.53),vec3(.055,.05,.046),clamp(scar,0.,1.)); }
+    float moss=smoothstep(.45,.75,vfbm(vPos.xz*2.+vPos.y*.8))*smoothstep(4.,.2,len)*smoothstep(-.3,.6,-n.z); s.albedo=mix(s.albedo,vec3(.07,.095,.025),moss*.75); s.normal=normalize(n+dFdx(plate)*normalize(dFdx(vPos)+1e-6)*-1.6+dFdy(plate)*normalize(dFdy(vPos)+1e-6)*-1.6); s.albedo=max(s.albedo,vec3(.004)); s.rough=.88; s.thin=0.; s.ao=.72; }
+  soak(s,uWet*.6); float sh=keyShade(vPos+(vCrown.y>.5?n*.18:vec3(0.)),n,gl_FragCoord.xy); o=vec4(shade(s,vPos,v,sh),cover); }`;
+
+const SHADE_VERTEX = /* glsl */ `
+in vec4 aBend; out vec2 vUv; out float vLeaf; ${PLACE}
+void main(){ mat3 m=turned(); vec3 n=m*normal; vec3 p=sway(m*(position*aSpot.w)+aSpot.xyz,aBend,n); vUv=uv; vLeaf=aBend.w; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
+const SHADE_FRAGMENT = /* glsl */ `in vec2 vUv; in float vLeaf; out vec4 o; uniform sampler2D uLeaves; void main(){ if(vLeaf>.5&&texture(uLeaves,vUv).a<.4) discard; o=vec4(1.); }`;
+
+/** Draws one tree from the side into the picture that stands in for it far away. */
+const BAKE_VERTEX = /* glsl */ `in vec4 aBend; out vec3 vNormal; out vec2 vUv; out vec2 vCrown; void main(){ vNormal=mat3(modelMatrix)*normal; vUv=uv; vCrown=aBend.zw; gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.); }`;
+const BAKE_FRAGMENT = /* glsl */ `in vec3 vNormal; in vec2 vUv; in vec2 vCrown; layout(location=0) out vec4 oC; layout(location=1) out vec4 oN; uniform sampler2D uLeaves; uniform vec3 uLeafColour,uBark; uniform float uKind;
+void main(){ vec3 c; float ao=.7,leaf=0.; if(vCrown.y>.5){ vec4 t=textureLod(uLeaves,vUv,1.); if(t.a<.45) discard; c=t.rgb*t.rgb*(uKind>3.5&&t.r>t.g*1.12?vec3(.95,.86,.5):uLeafColour); ao=mix(.22,1.,vCrown.x*vCrown.x); leaf=1.; } else c=uKind>1.5&&uKind<2.5?vec3(.42):uBark*.8;
+  oC=vec4(sqrt(c),1.); oN=vec4(normalize(vNormal).xz*.5+.5,ao,leaf); }`;
+
+const CARD_VERTEX = /* glsl */ `
+out vec3 vPos,vRight; out vec2 vUv; out vec2 vCell; out float vTint,vFade; in vec4 aSpot; in vec4 aTurn; uniform vec4 uBox; uniform float uRow;
+void main(){ vec3 base=aSpot.xyz; vec2 e=uCamPos.xz-base.xz; float d=length(e); e/=max(d,1e-3); vec3 right=vec3(e.y,0.,-e.x); vec2 q=position.xy; vec3 w=windAt(base.xz); float ph=aTurn.y*20.; float slow=.75+.35*sin(uTime*1.15+ph);
+  vec3 up=normalize(vec3(aTurn.z,1.,aTurn.w)); vPos=base+right*q.x*uBox.x*aSpot.w+up*(q.y*uBox.y+uBox.z)*aSpot.w; vPos.xz+=w.xy*slow*pow(q.y,1.7)*aSpot.w*.55; vPos.xz+=e*uBox.x*aSpot.w*.35;
+  float a=atan(e.y,e.x)+aTurn.x; float k=mod(floor(a/6.2831853*${VIEWS}.+.5),${VIEWS}.); vCell=vec2(k,uRow); vUv=vec2(q.x*.5+.5,q.y); vRight=right; vTint=aTurn.y; vFade=d; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.); }`;
+const CARD_FRAGMENT = /* glsl */ `
+in vec3 vPos,vRight; in vec2 vUv; in vec2 vCell; in float vTint,vFade; layout(location=0) out vec4 o; uniform sampler2D uCardColour,uCardShape;
+void main(){ vec2 size=vec2(textureSize(uCardColour,0)); vec2 cell=vec2(${VIEWS}.,${SPECIES.length}.); vec2 u=(vCell+clamp(vUv,.004,.996))/cell; vec4 c=texture(uCardColour,u),m=texture(uCardShape,u); float lod=max(0.,log2(max(fwidth(vUv.x)*size.x/cell.x,fwidth(vUv.y)*size.y/cell.y))); float a=c.a*(1.+lod*.24); float cover=clamp((a-.40)/max(fwidth(a),.10)+.5,0.,1.); if(cover<.08) discard; c.rgb/=max(c.a,.02); m/=max(c.a,.02);
+  vec3 f=normalize(vec3(uCamPos.x-vPos.x,0.,uCamPos.z-vPos.z)); vec2 q=m.xy*2.-1.; float up=sqrt(max(0.,1.-dot(q,q))); vec3 n=normalize(vRight*q.x+f*q.y+vec3(0.,up,0.)); Surface s; s.normal=n; s.albedo=c.rgb*c.rgb*mix(vec3(1.),mix(vec3(.88,.96,.92),vec3(1.20,1.06,.78),vTint),m.a); s.metal=0.; s.rough=.75; gGloss=mix(.5,.12,m.a); s.thin=.8*m.a; s.ao=clamp(m.b,0.,1.); s.glow=vec3(0.); soak(s,uWet*.6);
+  vec3 v=normalize(uCamPos-vPos); float sh=keyShade(vPos+n*.8+uKeyDir*1.5,n,gl_FragCoord.xy); o=vec4(shade(s,vPos,v,sh*mix(.55,1.,s.ao)),cover); }`;
+
+const ROCK_VERTEX = /* glsl */ `out vec3 vPos,vNormal; out float vId; ${PLACE} void main(){ mat3 m=turned(); vPos=m*(position*aSpot.w)+aSpot.xyz; vNormal=m*normal; vId=aTurn.y; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.); }`;
+const ROCK_FRAGMENT = /* glsl */ `
+in vec3 vPos,vNormal; in float vId; layout(location=0) out vec4 o; uniform sampler2DArray uColour,uShape; ${GRASS_TINT}
+void main(){ vec3 n=normalize(vNormal); vec3 b=pow(abs(n),vec3(5.)); b/=b.x+b.y+b.z; float t=3.1; vec3 p=vPos/t+vId*7.; vec4 cx=texture(uColour,vec3(p.zy,4)),cy=texture(uColour,vec3(p.xz,4)),cz=texture(uColour,vec3(p.xy,4)); vec4 sx=texture(uShape,vec3(p.zy,4)),sy=texture(uShape,vec3(p.xz,4)),sz=texture(uShape,vec3(p.xy,4));
+  vec3 c=cx.rgb*cx.rgb*b.x+cy.rgb*cy.rgb*b.y+cz.rgb*cz.rgb*b.z; vec3 bend=vec3(0.,sx.y*2.-1.,sx.x*2.-1.)*b.x+vec3(sy.x*2.-1.,0.,sy.y*2.-1.)*b.y+vec3(sz.x*2.-1.,sz.y*2.-1.,0.)*b.z; float ground=groundHeight(vPos.xz); float over=vPos.y-ground;
+  Surface s; s.normal=normalize(n+bend*.8); s.albedo=c*(.85+.5*vId); s.rough=.85; s.metal=0.; s.thin=0.; s.glow=vec3(0.); s.ao=(sx.w*b.x+sy.w*b.y+sz.w*b.z)*mix(.35,1.,smoothstep(-.05,.55,over)); float moss=smoothstep(.35,.8,n.y+.6*(vfbm(vPos.xz*2.3)-.5))*smoothstep(4.,9.,vPos.y)*smoothstep(.35,.6,vfbm(vPos.xz*.7+vId*9.)); s.albedo=mix(s.albedo,grassTint(vPos.xz,vPos.y,.7)*.7,moss*.8);
+  float weed=smoothstep(.9,.0,vPos.y+(vfbm(vPos.xz*3.)-.5)*.8)*smoothstep(-.4,.3,n.y); s.albedo=mix(s.albedo,vec3(.030,.034,.010),weed*.85); soak(s,max(smoothstep(.75,.1,vPos.y-uSeaLevel),uWet*.8)); vec3 v=normalize(uCamPos-vPos); o=vec4(shade(s,vPos,v,keyShade(vPos,n,gl_FragCoord.xy)),1.); }`;
+const ROCK_SHADE = /* glsl */ `${PLACE} void main(){ gl_Position=projectionMatrix*viewMatrix*vec4(turned()*(position*aSpot.w)+aSpot.xyz,1.); }`;
+const PLAIN = 'out vec4 o; void main(){ o=vec4(1.); }';
+
+interface Look { leaf: [number, number, number]; bark: [number, number, number] }
+const LOOKS: Record<Species, Look> = {
+  pine: { leaf: [0.112, 0.122, 0.066], bark: [0.235, 0.150, 0.100] },
+  oak: { leaf: [0.138, 0.152, 0.058], bark: [0.150, 0.128, 0.100] },
+  birch: { leaf: [0.215, 0.225, 0.075], bark: [0.55, 0.52, 0.48] },
+  thorn: { leaf: [0.120, 0.140, 0.060], bark: [0.160, 0.142, 0.122] },
+  gorse: { leaf: [0.115, 0.140, 0.055], bark: [0.18, 0.15, 0.1] },
+};
+
+/** Instances of one shape that are redrawn from a list every frame. */
+class Crowd {
+  readonly mesh: THREE.Mesh;
+  private readonly geometry = new THREE.InstancedBufferGeometry();
+  private readonly spot: THREE.InstancedBufferAttribute;
+  private readonly turn: THREE.InstancedBufferAttribute;
+  private readonly room: number;
+  count = 0;
+
+  constructor(shape: THREE.BufferGeometry, material: THREE.Material, room: number) {
+    this.room = room;
+    for (const [name, a] of Object.entries(shape.attributes)) this.geometry.setAttribute(name, a);
+    this.geometry.setIndex(shape.index);
+    this.spot = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.turn = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute('aSpot', this.spot);
+    this.geometry.setAttribute('aTurn', this.turn);
+    this.mesh = new THREE.Mesh(this.geometry, material);
+    this.mesh.frustumCulled = false;
+  }
+
+  add(list: Float32Array, at: number): void {
+    if (this.count >= this.room) return;
+    const k = this.count++ * 4;
+    for (let i = 0; i < 4; i++) {
+      this.spot.array[k + i] = list[at + i]!;
+      this.turn.array[k + i] = list[at + 4 + i]!;
+    }
+  }
+
+  send(): void {
+    this.geometry.instanceCount = this.count;
+    this.mesh.visible = this.count > 0;
+    for (const a of [this.spot, this.turn]) {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, this.count * 4);
+      a.needsUpdate = this.count > 0;
+    }
+  }
+}
+
+/** A list sorted into squares, so whole squares out of sight cost nothing. */
+class Field {
+  readonly list: Float32Array;
+  private readonly cells: { x: number; z: number; y: number; from: number; to: number }[] = [];
+
+  constructor(list: Float32Array) {
+    const n = list.length / STRIDE;
+    const key = (i: number): number =>
+      Math.floor((list[i * STRIDE + 2]! + 2000) / CELL) * 1000 + Math.floor((list[i * STRIDE]! + 2000) / CELL);
+    const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => key(a) - key(b));
+    this.list = new Float32Array(list.length);
+    let last = -1;
+    order.forEach((from, to) => {
+      this.list.set(list.subarray(from * STRIDE, (from + 1) * STRIDE), to * STRIDE);
+      const k = key(from);
+      if (k !== last) {
+        last = k;
+        this.cells.push({
+          x: ((k % 1000) + 0.5) * CELL - 2000, z: (Math.floor(k / 1000) + 0.5) * CELL - 2000,
+          y: list[from * STRIDE + 1]!, from: to, to,
+        });
+      }
+      this.cells.at(-1)!.to = to + 1;
+    });
+  }
+
+  /** Calls back for everything within `reach`, and inside the view if one is given. */
+  each(eye: THREE.Vector3, reach: number, frustum: THREE.Frustum | null, fn: (at: number, distance: number) => void): void {
+    const ball = new THREE.Sphere(new THREE.Vector3(), CELL * 0.72 + 45);
+    const one = new THREE.Sphere(new THREE.Vector3(), 11);
+    for (const c of this.cells) {
+      const d = Math.hypot(c.x - eye.x, c.z - eye.z);
+      if (d > reach + CELL * 0.75) continue;
+      ball.center.set(c.x, c.y, c.z);
+      if (frustum && !frustum.intersectsSphere(ball)) continue;
+      for (let i = c.from; i < c.to; i++) {
+        const at = i * STRIDE;
+        const x = this.list[at]!;
+        const y = this.list[at + 1]!;
+        const z = this.list[at + 2]!;
+        const near = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
+        if (near > reach) continue;
+        if (frustum && near > 14) {
+          one.center.set(x, y + 6, z);
+          if (!frustum.intersectsSphere(one)) continue;
+        }
+        fn(at, near);
+      }
+    }
+  }
+}
+
+function boulder(seed: number, detail: number): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(1, detail);
+  const rng = makeRng(seed);
+  const cuts = Array.from({ length: 13 }, () => {
+    const y = rng() * 2 - 1;
+    const a = rng() * 6.283;
+    const r = Math.sqrt(1 - y * y);
+    return { n: new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r), d: 0.62 + rng() * 0.26 };
+  });
+  const p = g.attributes.position!;
+  const v = new THREE.Vector3();
+  const squash = [1 + rng() * 0.35, 0.68 + rng() * 0.2, 0.85 + rng() * 0.3] as const;
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    let r = 1;
+    // Slice flat faces off a ball, then roughen it: broken rock, not a potato.
+    for (const c of cuts) {
+      const k = v.dot(c.n);
+      if (k > 0.05) r = Math.min(r, c.d / k);
+    }
+    r += 0.05 * noise2(v.x * 3 + v.z * 2, v.y * 3 - v.z * 2, seed) + 0.025 * noise2(v.x * 8 + v.z * 5, v.y * 8 - v.z * 6, seed + 1);
+    v.multiplyScalar(r);
+    p.setXYZ(i, v.x * squash[0], v.y * squash[1], v.z * squash[2]);
+  }
+  const plain = weld(g);
+  plain.computeVertexNormals();
+  return plain;
+}
+
+/** Joins corners that share a place, so light runs smoothly over the rock. */
+function weld(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const p = g.attributes.position!;
+  const seen = new Map<string, number>();
+  const at: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i < p.count; i++) {
+    const key = `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`;
+    let k = seen.get(key);
+    if (k === undefined) {
+      k = at.length / 3;
+      seen.set(key, k);
+      at.push(p.getX(i), p.getY(i), p.getZ(i));
+    }
+    index.push(k);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  out.setIndex(index);
+  return out;
+}
+
+interface Kind {
+  field: Field;
+  near: Crowd;
+  middle: Crowd;
+  far: Crowd;
+  /** Two shadow crowds: close ones with every leaf, the rest with few. */
+  shade: Crowd[];
+}
+
+/** All the trees, bushes and boulders. */
+export class Forest {
+  readonly group = new THREE.Group();
+  readonly shadowGroup = new THREE.Group();
+  private readonly kinds: Kind[] = [];
+  private readonly rocks: { field: Field; near: Crowd; far: Crowd; shade: Crowd }[] = [];
+  private readonly reach: number;
+  private readonly frustum = new THREE.Frustum();
+
+  constructor(
+    renderer: THREE.WebGLRenderer, scatter: Scatter,
+    ground: { colour: THREE.Texture; shape: THREE.Texture }, reach: number, multisampled: boolean,
+  ) {
+    this.reach = reach;
+    const leaves = { value: makeLeafTexture(1024) };
+    const shapes = growAll();
+    const cards = this.bake(renderer, shapes, leaves);
+    const soft = { side: THREE.DoubleSide, alphaToCoverage: multisampled } as const;
+    SPECIES.forEach((name, i) => {
+      const look = LOOKS[name];
+      const uniforms = {
+        uLeaves: leaves, uKind: { value: i },
+        uLeafColour: { value: new THREE.Color(...look.leaf) }, uBark: { value: new THREE.Color(...look.bark) },
+      };
+      const tree = makeMaterial({ name, vertex: TREE_VERTEX, fragment: TREE_FRAGMENT, uniforms, params: soft });
+      const shade = makeMaterial({
+        name: `${name} shadow`, vertex: SHADE_VERTEX, fragment: SHADE_FRAGMENT, uniforms: { uLeaves: leaves },
+        params: { side: THREE.DoubleSide },
+      });
+      const shape = shapes[name];
+      const card = makeMaterial({
+        name: `${name} far`, vertex: CARD_VERTEX, fragment: CARD_FRAGMENT, params: soft,
+        uniforms: { ...cards.uniforms, uRow: { value: i }, uBox: { value: cards.boxes[i]! } },
+      });
+      const total = scatter.plants[name].length / STRIDE;
+      const kind: Kind = {
+        field: new Field(scatter.plants[name]),
+        near: new Crowd(shape.near, tree, Math.min(total, 500)),
+        middle: new Crowd(shape.far, tree, Math.min(total, 2500)),
+        far: new Crowd(quad(), card, total),
+        shade: [new Crowd(shape.near, shade, Math.min(total, 400)), new Crowd(shape.far, shade, Math.min(total, 3000))],
+      };
+      this.kinds.push(kind);
+      this.group.add(kind.near.mesh, kind.middle.mesh, kind.far.mesh);
+      this.shadowGroup.add(...kind.shade.map((s) => s.mesh));
+    });
+
+    const stone = makeMaterial({
+      name: 'boulder', vertex: ROCK_VERTEX, fragment: ROCK_FRAGMENT,
+      uniforms: { uColour: { value: ground.colour }, uShape: { value: ground.shape } },
+    });
+    const stoneShade = makeMaterial({ name: 'boulder shadow', vertex: ROCK_SHADE, fragment: PLAIN });
+    scatter.rocks.forEach((list, i) => {
+      const total = list.length / STRIDE;
+      const fine = boulder(500 + i * 31, 9);
+      const rough = boulder(500 + i * 31, 3);
+      const rock = {
+        field: new Field(list), near: new Crowd(fine, stone, Math.min(total, 600)),
+        far: new Crowd(rough, stone, total), shade: new Crowd(rough, stoneShade, Math.min(total, 2500)),
+      };
+      this.rocks.push(rock);
+      this.group.add(rock.near.mesh, rock.far.mesh);
+      this.shadowGroup.add(rock.shade.mesh);
+    });
+  }
+
+  private bake(renderer: THREE.WebGLRenderer, shapes: Record<Species, TreeShape>, leaves: { value: THREE.Texture }): {
+    uniforms: Record<string, { value: unknown }>; boxes: THREE.Vector4[];
+  } {
+    const cell = 192;
+    const target = makeTarget(cell * VIEWS, cell * SPECIES.length, {
+      count: 2, depthBuffer: true, type: THREE.UnsignedByteType, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter,
+    });
+    const boxes: THREE.Vector4[] = [];
+    const scene = new THREE.Scene();
+    const camera = new THREE.OrthographicCamera();
+    renderer.setRenderTarget(target);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    SPECIES.forEach((name, row) => {
+      const s = shapes[name];
+      const look = LOOKS[name];
+      const material = makeMaterial({
+        name: `${name} portrait`, vertex: BAKE_VERTEX, fragment: BAKE_FRAGMENT, params: { side: THREE.DoubleSide },
+        uniforms: {
+          uLeaves: leaves, uKind: { value: row }, uBark: { value: new THREE.Color(...look.bark) },
+          uLeafColour: { value: new THREE.Color(...look.leaf) },
+        },
+      });
+      const mesh = new THREE.Mesh(s.near, material);
+      scene.add(mesh);
+      const half = s.reach * 1.04;
+      boxes.push(new THREE.Vector4(half, s.height * 1.02, 0, 0));
+      Object.assign(camera, { left: -half, right: half, bottom: 0, top: s.height * 1.02, near: 0.1, far: 200 });
+      camera.updateProjectionMatrix();
+      camera.position.set(0, 0, 100);
+      for (let k = 0; k < VIEWS; k++) {
+        // The card shader picks picture k when it is seen from this side.
+        mesh.rotation.y = (k / VIEWS) * Math.PI * 2 - Math.PI / 2;
+        target.viewport.set(k * cell, row * cell, cell, cell);
+        target.scissor.copy(target.viewport);
+        target.scissorTest = true;
+        renderer.setRenderTarget(target);
+        renderer.render(scene, camera);
+      }
+      scene.remove(mesh);
+      material.dispose();
+    });
+    target.scissorTest = false;
+    target.viewport.set(0, 0, target.width, target.height);
+    for (const t of target.textures) t.generateMipmaps = true;
+    renderer.setRenderTarget(target);
+    renderer.render(new THREE.Scene(), camera);
+    renderer.setRenderTarget(null);
+    return { uniforms: { uCardColour: { value: target.textures[0] }, uCardShape: { value: target.textures[1] } }, boxes };
+  }
+
+  /** Decides what is drawn, and how finely, for this view. */
+  update(camera: THREE.PerspectiveCamera): void {
+    this.frustum.setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    );
+    const eye = camera.position;
+    const close = 32 * this.reach;
+    const mid = 105 * this.reach;
+    this.kinds.forEach((k, i) => {
+      const small = SPECIES[i] === 'gorse' || SPECIES[i] === 'thorn';
+      const a = small ? close * 0.7 : close;
+      const b = small ? mid * 0.6 : mid;
+      k.near.count = k.middle.count = k.far.count = 0;
+      k.field.each(eye, small ? 700 : 5000, this.frustum, (at, d) =>
+        (d < a ? k.near : d < b ? k.middle : k.far).add(k.field.list, at));
+      k.near.send();
+      k.middle.send();
+      k.far.send();
+    });
+    for (const r of this.rocks) {
+      r.near.count = r.far.count = 0;
+      r.field.each(eye, 900, this.frustum, (at, d) => {
+        const size = r.field.list[at + 3]!;
+        if (d < 16 * size) r.near.add(r.field.list, at);
+        else if (d < 170 * size * this.reach + 40) r.far.add(r.field.list, at);
+      });
+      r.near.send();
+      r.far.send();
+    }
+  }
+
+  /** Fills the shadow crowds for one of the three shadow maps. */
+  cast(cascade: number, eye: THREE.Vector3, reach: number): void {
+    this.kinds.forEach((k, i) => {
+      const small = SPECIES[i] === 'gorse';
+      const [fine, rough] = k.shade as [Crowd, Crowd];
+      fine.count = rough.count = 0;
+      if (!small || cascade < 2) {
+        k.field.each(eye, reach + 25, null, (at, d) => (cascade === 0 && d < 30 ? fine : rough).add(k.field.list, at));
+      }
+      fine.send();
+      rough.send();
+    });
+    for (const r of this.rocks) {
+      r.shade.count = 0;
+      r.field.each(eye, clamp(reach, 0, 120), null, (at) => r.shade.add(r.field.list, at));
+      r.shade.send();
+    }
+  }
+}
+
+function quad(): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  return g;
+}
+

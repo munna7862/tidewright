@@ -65,13 +65,13 @@ export class ObjectShadows {
   }
 
   /** Draws the near map every frame and the far ones in turn, unless `all` is set. */
-  render(renderer: THREE.WebGLRenderer, view: THREE.PerspectiveCamera, all: boolean, prepare?: (cascade: number) => void): void {
+  render(renderer: THREE.WebGLRenderer, view: THREE.PerspectiveCamera, all: boolean, prepare?: (cascade: number, reach: number) => void): void {
     this.frame++;
     for (let i = 0; i < 3; i++) {
       if (!all && i === 1 && this.frame % 2 !== 0) continue;
       if (!all && i === 2 && this.frame % 4 !== 1) continue;
       this.fit(i, view);
-      prepare?.(i);
+      prepare?.(i, this.reaches[i]!);
       renderer.setRenderTarget(this.targets[i]!);
       renderer.clear(true, true, false);
       renderer.render(this.scene, this.cameras[i]!);
