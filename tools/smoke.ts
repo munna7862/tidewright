@@ -3,7 +3,7 @@
  * complaint, draw something, and let you walk?  Run `npm run build` first.
  */
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright-core';
+import { chromium, type Page } from 'playwright-core';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { port: 0 }, logLevel: 'error' });
@@ -22,11 +22,16 @@ interface Handle {
   shoot(view: unknown): void;
 }
 try {
-  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
-  page.on('console', (m) => {
-    if (m.type() === 'error' || m.type() === 'warning') complaints.push(m.text());
-  });
-  page.on('pageerror', (e) => complaints.push(e.message));
+  const open = async (): Promise<Page> => {
+    const p = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    p.setDefaultTimeout(90_000);
+    p.on('console', (m) => {
+      if (m.type() === 'error' || m.type() === 'warning') complaints.push(m.text());
+    });
+    p.on('pageerror', (e) => complaints.push(e.message));
+    return p;
+  };
+  let page = await open();
   await page.goto(`${server.resolvedUrls!.local[0]}?still&quality=low`);
   await page.waitForSelector('html[data-ready=yes]', { state: 'attached', timeout: 120_000 });
   await page.click('#begin');
@@ -77,6 +82,8 @@ try {
   assert.ok(leaves > 0.15, `the wood has hardly any trees: ${leaves}`);
 
   // Now the way a player meets it: the game running by itself.
+  await page.close();
+  page = await open();
   await page.goto(`${server.resolvedUrls!.local[0]}?quality=low`);
   await page.waitForSelector('#choices:not([hidden])', { timeout: 120_000 });
   await page.click('#begin');
