@@ -1,5 +1,6 @@
 import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
+import { freshWaterAt } from '../gfx/water.ts';
 import { place } from '../world/layout.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
@@ -24,16 +25,24 @@ export class Game {
 
   constructor(canvas: HTMLCanvasElement, terrain: Terrain, quality: Quality) {
     this.canvas = canvas;
-    this.engine = new Engine(canvas, terrain, quality);
     this.ground = new Ground(terrain);
+    this.engine = new Engine(canvas, this.ground, quality);
     this.input = new Input(canvas);
     const start = place('landing');
     this.player = new Player({
       height: (x, z) => this.ground.height(x, z),
-      water: (x, z) => (this.ground.height(x, z) < 2 ? G.uSeaLevel.value : -Infinity),
+      water: (x, z) => this.waterAt(x, z),
     }, start.x, start.z, 0.25);
     this.fit();
     addEventListener('resize', () => this.fit());
+  }
+
+  /** The sea where the land is low, otherwise the tarn or the river. */
+  private waterAt(x: number, z: number): number {
+    const y = this.ground.height(x, z);
+    const fresh = freshWaterAt(this.ground, x, z);
+    const sea = y < 2.5 ? this.engine.water.heightAt(this.ground, x, z, this.time) : -Infinity;
+    return Math.max(fresh > y ? fresh : -Infinity, sea);
   }
 
   private fit(): void {

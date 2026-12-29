@@ -14,6 +14,9 @@ float tnoise(vec2 x,float p,float s){ vec2 i=floor(x),f=fract(x),u=f*f*f*(f*(f*6
              mix(tgrad(i+vec2(0,1),f-vec2(0,1),p,s),tgrad(i+vec2(1,1),f-vec2(1,1),p,s),u.x),u.y); }
 float tfbm(vec2 x,float p,float s,int o){ float r=0.,a=.5,n=0.; for(int i=0;i<o;i++){ r+=a*tnoise(x,p,s+float(i)); n+=a; x*=2.; p*=2.; a*=.55; } return r/n; }
 float tridge(vec2 x,float p,float s,int o){ float r=0.,a=.5,n=0.; for(int i=0;i<o;i++){ float v=1.-abs(tnoise(x,p,s+float(i))); r+=a*v*v; n+=a; x*=2.; p*=2.; a*=.5; } return r/n; }
+/* Broken stone: every cell is a flat face, tipped its own way. x: height, y: id. */
+vec2 tfacet(vec2 x,float p,float s){ vec2 i=floor(x),f=fract(x); float best=9.; vec2 r=vec2(0.);
+  for(int b=-1;b<=1;b++)for(int a=-1;a<=1;a++){ vec2 g=vec2(a,b),c=mod(i+g,p),o=hash22(c+s*7.7); vec2 d=f-g-o; float l=dot(d,d); if(l<best){ best=l; float id=hash12(c+s*3.1+.5); vec2 t=hash22(c+s*1.9+9.)*2.-1.; r=vec2(id*.55+dot(d,t)*.62,id); } } return r; }
 /* x: nearest point, y: second nearest, z: id of the nearest */
 vec3 tworley(vec2 x,float p,float s){ vec2 i=floor(x),f=fract(x); vec3 r=vec3(9.,9.,0.);
   for(int b=-1;b<=1;b++)for(int a=-1;a<=1;a++){ vec2 g=vec2(a,b); vec2 c=mod(i+g,p); vec2 o=hash22(c+s*7.7); float d=length(g+o-f);

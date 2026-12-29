@@ -13,6 +13,8 @@ export interface Terrain {
   /** Four bytes a sample: path wear, moisture, loose sediment, sky seen from the ground. */
   mask: Uint8Array;
   river: River;
+  /** Metres to the mean-tide shoreline on a coarser grid: above 0 at sea, below on land. */
+  coast: { size: number; distance: Float32Array };
 }
 
 export interface River {
@@ -418,6 +420,70 @@ function skyView(h: Float32Array, n: number, coarse: number): Float32Array {
   return out;
 }
 
+/** Squared distance to the nearest marked sample along one line (Felzenszwalb and Huttenlocher). */
+function spread(f: Float64Array, n: number, out: Float64Array, v: Int32Array, z: Float64Array): void {
+  let k = 0;
+  v[0] = 0;
+  z[0] = -Infinity;
+  z[1] = Infinity;
+  for (let q = 1; q < n; q++) {
+    let s = 0;
+    for (;;) {
+      const p = v[k]!;
+      s = (f[q]! + q * q - (f[p]! + p * p)) / (2 * q - 2 * p);
+      if (s > z[k]! || k === 0) break;
+      k--;
+    }
+    if (s <= z[k]!) k = -1;
+    k++;
+    v[k] = q;
+    z[k] = k === 0 ? -Infinity : s;
+    z[k + 1] = Infinity;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) {
+    while (z[k + 1]! < q) k++;
+    out[q] = (q - v[k]!) * (q - v[k]!) + f[v[k]!]!;
+  }
+}
+
+function coastDistance(h: Float32Array, n: number, m: number): { size: number; distance: Float32Array } {
+  const step = (n - 1) / (m - 1);
+  const cell = WORLD_SIZE / (m - 1);
+  const wet = new Uint8Array(m * m);
+  for (let j = 0; j < m; j++) {
+    for (let i = 0; i < m; i++) wet[j * m + i] = h[Math.round(j * step) * n + Math.round(i * step)]! < 0 ? 1 : 0;
+  }
+  const line = new Float64Array(m);
+  const out = new Float64Array(m);
+  const v = new Int32Array(m);
+  const z = new Float64Array(m + 1);
+  const to = (what: 0 | 1): Float64Array => {
+    const d = new Float64Array(m * m);
+    for (let i = 0; i < m; i++) {
+      for (let j = 0; j < m; j++) line[j] = wet[j * m + i] === what ? 0 : 1e9;
+      spread(line, m, out, v, z);
+      for (let j = 0; j < m; j++) d[j * m + i] = out[j]!;
+    }
+    for (let j = 0; j < m; j++) {
+      for (let i = 0; i < m; i++) line[i] = d[j * m + i]!;
+      spread(line, m, out, v, z);
+      for (let i = 0; i < m; i++) d[j * m + i] = out[i]!;
+    }
+    return d;
+  };
+  const land = to(0);
+  const sea = to(1);
+  const distance = new Float32Array(m * m);
+  // The shoreline runs half-way between a wet sample and its dry neighbour.
+  for (let k = 0; k < distance.length; k++) {
+    distance[k] = (wet[k] ? Math.sqrt(land[k]!) - 0.5 : 0.5 - Math.sqrt(sea[k]!)) * cell;
+  }
+  soften(distance, m);
+  soften(distance, m);
+  return { size: m, distance };
+}
+
 export interface TerrainOptions {
   /** Samples per side of the finished ground. */
   size?: number;
@@ -461,9 +527,15 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
         const gz = sampleGrid(base, small, u, v + 1) - sampleGrid(base, small, u, v - 1);
         const slope = length2(gx, gz) / (2 * cell);
         // Broken rock on steep ground, gentle tussocks elsewhere.
-        const steep = smoothstep(0.55, 1.2, slope);
-        y += steep * 3.4 * (ridged2(x / 17, z / 17, SEED + 30, 3) - 0.45)
-          + (1 - steep) * 0.5 * smoothstep(1.5, 9, y) * noise2(x / 11, z / 11, SEED + 31);
+        const steep = smoothstep(0.55, 1.15, slope) * smoothstep(1, 9, y);
+        const crag = ridged2(x / 46, z / 46, SEED + 33, 4);
+        y += steep * (9 * (crag - 0.42) + 3.2 * (ridged2(x / 13, z / 13, SEED + 30, 2) - 0.45));
+        // Beds of harder rock stand out as ledges, tilted a little like the real thing.
+        const bed = 8.5;
+        const t = (y + x * 0.09 - z * 0.05 + 5 * noise2(x / 90, z / 90, SEED + 34)) / bed;
+        const part = t - Math.floor(t);
+        y += steep * bed * 0.62 * (smoothstep(0.3, 0.72, part) - part);
+        y += (1 - steep) * 0.5 * smoothstep(1.5, 9, y) * noise2(x / 11, z / 11, SEED + 31);
       }
       h[k] = y;
       const wet = 0.5 + 0.6 * fbm2(x / 190, z / 190, SEED + 32, 3) - 0.0016 * Math.max(0, y - 60);
@@ -493,8 +565,10 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
       mask[(j * size + i) * 4 + 3] = 255 * clamp(s);
     }
   }
+  progress(0.97);
+  const coast = coastDistance(h, size, Math.min(1025, size));
   progress(1);
-  return { size, height: h, mask, river };
+  return { size, height: h, mask, river, coast };
 }
 
 /** Fast lookups on finished ground: what the player, the trees and the tests stand on. */

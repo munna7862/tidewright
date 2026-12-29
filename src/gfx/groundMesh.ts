@@ -32,10 +32,12 @@ const float TILE[6]=float[6](2.6,3.4,2.4,3.6,8.5,2.2);
 struct Tex{ vec3 a; float h; vec2 n; float r; float ao; };
 /* Gradients come in from outside, because they are undefined inside branches.
    Two copies at different sizes and angles, swapped by slow noise, so tiles never line up. */
+vec3 px3;
 Tex layer(vec2 p,vec2 dx,vec2 dy,int i,float mixer){ const mat2 R=mat2(.36,-.29,.29,.36); float t=TILE[i]; vec2 u=p/t,v=R*p/t+.37; dx/=t; dy/=t; vec2 ex=R*dx,ey=R*dy;
-  vec4 c=textureGrad(uColour,vec3(u,i),dx,dy),d=textureGrad(uColour,vec3(v,i),ex,ey),s=textureGrad(uShape,vec3(u,i),dx,dy),q=textureGrad(uShape,vec3(v,i),ex,ey);
-  float k=smoothstep(.35,.65,mixer+(d.a-c.a)*.5); c=mix(c,d,k); vec2 qn=(q.xy*2.-1.); qn=transpose(R)*qn*2.1; s.xy=mix(s.xy*2.-1.,qn,k); s.zw=mix(s.zw,q.zw,k); return Tex(c.rgb*c.rgb,c.a,s.xy,s.z,s.w); }
-void main(){ vec3 px=dFdx(vPos),py=dFdy(vPos); vec2 xz=vPos.xz; vec2 uv=groundUv(xz); vec2 grad=texture(uNormalMap,uv).rg; vec3 n=normalize(vec3(-grad.x,1.,-grad.y)); vec4 mask=texture(uMaskMap,uv);
+  /* Rock's second copy is much bigger, so far cliffs show slabs and not a net of cracks. */
+  v=i==4?R*p/t*.55+.37:v; if(i==4){ ex*=.55; ey*=.55; } vec4 c=textureGrad(uColour,vec3(u,i),dx,dy),d=textureGrad(uColour,vec3(v,i),ex,ey),s=textureGrad(uShape,vec3(u,i),dx,dy),q=textureGrad(uShape,vec3(v,i),ex,ey);
+  float k=i==4?smoothstep(12.,70.,length(px3))*.75+.2:smoothstep(.35,.65,mixer+(d.a-c.a)*.5); c=mix(c,d,k); vec2 qn=(q.xy*2.-1.); qn=transpose(R)*qn*2.1; s.xy=mix(s.xy*2.-1.,qn,k); s.zw=mix(s.zw,q.zw,k); return Tex(c.rgb*c.rgb,c.a,s.xy,s.z,s.w); }
+void main(){ px3=vPos-uCamPos; vec3 px=dFdx(vPos),py=dFdy(vPos); vec2 xz=vPos.xz; vec2 uv=groundUv(xz); vec2 grad=texture(uNormalMap,uv).rg; vec3 n=normalize(vec3(-grad.x,1.,-grad.y)); vec4 mask=texture(uMaskMap,uv);
   float dist=distance(vPos,uCamPos); float slope=length(grad); float y=vPos.y;
   float n1=vfbm(xz*.09),n2=vfbm(xz*.53+9.),big=vfbm(xz*.017+4.);
   /* What grows or lies where: turf unless something argues against it. */
@@ -64,14 +66,17 @@ void main(){ vec3 px=dFdx(vPos),py=dFdy(vPos); vec2 xz=vPos.xz; vec2 uv=groundUv
   vec3 tint=grassTint(xz,y,mask.g); acc.a=mix(acc.a,acc.a*tint*9.5,green*.6); acc.a=mix(acc.a,tint*mix(vec3(1.),vec3(.95,.80,.66),moor*.6)*.62,green*smoothstep(18.,75.,dist)*.85);
   acc.a*=.80+.42*vfbm(xz*.21+50.);
   /* Strata and dark damp streaks on tall faces. */
-  if(rock>.01){ float band=vnoise(vec2(y*.55+vfbm(xz*.03)*7.,big*4.)); acc.a=mix(acc.a,acc.a*mix(vec3(.68,.66,.66),vec3(1.22,1.15,1.04),band),w[4]/(total+1e-4)*step(.001,w[4])*.8);
+  if(rock>.01){ float band=vnoise(vec2(y*.55+vfbm(xz*.03)*7.,big*4.)); acc.a=mix(acc.a,acc.a*mix(vec3(.62,.62,.64),vec3(1.28,1.20,1.08),band),w[4]/(total+1e-4)*step(.001,w[4])*.8);
     float ledge=smoothstep(.55,.85,n.y)*smoothstep(.45,.62,n2); acc.a=mix(acc.a,tint*.55,ledge*rock*.6*smoothstep(3.,9.,y)); }
   Surface s; s.normal=normalize(n+bent*mix(1.,.45,smoothstep(20.,160.,dist))); s.albedo=acc.a; s.rough=acc.r; s.metal=0.; s.thin=0.; s.glow=vec3(0.);
   float sky=mask.a; s.ao=acc.ao*sky*sky*mix(1.,.78,green*smoothstep(30.,4.,dist));
   /* Barnacle line, weed, and sand still wet from the last wave. */
   float tide=y-uSeaLevel; float weed=smoothstep(1.15,.2,y+(n2-.5)*1.1)*smoothstep(-9.,-1.,y)*max(rock,w[5]>0.?.45:0.); s.albedo=mix(s.albedo,vec3(.032,.038,.014),weed*.8);
   soak(s,max(smoothstep(.55,.05,tide+(n1-.5)*.35),uWet*.8));
-  vec3 v=normalize(uCamPos-vPos); o=vec4(shade(s,vPos,v,keyShade(vPos,n,gl_FragCoord.xy)),1.); }`;
+  float key=keyShade(vPos,n,gl_FragCoord.xy);
+  /* Under water, waves gather the sun into moving nets of light. */
+  float sunk=-tide; if(sunk>.02&&sunk<14.&&dist<160.){ vec2 q=xz*.62+uKeyDir.xz/max(uKeyDir.y,.2)*sunk*.62; float a=1.-abs(vnoise(q+uTime*vec2(.31,.22))*2.-1.),b=1.-abs(vnoise(q*1.37+4.-uTime*vec2(.24,.35))*2.-1.); float net=pow(a*b,5.); key*=1.+(net*5.5-.55)*smoothstep(.02,.6,sunk)*smoothstep(14.,4.,sunk)*smoothstep(160.,60.,dist); }
+  vec3 v=normalize(uCamPos-vPos); o=vec4(shade(s,vPos,v,key),1.); }`;
 
 const SLOPE_PASS = /* glsl */ `out vec4 o;
 void main(){ ivec2 p=ivec2(gl_FragCoord.xy),m=textureSize(uHeightMap,0)-1; float s=float(m.x)/WORLD;

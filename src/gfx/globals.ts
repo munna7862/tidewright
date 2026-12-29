@@ -37,6 +37,7 @@ export const G = {
   uHeightMap: u<THREE.Texture | null>(null),
   uNormalMap: u<THREE.Texture | null>(null),
   uMaskMap: u<THREE.Texture | null>(null),
+  uCoastMap: u<THREE.Texture | null>(null),
   uGroundShadow: u<THREE.Texture | null>(null),
   uCloudShadow: u<THREE.Texture | null>(null),
   uCloudShadowRect: u(new THREE.Vector4(0, 0, 1, 0)),
@@ -60,7 +61,7 @@ uniform float uTime,uNight,uHaze,uWet,uRain,uSeaLevel,uCsmSize;
 uniform vec3 uCamPos,uKeyDir,uKeyColor,uSunDir,uSunColor,uMoonDir,uMoonColor,uCsmTexel;
 uniform vec4 uMist,uWind,uCloudShadowRect;
 uniform vec2 uResolution;
-uniform sampler2D uSkyLut,uPano,uIrradiance,uHeightMap,uNormalMap,uMaskMap,uGroundShadow,uCloudShadow;
+uniform sampler2D uSkyLut,uPano,uIrradiance,uHeightMap,uNormalMap,uMaskMap,uCoastMap,uGroundShadow,uCloudShadow;
 uniform sampler2DShadow uCsm0,uCsm1,uCsm2;
 uniform mat4 uCsmMatrix[3];
 uniform vec4 uLampPos[4]; uniform vec3 uLampColor[4];

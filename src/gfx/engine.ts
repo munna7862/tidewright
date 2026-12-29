@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Heavens } from '../game/clock.ts';
 import type { Quality } from '../game/quality.ts';
-import type { Terrain } from '../world/terrain.ts';
+import type { Ground } from '../world/terrain.ts';
 import { Atmosphere } from './atmosphere.ts';
 import { G } from './globals.ts';
 import { GroundMesh } from './groundMesh.ts';
@@ -10,6 +10,7 @@ import { makeTarget } from './pass.ts';
 import { Post } from './post.ts';
 import { GroundShadows, ObjectShadows } from './shadows.ts';
 import { makeSkyDome } from './skydome.ts';
+import { Water } from './water.ts';
 
 /** Owns the graphics card: what gets drawn, in which order, into what. */
 export class Engine {
@@ -21,6 +22,7 @@ export class Engine {
   private readonly atmosphere: Atmosphere;
   private readonly groundShadows = new GroundShadows();
   private readonly ground: GroundMesh;
+  readonly water: Water;
   private readonly quality: Quality;
   private main!: THREE.WebGLRenderTarget;
   private size: [number, number] = [0, 0];
@@ -29,7 +31,7 @@ export class Engine {
   lost = false;
   onLost = (): void => {};
 
-  constructor(canvas: HTMLCanvasElement, terrain: Terrain, quality: Quality) {
+  constructor(canvas: HTMLCanvasElement, ground: Ground, quality: Quality) {
     this.quality = quality;
     this.renderer = new THREE.WebGLRenderer({
       canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance',
@@ -50,15 +52,18 @@ export class Engine {
     this.shadows = new ObjectShadows(quality.shadowSize, [20, 78, 280]);
     this.atmosphere = new Atmosphere();
     const textures = bakeGroundTextures(r, quality.textureSize, Math.min(8, r.capabilities.getMaxAnisotropy()));
-    this.ground = new GroundMesh(r, terrain, textures, quality.detail);
+    this.ground = new GroundMesh(r, ground.terrain, textures, quality.detail);
     this.scene.add(this.ground.mesh, makeSkyDome());
+    this.water = new Water(ground, quality.mirror, quality.seaDetail);
     this.post.occlusion = quality.occlusion;
   }
 
   /** Lets the browser prepare the shaders in the background, while the title is showing. */
   async prepare(): Promise<void> {
     if (!this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
-    await this.renderer.compileAsync(this.scene, this.camera);
+    await Promise.all([
+      this.renderer.compileAsync(this.scene, this.camera), this.renderer.compileAsync(this.water.scene, this.camera),
+    ]);
   }
 
   resize(width: number, height: number, ratio: number): void {
@@ -75,6 +80,7 @@ export class Engine {
     this.main?.dispose();
     const depth = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
     this.main = makeTarget(w, h, { depthBuffer: true, depthTexture: depth, samples: this.quality.samples });
+    this.water.resize(w, h);
     this.post.resize(w, h);
   }
 
@@ -96,6 +102,7 @@ export class Engine {
     r.clear(true, true, false);
     r.render(this.scene, this.camera);
     this.post.adapt();
-    this.post.render(r, this.main.texture, this.main.depthTexture!, this.camera);
+    const wet = this.water.render(r, this.main, this.camera);
+    this.post.render(r, wet.texture, wet.depthTexture!, this.camera);
   }
 }

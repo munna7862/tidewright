@@ -9,13 +9,17 @@ export interface Quality {
   /** How far the finest ground reaches, in patches. */
   detail: number;
   occlusion: boolean;
+  /** Steps of the search for reflections in water; 0 mirrors the sky only. */
+  mirror: number;
+  /** Fineness of the sea's surface. */
+  seaDetail: number;
 }
 
 export const QUALITY: Record<QualityName, Quality> = {
-  low: { scale: 0.7, samples: 0, shadowSize: 1024, textureSize: 512, detail: 2.2, occlusion: false },
-  medium: { scale: 0.85, samples: 4, shadowSize: 1536, textureSize: 1024, detail: 2.6, occlusion: true },
-  high: { scale: 1, samples: 4, shadowSize: 2048, textureSize: 1024, detail: 3, occlusion: true },
-  ultra: { scale: 1.25, samples: 4, shadowSize: 4096, textureSize: 2048, detail: 4, occlusion: true },
+  low: { scale: 0.7, samples: 0, shadowSize: 1024, textureSize: 512, detail: 2.2, occlusion: false, mirror: 0, seaDetail: 0.8 },
+  medium: { scale: 0.85, samples: 4, shadowSize: 1536, textureSize: 1024, detail: 2.6, occlusion: true, mirror: 16, seaDetail: 1.2 },
+  high: { scale: 1, samples: 4, shadowSize: 2048, textureSize: 1024, detail: 3, occlusion: true, mirror: 24, seaDetail: 1.6 },
+  ultra: { scale: 1.25, samples: 4, shadowSize: 4096, textureSize: 2048, detail: 4, occlusion: true, mirror: 36, seaDetail: 2.2 },
 };
 
 export const isQuality = (s: string | null): s is QualityName => s !== null && Object.hasOwn(QUALITY, s);
