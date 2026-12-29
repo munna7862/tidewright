@@ -1,0 +1,59 @@
+# The plan for Tidewright
+
+## The game
+
+You land on Skerrow, an island about 1.9 km² in size, at low water. The people who kept its machines have gone, and the machines have stopped. You walk, look, listen, find what is missing and set things going again. Nothing hunts you and nothing can be lost. The reward for mending a machine is that the island visibly changes: sails turn, a beam sweeps the sea at night, water moves again.
+
+Three rules for every idea that gets added:
+
+1. **The machine is the puzzle.** Gears, water and light behave as they would. There are no codes on notes and no arbitrary locks.
+2. **You can see it from far away.** Each machine is a landmark first, and its repair can be seen from across the island.
+3. **The world has its own clock.** Sun, moon, tide, wind and rain carry on without you, and they matter. The way to the lighthouse is only dry at low water, and the mill needs wind.
+
+## The island
+
+| Place | What is there |
+| --- | --- |
+| Landing Bay | Where you begin: a wide sandy beach in the south |
+| Gannet Mill | A windmill on the south-west headland |
+| The Skerry Light | A lighthouse on an islet, reached by a causeway that the tide covers |
+| Harrow Lock | A canal lock on the river, above the quay |
+| Harrow Quay | A stone quay at the river mouth |
+| Lantern Tarn | A deep round lake under the mountain |
+| Old Skerrow | The summit, with a view of everything |
+| The Reckoners | A ring of standing stones on the north-west moor |
+| Hollin Wood | Pines on the eastern shoulder |
+
+## How it is built
+
+- TypeScript, [three.js](https://threejs.org) for talking to the graphics card, Vite to bundle it. Nothing else ships in the game.
+- The ground is made from one seed: layered noise, then simulated rain that cuts gullies, then the river, paths and building plots. It is the same island on every computer.
+- The rules (ground, tide, gears, water levels, saved games) are plain functions with no graphics in them, so tests can run them without a browser.
+- Shading is written for this game: one shared set of light, shadow, haze and weather functions that every surface uses, so they always agree with each other.
+
+## Steps
+
+Each step is one pull request: built, looked at in a real browser, reviewed once by someone who did not write it, fixed, merged.
+
+### Tonight
+
+1. The island's shape, this plan, and checks.
+2. Ground, sky, sun, moon, stars, shadows and haze. Walking.
+3. The sea and its tide, the tarn and the river.
+4. Grass, flowers, trees, rocks.
+5. Gannet Mill, and mending it. Saved games.
+6. Clouds, rain, wind and sound.
+7. If the night allows: the lighthouse, then the lock.
+
+### Growing it into a bigger open world
+
+- **A boat.** Real buoyancy and sailing. It opens up the skerries around the coast, then the sea beyond them.
+- **More islands.** The ground is made from a seed and a layout, so a second island is a second layout. Each one loads when you sail near it. Each has its own weather, rock and machine: a tidal mill, a rope railway, an orrery, a foghorn, a salt works.
+- **Life.** Seabirds that nest on the cliffs, deer in the wood, fish and seals, and seasons.
+- **People.** Mending a machine brings someone back: a miller, a keeper, a lock-keeper. They have a home, a daily round and work to do.
+- **Agents.** Those people are the doorway to Munna's idea of AI characters living in an open world. The rules already run without graphics, so the same island can be stepped by a server, with each resident deciding what to do every few seconds. Simple learning agents come first, so it costs nothing to run.
+- **Together.** Two players on one island, once the world runs on a server.
+
+### Not decided here
+
+Where the game is hosted, its licence, and any release are for the owner of this repository.

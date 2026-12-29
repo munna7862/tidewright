@@ -1,0 +1,24 @@
+{
+  "name": "tidewright",
+  "version": "0.1.0",
+  "description": "An open-world island to explore on foot, in the browser",
+  "scripts": {
+    "test": "node --test \"tests/*.test.ts\"",
+    "typecheck": "tsc",
+    "map": "node tools/map.ts"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  }
+}
