@@ -1,5 +1,6 @@
 import { HALF, place } from '../world/layout.ts';
 import { newLight, NOTCHES, type LightState } from './light.ts';
+import { MOORED, newLock, type LockState } from './lock.ts';
 import { newMill, type MillState } from './mill.ts';
 
 /** Everything that is remembered between visits. */
@@ -20,10 +21,11 @@ export interface Save {
   found: Thing[];
   bag: Thing[];
   light: LightState;
+  lock: LockState;
   mill: MillState;
 }
 
-export const THINGS = ['oil', 'panel'] as const;
+export const THINGS = ['oil', 'panel', 'windlass'] as const;
 export type Thing = (typeof THINGS)[number];
 
 const KEY = 'tidewright.save';
@@ -60,9 +62,12 @@ export function readSave(text: string | null): Save | null {
   const mended = m.mended === true && nut === 18 && wallower === 32;
   const l = (typeof raw.light === 'object' && raw.light !== null ? raw.light : newLight()) as Partial<LightState>;
   // A thing is lying where it was, in your bag, or in the lamp room.
+  const k = (typeof raw.lock === 'object' && raw.lock !== null ? raw.lock : newLock()) as Partial<LockState>;
   const placed = { oil: l.oil === true, panel: l.panel === true };
+  const windlass = k.windlass === true;
   const has = (list: unknown, t: Thing): boolean => Array.isArray(list) && list.includes(t);
-  const bag = THINGS.filter((t) => has(raw.bag, t) && !placed[t]);
+  const used = { ...placed, windlass };
+  const bag = THINGS.filter((t) => has(raw.bag, t) && !used[t]);
   const lit = l.lit === true && placed.oil;
   const notch = Math.floor(number(l.notch, 0, NOTCHES.length - 1, 0));
   const light: LightState = {
@@ -70,9 +75,15 @@ export function readSave(text: string | null): Save | null {
   };
   return {
     version: 1,
-    found: THINGS.filter((t) => placed[t] || bag.includes(t)),
+    found: THINGS.filter((t) => used[t] || bag.includes(t)),
     bag,
     light,
+    lock: {
+      windlass, upper: windlass && k.upper === true, lower: windlass && k.lower === true,
+      upperGate: number(k.upperGate, 0, 1, 0), lowerGate: number(k.lowerGate, 0, 1, 0),
+      level: typeof k.level === 'number' && Math.abs(k.level) < 6 ? k.level : null,
+      barge: k.mended === true ? MOORED : number(k.barge, newLock().barge, MOORED, newLock().barge), mended: k.mended === true,
+    },
     hours: number(raw.hours, 0, 1e7, 8.4),
     x: lost ? START.x : x,
     y: lost || typeof raw.y !== 'number' || !Number.isFinite(raw.y) || Math.abs(raw.y) > 500 ? null : raw.y,

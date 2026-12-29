@@ -1,7 +1,8 @@
 import { clamp, wrapAngle } from '../core/math.ts';
-import { LIGHT, MILL, PLACES, THING_SPOTS, WHEEL_SPOTS } from '../world/layout.ts';
+import { LIGHT, LOCK, MILL, PLACES, THING_SPOTS, WHEEL_SPOTS } from '../world/layout.ts';
 import { insideMill, Mill, NUT_ROOM, SPINDLE, TAIL, WORKING } from './mill.ts';
 import { Light, NOTCHES, TOWER } from './light.ts';
+import { ADRIFT, BARGE, EQUAL, Lock } from './lock.ts';
 import { WHEELS, type Save, type Thing } from './save.ts';
 
 /** Something you can do where you stand. */
@@ -15,6 +16,8 @@ export interface Deed {
   /** Set for things that a wall can hide: on which side of the mill's wall it is. */
   indoors?: boolean;
   label: string;
+  /** Only offered to eyes that are lower than this. */
+  below?: number;
   /** Works for as long as the key is held. */
   hold?: boolean;
   act(dt: number): void;
@@ -32,6 +35,11 @@ export interface Told {
 export class Story {
   readonly mill: Mill;
   readonly light: Light;
+  readonly lock: Lock;
+  /** Set when a deed puts you somewhere else, like up a ladder. */
+  lift: { x: number; y: number; z: number } | null = null;
+  /** The gate you are leaning on, and which way each one was last pushed. */
+  private lean = { gate: '', fresh: false, upper: true, lower: true };
   found: Thing[];
   bag: Thing[];
   carried: number[];
@@ -50,6 +58,7 @@ export class Story {
   constructor(save: Save | null) {
     this.mill = new Mill(save?.mill);
     this.light = new Light(save?.light);
+    this.lock = new Lock(save?.lock);
     this.found = save?.found ?? [];
     this.bag = save?.bag ?? [];
     this.carried = save?.carried ?? [];
@@ -70,8 +79,13 @@ export class Story {
     this.hand = 0;
   }
 
-  step(dt: number, x: number, z: number, wind: number, from: number): void {
+  step(dt: number, x: number, z: number, wind: number, from: number, sea = 0): void {
     this.arrived = null;
+    if (!this.lean.fresh) this.lean.gate = '';
+    this.toldFor -= dt;
+    if (this.toldFor < 0) this.told = '';
+    this.lean.fresh = false;
+    if (this.lock.step(dt, sea)) this.say('The barge comes to rest against the quay. Harrow Lock is open to boats again.', true, true);
     for (const p of PLACES) {
       if (this.places.has(p.id) || Math.hypot(x - p.x, z - p.z) > p.radius) continue;
       this.places.add(p.id);
@@ -123,8 +137,24 @@ export class Story {
               : 'The light turns. The brass plate says how often it should flash; the governor sets the speed.');
       }
     }
-    if (this.mill.state.mended && s.mended) list.push('Only the lock below the river bend still stands silent.');
+    const lock = this.lockAim;
+    if (lock) list.push(lock);
+    if (this.mill.state.mended && s.mended && this.lock.state.mended) list.push('Sails, light and water: all of Skerrow is awake. Go where you like.');
     return list;
+  }
+
+  /** What the lock needs next, once you have seen it or have little else to do. */
+  private get lockAim(): string | null {
+    const s = this.lock.state;
+    if (s.mended) return 'Harrow Lock works, and the barge lies at the quay.';
+    if (!this.places.has('lock')) return this.places.has('harbour') ? 'North of the quay store, a canal comes down to the river through a lock. A barge lies stranded above it.' : null;
+    if (!s.windlass) {
+      return this.bag.includes('windlass') ? 'The windlass fits the sluices of Harrow Lock.'
+        : 'Harrow Lock has no windlass, and its sluices cannot be drawn without one. Its keeper liked to eat lunch on the top of Old Skerrow.';
+    }
+    if (s.barge >= ADRIFT) return 'The tide has the barge now.';
+    if (s.barge < LOCK.upperGate) return 'The barge waits in the pool above the lock. A gate only opens when the water stands level on both sides of it.';
+    return 'The barge is in the lock. Shut the gate behind it, and let the water down to the tide.';
   }
 
   /** What the mill needs next. */
@@ -240,22 +270,99 @@ export class Story {
       });
     }
     this.lampRoom(list);
+    this.lockside(list);
     return list;
+  }
+
+  private take(list: Deed[], thing: Thing, x: number, y: number, z: number, label: string, words: string): void {
+    if (this.found.includes(thing)) return;
+    list.push({
+      id: thing, x, y, z, near: 2.4, label,
+      act: () => {
+        this.found.push(thing);
+        this.bag.push(thing);
+        this.say(words);
+      },
+    });
+  }
+
+  private lockside(list: Deed[]): void {
+    const { lock } = this;
+    const s = lock.state;
+    const { windlass } = THING_SPOTS;
+    this.take(list, 'windlass', windlass.x, NaN, windlass.z, 'Take the iron windlass', 'A cranked iron handle, worn bright by hands. Beside it lie some very old crumbs.');
+    const side = LOCK.z + LOCK.half;
+    for (const which of ['upper', 'lower'] as const) {
+      const gate = which === 'upper' ? LOCK.upperGate : LOCK.lowerGate;
+      const outside = which === 'upper' ? LOCK.pool.level : lock.sea;
+      const open = which === 'upper' ? s.upperGate : s.lowerGate;
+      const has = this.bag.includes('windlass');
+      list.push({
+        id: `sluice-${which}`, x: gate + (which === 'upper' ? 2.6 : -2.6), y: LOCK.top + 0.9, z: side + 0.5, near: 2,
+        label: !s.windlass ? (has ? 'Fit the windlass and draw the sluice' : 'Look at the sluice gear')
+          : s[which] ? `Drop the ${which} sluice` : `Draw the ${which} sluice, to let water ${which === 'upper' ? 'in' : 'out'}`,
+        act: () => {
+          if (!s.windlass && !has) return this.say('A rack, a pinion and a square iron peg. The handle that fits on it is gone.');
+          if (!s.windlass) {
+            s.windlass = true;
+            this.bag = this.bag.filter((t) => t !== 'windlass');
+          }
+          s[which] = !s[which];
+          const other = which === 'upper' ? s.lower || s.lowerGate > 0 : s.upper || s.upperGate > 0;
+          if (s[which] && other) this.say('Water comes in at one end and runs out at the other. The far end has to be shut.');
+          else if (s[which] && Math.abs(outside - lock.level) > EQUAL) this.say(which === 'upper' ? 'Water boils up in the chamber.' : 'Water thunders out below the gates.');
+        },
+      });
+      // The beam swings with the gate, and you walk with it.
+      const turn = open * 1.22;
+      list.push({
+        id: `gate-${which}`, x: gate + Math.sin(0.35 + turn) * 3, y: LOCK.top + 0.9, z: side + 0.2 + Math.cos(0.35 + turn) * 3, near: 2.6, hold: true,
+        label: open === 0 ? `Hold to push the ${which} gates open` : open === 1 ? `Hold to push the ${which} gates shut` : `Hold to push the ${which} gates`,
+        act: (dt) => {
+          const { lean } = this;
+          // A gate that stands fully one way goes the other way the next time you lean on it.
+          if (lean.gate !== which && (open === 0 || open === 1)) lean[which] = open === 0;
+          lean.gate = which;
+          lean.fresh = true;
+          const got = lock.push(which, lean[which], dt);
+          if (got === 'moved') return;
+          this.once(got, got === 'barge' ? 'The barge lies in the way of the gates.'
+            : `The water stands ${Math.abs(outside - lock.level).toFixed(1)} m higher on one side. Nobody can push against that.`);
+        },
+      });
+    }
+    if (s.barge < ADRIFT) {
+      const bow = s.barge + BARGE.long / 2 - 2.5;
+      const pool = bow < LOCK.walls.x0 - 3;
+      const cut = bow > LOCK.walls.x1;
+      list.push({
+        id: 'haul', x: bow, y: Math.max(lock.waterAt(s.barge) + 1, pool ? LOCK.pool.level + 1 : 0), z: LOCK.z + (cut ? 6.4 : pool ? 5.5 : 2.6), near: cut ? 5 : 4.4, hold: true,
+        label: 'Hold to haul the barge towards the sea',
+        act: (dt) => {
+          if (!lock.haul(dt)) this.once('stuck', 'It lies against the gates. They have to stand wide open.');
+        },
+      });
+    }
+    const wet = { x: (LOCK.upperGate + LOCK.lowerGate) / 2, y: lock.level + 0.6, z: side };
+    list.push({
+      id: 'ladder', ...wet, near: 3.4, below: LOCK.top + 0.9, label: 'Climb the ladder out of the lock',
+      act: () => (this.lift = { x: wet.x, y: LOCK.top, z: side + 0.8 }),
+    });
+  }
+
+  private told = '';
+  private toldFor = 0;
+  /** Says something about a thing you are holding on to, but not over and over. */
+  private once(key: string, text: string): void {
+    if (this.told === key) return;
+    this.told = key;
+    this.toldFor = 7;
+    this.say(text);
   }
 
   private lampRoom(list: Deed[]): void {
     const s = this.light.state;
-    const take = (thing: Thing, x: number, y: number, z: number, label: string, words: string): void => {
-      if (this.found.includes(thing)) return;
-      list.push({
-        id: thing, x, y, z, near: 2.4, label,
-        act: () => {
-          this.found.push(thing);
-          this.bag.push(thing);
-          this.say(words);
-        },
-      });
-    };
+    const take = (thing: Thing, x: number, y: number, z: number, label: string, words: string): void => this.take(list, thing, x, y, z, label, words);
     const { oil, panel } = THING_SPOTS;
     take('oil', oil.x, oil.y, oil.z, 'Take the can of lamp oil', 'Colza oil, still sealed. It is stencilled "SKERRY LIGHT".');
     take('panel', panel.x, NaN, panel.z, 'Take the glass panel', 'A bullseye lens in a brass frame, as big as a tray, wrapped in sacking. It throws a spot of sun on the grass.');
@@ -333,6 +440,7 @@ export function pickDeed(
   let score = 0.55;
   for (const d of deeds) {
     if (d.indoors !== undefined && d.indoors !== inside && Math.hypot(d.x - MILL.x, d.z - MILL.z) < 12) continue;
+    if (d.below !== undefined && eye.y > d.below) continue;
     const y = Number.isNaN(d.y) ? groundAt(d.x, d.z) + 0.4 : d.y;
     // Nothing in the lamp room can be done through its floor.
     if (y > deck && eye.y < deck + 1 && Math.hypot(d.x - LIGHT.x, d.z - LIGHT.z) < TOWER.room) continue;

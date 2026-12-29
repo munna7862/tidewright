@@ -1,5 +1,5 @@
 import { clamp } from '../core/math.ts';
-import { HALF, PLACES, WORLD_SIZE } from '../world/layout.ts';
+import { LOCK, HALF, PLACES, WORLD_SIZE } from '../world/layout.ts';
 import type { Ground } from '../world/terrain.ts';
 
 const SIZE = 640;
@@ -48,6 +48,9 @@ function drawChart(ground: Ground): HTMLCanvasElement {
     else c.lineTo(...p);
   });
   c.stroke();
+  const px = (v: number): number => (v + HALF) / step;
+  c.fillStyle = c.strokeStyle;
+  c.fillRect(px(LOCK.pool.x0), px(LOCK.z) - 2, px(LOCK.lowerGate) - px(LOCK.pool.x0), 4);
   return canvas;
 }
 

@@ -1,6 +1,7 @@
 import { Sound } from './audio/sound.ts';
 import { clockText, heavens } from './game/clock.ts';
 import { Game } from './game/game.ts';
+import { newLock, type LockState } from './game/lock.ts';
 import { newLight } from './game/light.ts';
 import { isQuality, QUALITY, type QualityName } from './game/quality.ts';
 import { dropSave, loadSave } from './game/save.ts';
@@ -31,6 +32,8 @@ export interface Shot {
   mended?: boolean;
   /** Shows the lighthouse lit and turning, at this angle. */
   beam?: number;
+  /** Sets up the lock: anything in its saved state. */
+  lock?: Partial<LockState>;
   weather?: WeatherName;
 }
 
@@ -146,6 +149,7 @@ async function main(): Promise<void> {
     const load = [
       ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(', ')} teeth`] : []),
       ...(story.bag.includes('oil') ? ['a can of lamp oil'] : []),
+      ...(story.bag.includes('windlass') ? ['an iron windlass'] : []),
       ...(story.bag.includes('panel') ? ['a glass lens panel'] : []),
     ];
     $('carrying').textContent = load.length ? `You carry ${load.join(' and ')}.` : '';
@@ -247,6 +251,7 @@ async function main(): Promise<void> {
       light.turn = s.beam;
       game.story.found = ['oil', 'panel'];
     }
+    game.story.lock.state = { ...newLock(), ...s.lock };
     game.mood.fixed = s.weather ?? 'fair';
     game.mood.wet = s.weather === 'rain' || s.weather === 'storm' ? 1 : 0;
     game.step(0);
