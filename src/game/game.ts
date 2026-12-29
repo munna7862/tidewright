@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
 import { makeLandmarks } from '../gfx/landmarks.ts';
-import { LANTERN, MillModel, SPINDLE, TAIL } from '../gfx/millModel.ts';
+import { LANTERN, MillModel } from '../gfx/millModel.ts';
 import { MILL, place } from '../world/layout.ts';
 import { Solids } from '../world/scatter.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
 import { Input } from './input.ts';
+import { millSolids } from './mill.ts';
 import { Player } from './player.ts';
 import { Pacer, type Quality } from './quality.ts';
 import { storeSave, type Save } from './save.ts';
@@ -38,6 +39,8 @@ export class Game {
   clockRate = 1;
   /** True while a menu or the journal is open: the world waits. */
   paused = true;
+  /** Off when the page only shows fixed views, or when you have asked to begin again. */
+  keeping = true;
   readonly pacer = new Pacer();
   private last = 0;
   private sinceSave = 0;
@@ -49,17 +52,12 @@ export class Game {
     this.engine = new Engine(canvas, this.ground, quality);
     this.input = new Input(canvas);
     this.solids = new Solids(this.engine.plants.solids);
-    this.story = new Story(save, { spindle: SPINDLE, tail: TAIL });
+    this.story = new Story(save);
     this.millModel = new MillModel(this.ground);
     const marks = makeLandmarks(this.ground, this.solids);
     this.engine.built.add(this.millModel.group, marks.group);
     this.engine.builtShadows.add(this.millModel.shadows, marks.shadows);
-    this.solids.ring({
-      x: MILL.x, z: MILL.z, inner: MILL.inner, outer: MILL.outer, door: MILL.door, doorHalf: MILL.doorHalf,
-      y: MILL.y + 0.02, top: MILL.y + MILL.height,
-    });
-    this.solids.add(MILL.x + SPINDLE.x, MILL.z + SPINDLE.z, 0.86, MILL.y + 1.4);
-    this.solids.add(MILL.x, MILL.z, 0.2, MILL.y + 10);
+    millSolids(this.solids);
 
     const start = place('landing');
     this.player = new Player({
@@ -93,6 +91,11 @@ export class Game {
     };
   }
 
+  /** Writes the game down. False if this browser will not keep it. */
+  store(): boolean {
+    return this.keeping && storeSave(this.snapshot());
+  }
+
   start(): void {
     this.last = performance.now();
     const frame = (now: number): void => {
@@ -120,15 +123,17 @@ export class Game {
     }
     this.placeCamera();
     const from = Math.atan2(-wind.y, -wind.x);
-    this.story.step(dt, this.player.x, this.player.z, wind.z, from);
-    if (!this.paused) this.meddle(dt);
+    if (!this.paused) {
+      this.story.step(dt, this.player.x, this.player.z, wind.z, from);
+      this.meddle(dt);
+    }
     this.millModel.update(this.story.mill, this.story.taken, G.uNight.value);
     this.light();
     this.input.endFrame();
     this.sinceSave += dt;
     if (this.sinceSave > 8) {
       this.sinceSave = 0;
-      storeSave(this.snapshot());
+      this.store();
     }
   }
 

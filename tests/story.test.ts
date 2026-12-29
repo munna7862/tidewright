@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Player, type Footing } from '../src/game/player.ts';
-import { readSave } from '../src/game/save.ts';
+import { insideMill, millSolids } from '../src/game/mill.ts';
+import { readSave, WHEELS } from '../src/game/save.ts';
 import { pickDeed, Story, type Deed } from '../src/game/story.ts';
-import { MILL, WHEEL_SPOTS } from '../src/world/layout.ts';
+import { MILL } from '../src/world/layout.ts';
 import { Solids } from '../src/world/scatter.ts';
 
-const at = { spindle: { x: -1.33, z: -0.93 }, tail: { out: 8.6, y: 1 } };
 const do_ = (s: Story, id: string, dt = 0): Deed => {
   const deed = s.deeds().find((d) => d.id === id);
   assert.ok(deed, `nothing called ${id}`);
@@ -20,7 +20,7 @@ const hold = (s: Story, teeth: number): void => {
 const windFrom = 2.2;
 
 test('the mill can be mended from start to finish', () => {
-  const s = new Story(null, at);
+  const s = new Story(null);
   for (const teeth of [32, 28, 22, 18]) do_(s, `wheel-${teeth}`);
   assert.equal(s.deeds().filter((d) => d.id.startsWith('wheel')).length, 0);
 
@@ -44,7 +44,7 @@ test('the mill can be mended from start to finish', () => {
 });
 
 test('a wrong wheel can be taken out again, and no wheel is ever lost', () => {
-  const s = new Story(null, at);
+  const s = new Story(null);
   do_(s, 'wheel-28');
   do_(s, 'wheel-18');
   hold(s, 18);
@@ -58,21 +58,62 @@ test('a wrong wheel can be taken out again, and no wheel is ever lost', () => {
   assert.deepEqual([...again.taken].sort(), [18, 28]);
 });
 
-test('every deed can be reached and looked at from somewhere you can stand', () => {
-  const s = new Story(null, at);
-  for (const teeth of [32, 28, 22, 18]) assert.ok(WHEEL_SPOTS[teeth]);
-  do_(s, 'wheel-28');
-  for (const d of s.deeds()) {
-    const y = Number.isNaN(d.y) ? 0.4 : d.y;
-    let found = false;
-    for (let a = 0; a < 6.28 && !found; a += 0.3) {
-      const eye = { x: d.x + Math.cos(a) * d.near * 0.8, y: y + 0.4, z: d.z + Math.sin(a) * d.near * 0.8 };
-      const len = Math.hypot(d.x - eye.x, y - eye.y, d.z - eye.z);
-      const look = { x: (d.x - eye.x) / len, y: (y - eye.y) / len, z: (d.z - eye.z) / len };
-      found = pickDeed(s.deeds(), eye, look, () => 0)?.id === d.id;
+const looking = (from: { x: number; y: number; z: number }, d: Deed, y: number) => {
+  const len = Math.hypot(d.x - from.x, y - from.y, d.z - from.z);
+  return { x: (d.x - from.x) / len, y: (y - from.y) / len, z: (d.z - from.z) / len };
+};
+/** Spots around a deed where the real walls and stones let you stand, and what is offered there. */
+function* offers(s: Story, d: Deed, solids: Solids): Generator<{ x: number; z: number; got: string | undefined }> {
+  const y = Number.isNaN(d.y) ? MILL.y + 0.4 : d.y;
+  for (let r = 0.3; r < d.near + 3; r += 0.3) {
+    for (let a = 0; a < 6.28; a += 0.2) {
+      const eye = { x: d.x + Math.cos(a) * r, y: MILL.y + 1.66, z: d.z + Math.sin(a) * r };
+      const [x, z] = solids.push(eye.x, eye.z, MILL.y, 0.32);
+      if (Math.hypot(x - eye.x, z - eye.z) > 0.001) continue;
+      yield { x, z, got: pickDeed(s.deeds(), eye, looking(eye, d, y), () => MILL.y)?.id };
     }
-    assert.ok(found, `${d.id} is always hidden by something else`);
   }
+}
+
+test('every deed can be done from somewhere you can really stand, and none through the wall', () => {
+  const solids = new Solids();
+  millSolids(solids);
+  const s = new Story(null);
+  const check = (): void => {
+    for (const d of s.deeds()) {
+      const all = [...offers(s, d, solids)].filter((o) => o.got === d.id);
+      assert.ok(all.length > 2, `${d.id} is always out of reach or hidden by something else`);
+      if (d.indoors === undefined) continue;
+      const near = Math.hypot(d.x - MILL.x, d.z - MILL.z) < 12;
+      if (near) for (const o of all) assert.equal(insideMill(o.x, o.z), d.indoors, `${d.id} works through the wall`);
+    }
+  };
+  check();
+  for (const teeth of WHEELS) do_(s, `wheel-${teeth}`);
+  check();
+  hold(s, 18);
+  do_(s, 'nut');
+  hold(s, 32);
+  do_(s, 'wallower');
+  check();
+});
+
+test('sails that cannot drive the stone say why', () => {
+  const s = new Story(null);
+  Object.assign(s.mill.state, { nut: 18, wallower: 32, cloths: true, brake: false, cap: windFrom + 0.95 });
+  s.places.add('mill');
+  for (let i = 0; i < 900; i++) s.step(1 / 30, 0, 0, 0.4, windFrom);
+  assert.ok(!s.mill.state.mended && s.mill.speed > 0.1, 'the sails turn, only too weakly');
+  assert.ok(s.tell.some((t) => t.text.includes('winch')));
+  assert.match(s.aim, /winch/);
+  for (let i = 0; i < 300; i++) do_(s, 'tail', 1 / 30);
+  assert.ok(s.mill.facing(windFrom) > 0.99, 'the winch stops square to the wind');
+});
+
+test('a mended mill keeps its wheels', () => {
+  const s = new Story(null);
+  Object.assign(s.mill.state, { nut: 18, wallower: 32, mended: true });
+  assert.ok(!s.deeds().some((d) => d.id === 'nut' || d.id === 'wallower' || d.id === 'tail'));
 });
 
 test('you can walk in at the mill door and not through its wall', () => {

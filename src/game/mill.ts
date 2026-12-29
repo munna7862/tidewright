@@ -1,4 +1,6 @@
 import { clamp, damp, smoothstep, wrapAngle } from '../core/math.ts';
+import { MILL } from '../world/layout.ts';
+import type { Solids } from '../world/scatter.ts';
 
 /**
  * Gannet Mill, as a machine. Wind pushes the sails; the sails turn the brake
@@ -13,6 +15,29 @@ export const PITCH = 0.018;
 export const NUT_ROOM = 18;
 /** Turns of the stone for one turn of the sails, as the miller's beam says. */
 export const WANTED = 8;
+
+/** Slower than this, the sails cannot drive the stone. */
+export const WORKING = 0.35;
+
+/** Where the stone spindle stands, from the middle of the mill. */
+export const NUT_ANGLE = 3.75;
+const NUT_REACH = (SPUR_WHEEL + NUT_ROOM) * PITCH;
+export const SPINDLE = { x: Math.cos(NUT_ANGLE) * NUT_REACH, z: Math.sin(NUT_ANGLE) * NUT_REACH } as const;
+/** Where the tail pole ends, behind the cap and near the ground. */
+export const TAIL = { out: 8.6, y: 1.0 } as const;
+
+/** What you bump into at the mill: its wall with a doorway, the stone and the shaft. */
+export function millSolids(solids: Solids): void {
+  solids.ring({
+    x: MILL.x, z: MILL.z, inner: MILL.inner, outer: MILL.outer, door: MILL.door, doorHalf: MILL.doorHalf,
+    y: MILL.y + 0.02, top: MILL.y + MILL.height,
+  });
+  solids.add(MILL.x + SPINDLE.x, MILL.z + SPINDLE.z, 0.86, MILL.y + 1.4);
+  solids.add(MILL.x, MILL.z, 0.2, MILL.y + 10);
+}
+
+export const insideMill = (x: number, z: number): boolean =>
+  Math.hypot(x - MILL.x, z - MILL.z) < (MILL.inner + MILL.outer) / 2;
 
 export interface MillState {
   /** Teeth of the wheel on the upright shaft's head, or null. */
@@ -80,7 +105,7 @@ export class Mill {
     if (top === 0 && this.speed < 0.002) this.speed = 0;
     this.sails = (this.sails + this.speed * dt) % (Math.PI * 2 * 64);
 
-    if (this.ratio === 0 || this.speed < 0.35) {
+    if (this.ratio === 0 || this.speed < WORKING) {
       this.strain = 0;
       return null;
     }

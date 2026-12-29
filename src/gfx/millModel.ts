@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { makeRng } from '../core/noise.ts';
-import { BRAKE_WHEEL, PITCH, SPUR_WHEEL, type Mill } from '../game/mill.ts';
+import { BRAKE_WHEEL, insideMill, NUT_ANGLE, PITCH, SPINDLE, SPUR_WHEEL, TAIL, type Mill } from '../game/mill.ts';
 import { WHEELS } from '../game/save.ts';
 import { MILL, WHEEL_SPOTS } from '../world/layout.ts';
 import type { Ground } from '../world/terrain.ts';
@@ -9,16 +9,12 @@ import { Kit, type Finish } from './kit.ts';
 
 const wood = (tone = 0.5, sky = 1): Finish => ({ stuff: 'wood', tone, sky });
 const IN = 0.42;
-/** Where the stone spindle stands, from the middle of the mill. */
-const NUT_REACH = (SPUR_WHEEL + 18) * PITCH;
-const NUT_ANGLE = 3.75;
-export const SPINDLE = { x: Math.cos(NUT_ANGLE) * NUT_REACH, z: Math.sin(NUT_ANGLE) * NUT_REACH } as const;
+/** Turns the nut so that its teeth fall in the gaps of the great wheel where they meet. */
+const MESH = ((0.5 - (NUT_ANGLE * SPUR_WHEEL + (NUT_ANGLE + Math.PI) * 18) / (Math.PI * 2)) * Math.PI * 2) / 18;
 const SPUR_Y = 2.72;
 const HUB_Y = 1.42;
 const HUB_OUT = 4.45;
 const TILT = 0.11;
-/** Where the tail pole ends, behind the cap and near the ground. */
-export const TAIL = { out: 8.6, y: 1.0 } as const;
 
 const wall = (y: number): number => MILL.outer - 1.05 * (y / MILL.height);
 
@@ -227,7 +223,7 @@ export class MillModel {
     const heap = new Kit();
     heap.lathe([[0.001, 0.36], [0.12, 0.31], [0.3, 0.1], [0.34, 0]], 14, { stuff: 'flour', sky: IN + 0.12 });
     this.meal = new Part(heap, 'meal');
-    for (const teeth of WHEELS) this.wheels.set(teeth, new Part(new Kit().gear(teeth, PITCH, 0.13, wood(0.95, 0.9)), `wheel ${teeth}`));
+    for (const teeth of WHEELS) this.wheels.set(teeth, new Part(new Kit().gear(teeth, PITCH, 0.13, wood(0.95, 1)), `wheel ${teeth}`));
     for (const p of [
       this.tower, this.cap, this.sails, this.set, this.furled, this.upright, this.runner, this.meal, ...this.wheels.values(),
     ]) {
@@ -248,7 +244,7 @@ export class MillModel {
     this.furled.put(s.cloths ? null : hub);
     const shaft = s.wallower ? (mill.sails * BRAKE_WHEEL) / s.wallower : 0;
     this.upright.put(this.base.clone().multiply(RY(shaft)));
-    const stone = s.nut ? (-shaft * SPUR_WHEEL) / s.nut : 0;
+    const stone = s.nut ? MESH - (shaft * SPUR_WHEEL) / s.nut : 0;
     const spindle = this.base.clone().multiply(T(SPINDLE.x, 0, SPINDLE.z)).multiply(RY(stone));
     this.runner.put(spindle);
     // The heap sits in the bin and grows out of its floor.
@@ -257,6 +253,8 @@ export class MillModel {
         .multiply(new THREE.Matrix4().makeScale(0.55 + 0.4 * mill.flour, 0.3 + 0.9 * mill.flour, 0.6 + 0.5 * mill.flour))
       : null);
     for (const [teeth, part] of this.wheels) {
+      const spot = WHEEL_SPOTS[teeth]!;
+      part.shelter(taken.includes(teeth) || insideMill(spot.x, spot.z) ? IN : 1);
       if (s.wallower === teeth) {
         part.put(this.base.clone().multiply(T(0, MILL.height + HUB_Y - 0.92, 0)).multiply(RY(shaft)));
       } else if (s.nut === teeth) part.put(spindle.clone().multiply(T(0, SPUR_Y, 0)));
@@ -268,7 +266,7 @@ export class MillModel {
 
   private lying(teeth: number): THREE.Matrix4 {
     const spot = WHEEL_SPOTS[teeth]!;
-    const indoors = Math.hypot(spot.x - MILL.x, spot.z - MILL.z) < MILL.inner;
+    const indoors = insideMill(spot.x, spot.z);
     const y = indoors ? MILL.y : this.ground.height(spot.x, spot.z);
     return T(spot.x, y + spot.lift, spot.z).multiply(RY(spot.turn)).multiply(RX(spot.lean));
   }

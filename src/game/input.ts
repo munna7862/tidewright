@@ -7,6 +7,7 @@ export class Input {
   private dragging = false;
   private settling = 0;
   private turn: [number, number] = [0, 0];
+  private again = 0;
   private readonly canvas: HTMLCanvasElement;
   sensitivity = 0.0022;
   /** False while a menu is open. */
@@ -25,7 +26,11 @@ export class Input {
       this.down.clear();
       this.dragging = false;
     });
-    document.addEventListener('pointerlockchange', () => (this.settling = 2));
+    document.addEventListener('pointerlockchange', () => {
+      this.settling = 2;
+      // The browser grants the mouse a moment after it is asked, and a menu may have opened since.
+      if (this.locked && !this.active) document.exitPointerLock();
+    });
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.active || e.button !== 0) return;
       this.pressed.add('Click');
@@ -50,10 +55,14 @@ export class Input {
   }
 
   /** Asks to hide the mouse. If the page is not allowed to, dragging still looks around. */
-  grab(): void {
+  grab(retry = true): void {
     try {
       const asked = this.canvas.requestPointerLock?.() as Promise<void> | undefined;
-      asked?.catch?.(() => {});
+      asked?.catch?.(() => {
+        // Browsers refuse for about a second after Esc, so ask once more when that is over.
+        clearTimeout(this.again);
+        if (retry) this.again = window.setTimeout(() => this.active && !this.locked && this.grab(false), 1400);
+      });
     } catch {
       // Dragging is enough.
     }

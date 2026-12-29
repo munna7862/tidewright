@@ -26,6 +26,7 @@ export class Engine {
   private readonly groundShadows = new GroundShadows();
   private readonly ground: GroundMesh;
   readonly water: Water;
+  readonly meadow: ReturnType<typeof makeMeadow>;
   readonly forest: Forest;
   readonly plants: Scatter;
   /** Holds stand-ins for built things, which move with their parts. */
@@ -64,7 +65,8 @@ export class Engine {
     const textures = bakeGroundTextures(r, quality.textureSize, Math.min(8, r.capabilities.getMaxAnisotropy()));
     this.ground = new GroundMesh(r, ground.terrain, textures, quality.detail);
     this.forest = new Forest(r, this.plants, textures, quality.plantReach, quality.samples > 0);
-    this.scene.add(this.ground.mesh, this.forest.group, makeMeadow(quality.grass), makeSkyDome());
+    this.meadow = makeMeadow(quality.grass);
+    this.scene.add(this.ground.mesh, this.forest.group, this.meadow, makeSkyDome());
     this.scene.add(this.built);
     this.shadows.scene.add(this.forest.shadowGroup, this.builtShadows);
     this.water = new Water(ground, quality.mirror, quality.seaDetail);

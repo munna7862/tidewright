@@ -73,6 +73,10 @@ test('a save survives the trip, and rubbish does not break the game', () => {
   for (const bad of [null, '', '{', '[]', 'null', '3', '{"version":2}']) assert.equal(readSave(bad), null);
   const odd = readSave('{"version":1,"hours":"x","x":1e99,"carried":[28,28,7,32],"mill":{"wallower":32,"nut":28,"mended":true}}')!;
   assert.equal(odd.x, 40);
+  const swimmer = readSave('{"version":1,"x":1210,"z":-356}')!;
+  assert.deepEqual([swimmer.x, swimmer.z], [1210, -356]);
+  const lost = readSave('{"version":1,"x":9999,"z":-356}')!;
+  assert.deepEqual([lost.x, lost.z], [40, 672], 'back to the landing, not half way');
   assert.deepEqual(odd.carried, [28]);
   assert.equal(odd.mill.nut, null);
   assert.equal(odd.mill.mended, false);

@@ -1,3 +1,4 @@
+import { HALF, place } from '../world/layout.ts';
 import { newMill, type MillState } from './mill.ts';
 
 /** Everything that is remembered between visits. */
@@ -18,6 +19,8 @@ export interface Save {
 const KEY = 'tidewright.save';
 /** Every pinion on the island. The puzzle needs each one exactly once. */
 export const WHEELS = [32, 28, 22, 18] as const;
+
+const START = place('landing');
 
 const number = (v: unknown, lo: number, hi: number, other: number): number =>
   typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : other;
@@ -40,12 +43,16 @@ export function readSave(text: string | null): Save | null {
   const nut = m.nut === 18 ? claim(m.nut) : null;
   const wallower = claim(m.wallower);
   const carried = (Array.isArray(raw.carried) ? raw.carried : []).filter((t) => claim(t) !== null) as number[];
+  // Out of bounds one way is out of bounds altogether.
+  const x = number(raw.x, -HALF, HALF, NaN);
+  const z = number(raw.z, -HALF, HALF, NaN);
+  const lost = Number.isNaN(x + z);
   const mended = m.mended === true && nut === 18 && wallower === 32;
   return {
     version: 1,
     hours: number(raw.hours, 0, 1e7, 8.4),
-    x: number(raw.x, -1200, 1200, 40),
-    z: number(raw.z, -1200, 1200, 672),
+    x: lost ? START.x : x,
+    z: lost ? START.z : z,
     yaw: number(raw.yaw, -10, 10, 0),
     carried,
     taken: WHEELS.filter((t) => !left.has(t)),

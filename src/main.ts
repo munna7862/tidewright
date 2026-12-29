@@ -1,7 +1,7 @@
 import { clockText, heavens } from './game/clock.ts';
 import { Game } from './game/game.ts';
 import { isQuality, QUALITY, type QualityName } from './game/quality.ts';
-import { dropSave, loadSave, storeSave } from './game/save.ts';
+import { dropSave, loadSave } from './game/save.ts';
 import { Hud } from './ui/hud.ts';
 import { Chart } from './ui/map.ts';
 import { loadTerrain } from './world/load.ts';
@@ -66,6 +66,7 @@ async function main(): Promise<void> {
   const still = query.has('still');
   const save = still ? null : loadSave();
   const game = new Game(canvas, terrain, QUALITY[settings.quality], save);
+  game.keeping = !still;
   game.engine.onLost = () => {
     title.classList.remove('gone');
     game.paused = true;
@@ -105,8 +106,10 @@ async function main(): Promise<void> {
       return;
     }
     game.input.release();
-    if (!still) storeSave(game.snapshot());
+    const kept = still || game.store();
     if (what === 'menu') {
+      note.textContent = kept ? keys : 'This browser is not letting the game save, so what you do is lost when you leave.';
+      $('fresh').hidden = false;
       begin.textContent = 'Go on';
       begin.focus();
       return;
@@ -120,7 +123,14 @@ async function main(): Promise<void> {
   };
 
   begin.addEventListener('click', () => open('play'));
+  let sure = false;
   $('fresh').addEventListener('click', () => {
+    if (!sure) {
+      sure = true;
+      $('fresh').textContent = 'Press again to lose this game';
+      return;
+    }
+    game.keeping = false;
     dropSave();
     location.reload();
   });
@@ -128,11 +138,16 @@ async function main(): Promise<void> {
   quality.value = settings.quality;
   quality.addEventListener('change', () => {
     if (!isQuality(quality.value)) return;
-    keepSettings({ ...settings, quality: quality.value });
-    storeSave(game.snapshot());
     // Every texture and shadow map changes size, so the island is built again.
+    if (!game.store() && game.time > 0) {
+      quality.value = settings.quality;
+      note.textContent = 'Changing the picture builds the island again, and this browser is not letting the game save. '
+        + 'Reload the page and choose before you begin.';
+      return;
+    }
+    keepSettings({ ...settings, quality: quality.value });
     const url = new URL(location.href);
-    url.searchParams.delete('quality');
+    url.searchParams.set('quality', quality.value);
     location.replace(url);
   });
   const mouse = $<HTMLInputElement>('mouse');
@@ -163,9 +178,7 @@ async function main(): Promise<void> {
     if (held && !game.input.locked && game.input.active) open('menu');
     held = game.input.locked;
   });
-  addEventListener('pagehide', () => {
-    if (!still) storeSave(game.snapshot());
-  });
+  addEventListener('pagehide', () => game.store());
   setInterval(() => {
     if (!measuring) return hud.measure(null);
     const i = game.engine.renderer.info;

@@ -3,8 +3,8 @@ import { makeMaterial } from './globals.ts';
 import type { Kit } from './kit.ts';
 
 const VERTEX = /* glsl */ `
-in vec4 aMat; out vec3 vPos,vNormal,vLocal; out vec2 vUv; flat out vec4 vMat; uniform float uBillow;
-void main(){ vec3 p=position; if(uBillow>0.&&aMat.x>2.5&&aMat.x<3.5) p.z+=uBillow*sin(uv.x*1.65)*(.75+.25*sin(uTime*3.+uv.y*2.)); vec4 w=modelMatrix*vec4(p,1.); vPos=w.xyz; vNormal=mat3(modelMatrix)*normal; vLocal=p; vUv=uv; vMat=aMat; gl_Position=projectionMatrix*viewMatrix*w; }`;
+in vec4 aMat; out vec3 vPos,vNormal,vLocal; out vec2 vUv; flat out vec4 vMat; uniform float uBillow,uOpen;
+void main(){ vec3 p=position; if(uBillow>0.&&aMat.x>2.5&&aMat.x<3.5) p.z+=uBillow*sin(uv.x*1.65)*(.75+.25*sin(uTime*3.+uv.y*2.)); vec4 w=modelMatrix*vec4(p,1.); vPos=w.xyz; vNormal=mat3(modelMatrix)*normal; vLocal=p; vUv=uv; vMat=aMat; vMat.z*=uOpen; gl_Position=projectionMatrix*viewMatrix*w; }`;
 
 /** Everything people made: walls, timber, iron, cloth. */
 const FRAGMENT = /* glsl */ `
@@ -45,7 +45,7 @@ export class Part {
     const geometry = kit.build();
     this.material = makeMaterial({
       name, vertex: VERTEX, fragment: FRAGMENT,
-      uniforms: { uLit: { value: 0 }, uBillow: { value: options.billow ?? 0 } },
+      uniforms: { uLit: { value: 0 }, uOpen: { value: 1 }, uBillow: { value: options.billow ?? 0 } },
       params: { side: options.twoSided ? THREE.DoubleSide : THREE.FrontSide },
     });
     this.mesh = new THREE.Mesh(geometry, this.material);
@@ -61,6 +61,11 @@ export class Part {
       o.matrix.copy(m);
       o.matrixWorldNeedsUpdate = true;
     }
+  }
+
+  /** How much of the sky reaches it, when it can be carried under a roof. */
+  shelter(sky: number): void {
+    this.material.uniforms.uOpen!.value = sky;
   }
 
   lit(amount: number): void {
