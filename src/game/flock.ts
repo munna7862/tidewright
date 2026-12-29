@@ -29,6 +29,9 @@ export interface Sheep {
   /** 1 for the odd dark one. */
   dark: number;
   pitch: number;
+  /** Seconds until it may bleat again, and until it will try to run again after being stopped. */
+  quiet: number;
+  balk: number;
 }
 
 const WALK = 0.7;
@@ -63,7 +66,7 @@ export class Flock {
       }
       this.sheep.push({
         x, z, y: land.height(x, z), yaw: hash2(i + seed * 50, 3, 63) * Math.PI * 2, speed: 0, mind: 'graze', wait: hash2(i + seed * 50, 4, 63) * 9,
-        tx: x, tz: z, gait: hash2(i + seed * 50, 5, 63), head: 1, size: 0.86 + hash2(i + seed * 50, 6, 63) * 0.26, dark: hash2(i + seed * 50, 7, 63) > 0.86 ? 1 : 0, pitch: 0,
+        tx: x, tz: z, gait: hash2(i + seed * 50, 5, 63), head: 1, size: 0.86 + hash2(i + seed * 50, 6, 63) * 0.26, dark: hash2(i + seed * 50, 7, 63) > 0.86 ? 1 : 0, pitch: 0, quiet: 0, balk: 0,
       });
     }
   }
@@ -78,6 +81,12 @@ export class Flock {
     return Math.hypot(px - x, pz - z) < 0.01;
   }
 
+  private cry(s: Sheep): void {
+    if (s.quiet > 0) return;
+    s.quiet = 4;
+    this.bleat = s;
+  }
+
   /** Picks a new spot to stroll to, drawn a little towards the others. */
   private choose(s: Sheep): void {
     for (let k = 0; k < 8; k++) {
@@ -86,7 +95,7 @@ export class Flock {
       const friend = this.sheep[Math.floor(this.rnd() * this.sheep.length) % this.sheep.length]!;
       const x = s.x + Math.cos(a) * r + (friend.x - s.x) * 0.18;
       const z = s.z + Math.sin(a) * r + (friend.z - s.z) * 0.18;
-      if (Math.hypot(x - this.home.x, z - this.home.z) > ROAM || !this.fits(x, z)) continue;
+      if (Math.hypot(x - this.home.x, z - this.home.z) > Math.max(ROAM, Math.hypot(s.x - this.home.x, s.z - this.home.z) - 1) || !this.fits(x, z)) continue;
       [s.tx, s.tz] = [x, z];
       s.mind = 'walk';
       s.wait = 20;
@@ -101,7 +110,7 @@ export class Flock {
     if (s.mind === 'graze' && roll < 0.35) {
       s.mind = 'look';
       s.wait = 1.5 + this.rnd() * 4;
-      if (roll < 0.09) this.bleat = s;
+      if (roll < 0.09) this.cry(s);
     } else if (roll < 0.7 && s.mind !== 'walk') this.choose(s);
     else {
       s.mind = 'graze';
@@ -115,17 +124,26 @@ export class Flock {
     if (dt <= 0) return;
     for (const s of this.sheep) {
       s.wait -= dt;
+      s.quiet -= dt;
+      s.balk -= dt;
       const dx = s.x - px;
       const dz = s.z - pz;
       const away = Math.hypot(dx, dz) || 1;
-      if (away < SHY && s.mind !== 'run') {
+      if (away < SHY && s.mind !== 'run' && s.balk <= 0) {
         s.mind = 'run';
         s.wait = 1.4 + this.rnd() * 1.6;
-        if (this.rnd() < 0.3) this.bleat = s;
-        // Away from you, and round towards home when it is far out.
-        const back = clamp(Math.hypot(s.x - this.home.x, s.z - this.home.z) / ROAM);
-        s.tx = s.x + (dx / away) * 14 + (this.home.x - s.x) * back * 0.7;
-        s.tz = s.z + (dz / away) * 14 + (this.home.z - s.z) * back * 0.7;
+        if (this.rnd() < 0.3) this.cry(s);
+        // Away from you, and round towards home when it is far out, but never by way of where you stand.
+        const [ax, az] = [dx / away, dz / away];
+        let hx = (this.home.x - s.x) / ROAM;
+        let hz = (this.home.z - s.z) / ROAM;
+        const at = Math.min(0, hx * ax + hz * az);
+        hx -= at * ax;
+        hz -= at * az;
+        const [wx, wz] = [ax * 0.8 + hx * 1.4, az * 0.8 + hz * 1.4];
+        const w = Math.hypot(wx, wz);
+        s.tx = s.x + (wx / w) * 14;
+        s.tz = s.z + (wz / w) * 14;
       } else if (s.wait <= 0) {
         if (s.mind === 'run') {
           s.mind = 'look';
@@ -161,6 +179,10 @@ export class Flock {
             z += (oz / d) * (1.15 - d) * 0.5;
           }
         }
+        // Nor does it push past you.
+        const [ox, oz] = [x - px, z - pz];
+        const you = Math.hypot(ox, oz);
+        if (you < 0.95 && you > 1e-3) [x, z] = [px + (ox / you) * 0.95, pz + (oz / you) * 0.95];
         [x, z] = this.land.push(x, z, s.y, 0.45);
         const y = this.land.height(x, z);
         const run = Math.hypot(x - s.x, z - s.z);
@@ -168,6 +190,7 @@ export class Flock {
           // Too steep, or the sea: think of something else.
           s.mind = 'look';
           s.wait = 1;
+          s.balk = 1.2;
           s.speed = 0;
         } else [s.x, s.z] = [x, z];
         s.gait += (s.speed * dt) / (s.mind === 'run' ? 1.5 : 0.75);

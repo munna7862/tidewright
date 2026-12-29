@@ -55,3 +55,40 @@ test('a pause changes nothing', () => {
   for (let i = 0; i < 100; i++) f.step(0, f.sheep[0]!.x, f.sheep[0]!.z);
   assert.equal(JSON.stringify(f.sheep), before);
 });
+
+const flat = { height: () => 10, slope: () => 0, push: (x: number, z: number): [number, number] => [x, z] };
+
+test('a sheep never runs through you, wherever home is', () => {
+  for (const out of [10, 20, 28, 32, 36, 44]) {
+    for (const side of [0, 0.6, 1.5, 3.1]) {
+      const f = new Flock({ x: 0, z: 0 }, 1, flat);
+      const s = f.sheep[0]!;
+      [s.x, s.z] = [out, 0];
+      const [px, pz] = [out - Math.cos(side) * 4, Math.sin(side) * 4];
+      let nearest = 99;
+      for (let t = 0; t < 4; t += 1 / 60) {
+        f.step(1 / 60, px, pz);
+        nearest = Math.min(nearest, Math.hypot(s.x - px, s.z - pz));
+      }
+      assert.ok(nearest > 2.5, `${out} m out, from ${side}: came within ${nearest.toFixed(2)} m`);
+      assert.ok(Math.hypot(s.x - px, s.z - pz) > 7, `${out} m out, from ${side}: did not get away`);
+    }
+  }
+});
+
+test('chased for minutes, they stay out of reach, do not scream, and come home in the end', () => {
+  const f = flocks()[0]!;
+  const s = f.sheep[2]!;
+  let [px, pz] = [s.x + 8, s.z];
+  let cries = 0;
+  for (let t = 0; t < 180; t += 1 / 60) {
+    const d = Math.hypot(s.x - px, s.z - pz);
+    if (d > 1) [px, pz] = [px + ((s.x - px) / d) * (3 / 60), pz + ((s.z - pz) / d) * (3 / 60)];
+    f.step(1 / 60, px, pz);
+    if (f.bleat) cries++;
+    for (const q of f.sheep) assert.ok(Math.hypot(q.x - px, q.z - pz) > 0.5);
+  }
+  assert.ok(cries < 60, `${cries} bleats in three minutes`);
+  for (let t = 0; t < 900; t += 1 / 10) f.step(1 / 10, 1e4, 1e4);
+  for (const q of f.sheep) assert.ok(Math.hypot(q.x - PASTURES[0].x, q.z - PASTURES[0].z) < ROAM + 8);
+});

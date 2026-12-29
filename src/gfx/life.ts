@@ -1,31 +1,34 @@
 import * as THREE from 'three';
 import type { Flock } from '../game/flock.ts';
+import { TARN } from '../world/layout.ts';
 import { makeMaterial } from './globals.ts';
 
 /** Where gulls circle: middle x, z, height, how wide, how many. */
 const COLONIES = [
-  [-660, -260, 95, 120, 16], [905, 716, 44, 60, 12], [600, 480, 22, 70, 9], [60, 760, 26, 110, 8], [-860, 60, 40, 90, 10],
+  [-660, -260, 95, 120, 16], [930, 790, 40, 50, 12], [600, 480, 22, 70, 9], [60, 760, 26, 110, 8], [-860, 60, 40, 90, 10],
 ] as const;
 
 const GULL_VERTEX = /* glsl */ `
 in vec3 aHome; in vec4 aWay; out vec3 vNormal,vPos; out float vTint;
 void main(){ float t=uTime*aWay.y+aWay.z; float wide=aHome.z*(.55+.45*sin(t*.31+aWay.z*3.)); vec3 mid=vec3(aHome.x,0.,aHome.y); float a=t; vec2 o=vec2(cos(a),sin(a))*wide; vec2 flow=vec2(-sin(a),cos(a))*sign(aWay.y);
-  float up=aWay.x*(1.+.22*sin(t*.73+aWay.z)); float ground=max(groundHeight(clamp(mid.xz+o,-HALFW,HALFW)),0.); up=max(up,ground+7.); vec3 c=mid+vec3(o.x,up,o.y); vec3 f=normalize(vec3(flow.x,.06*cos(t*.73),flow.y)); vec3 r=normalize(cross(f,vec3(0.,1.,0.))); vec3 u=cross(r,f);
+  float up=aWay.x*(1.+.22*sin(t*.73+aWay.z)); float ground=0.; for(int i=-2;i<=2;i++){ float b=a+float(i)*.32*sign(aWay.y); ground=max(ground,groundHeight(clamp(mid.xz+vec2(cos(b),sin(b))*wide,-HALFW,HALFW))-abs(float(i))*3.); }
+  /* Over high ground it rides the wind up, well before it gets there and never in a jump. */
+  float over=up-ground-15.; up=ground+15.+.5*(over+sqrt(over*over+120.)); vec3 c=mid+vec3(o.x,up,o.y); vec3 f=normalize(vec3(flow.x,.06*cos(t*.73),flow.y)); vec3 r=normalize(cross(f,vec3(0.,1.,0.))); vec3 u=cross(r,f);
   /* Long glides between short spells of beating, and a lean into the turn. */
-  float beat=smoothstep(.35,.75,sin(uTime*.37+aWay.z*7.)); float flap=sin(uTime*(8.+aWay.w*2.)+aWay.z*20.)*beat*.55+.12; float lean=.42*sign(aWay.y); vec3 r2=r*cos(lean)+u*sin(lean),u2=u*cos(lean)-r*sin(lean); vec3 p=position; float w=abs(p.x);
-  float bend=w>.35?(w-.35)*.55:0.; float lift=flap*w*.9-bend*(.35+flap*.4); p.y+=lift; float size=1.7; vec3 q=c+(r2*p.x+u2*p.y-f*p.z)*size; vPos=q; vec3 n=normal; vNormal=normalize(r2*(n.x-sign(p.x)*flap*.7*step(.12,w))+u2*n.y-f*n.z); vTint=w>.74?0.:p.y>.0&&w>.1?.55:1.; if(uNight>.6||uRain>.8) q.y-=9999.; gl_Position=projectionMatrix*viewMatrix*vec4(q,1.); }`;
+  float beat=smoothstep(.35,.75,sin(uTime*.37+aWay.z*7.)); float flap=sin(uTime*(8.+aWay.w*2.)+aWay.z*20.)*beat*.55+.12; float lean=-.42*sign(aWay.y); vec3 r2=r*cos(lean)+u*sin(lean),u2=u*cos(lean)-r*sin(lean); vec3 p=position; float w=abs(p.x);
+  float bend=w>.35?(w-.35)*.55:0.; float lift=flap*w*.9-bend*(.35+flap*.4); p.y+=lift; float size=1.7*smoothstep(.72,.42,uNight+aWay.w*.12)*smoothstep(.85,.5,uRain-aWay.w*.1); vec3 q=c+(r2*p.x+u2*p.y-f*p.z)*size; vPos=q; vec3 n=normal; vNormal=normalize(r2*(n.x-sign(p.x)*flap*.7*step(.12,w))+u2*n.y-f*n.z); vTint=w>.74?0.:p.y>.0&&w>.1?.55:1.; gl_Position=projectionMatrix*viewMatrix*vec4(q,1.); }`;
 const GULL_FRAGMENT = /* glsl */ `in vec3 vNormal,vPos; in float vTint; layout(location=0) out vec4 o;
 void main(){ vec3 n=normalize(vNormal); if(!gl_FrontFacing) n=-n; Surface s; s.albedo=mix(vec3(.05),vec3(.80,.81,.82),smoothstep(0.,.5,vTint))*mix(.72,1.,smoothstep(.5,.9,vTint)); s.normal=n; s.rough=.7; s.metal=0.; s.ao=1.; s.thin=.35; s.glow=vec3(0.); vec3 v=normalize(uCamPos-vPos); o=vec4(shade(s,vPos,v,groundShade(vPos)*cloudShade(vPos)),1.); }`;
 
 /** Small things that live close to you: butterflies by day and fireflies by night, in a box that moves along. */
 const SMALL_VERTEX = /* glsl */ `
 uniform float uFly; out vec2 vAt; out vec3 vPos; out vec3 vHue; out float vFade;
-void main(){ float id=float(gl_InstanceID); vec3 h=hash33(vec3(id*1.7,id*.37,uFly*5.+2.)); float B=uFly>.5?52.:30.; vec2 home=h.xz*B; vec2 xz=mod(home-uCamPos.xz,B)-B*.5+uCamPos.xz; vec2 key=floor((xz-home)/B+.75); vec3 k=hash33(vec3(key,id)); float t=uTime*(.35+.3*k.x)+k.y*40.;
-  xz+=vec2(sin(t)+.6*sin(t*2.3+1.),cos(t*.83)+.6*cos(t*1.9+k.z*6.))*(uFly>.5?2.6:1.9); vec4 m=textureLod(uMaskMap,groundUv(xz),0.); float ground=groundHeight(xz); vec3 n=groundNormal(xz); float good=step(4.2,ground)*step(ground,150.)*smoothstep(.88,.94,n.y)*step(m.r,.4)*step(m.b,.3);
-  float open=uFly>.5?smoothstep(.55,.9,uNight)*smoothstep(.28,.5,m.g):smoothstep(.12,.3,uSunDir.y)*(1.-smoothstep(.5,.8,uWind.z)); open*=1.-smoothstep(.02,.2,uRain); vFade=good*open*smoothstep(B*.5,B*.5-8.,distance(xz,uCamPos.xz)); if(vFade<.02||k.x>(uFly>.5?.8:.55)){ gl_Position=vec4(2.,2.,2.,1.); return; }
+void main(){ float id=float(gl_InstanceID); vec3 h=hash33(vec3(id*1.7,id*.37,uFly*5.+2.)); float B=uFly>.5?52.:30.; vec2 home=h.xz*B; vec2 xz=mod(home-uCamPos.xz,B)-B*.5+uCamPos.xz; vec2 key=floor((xz-home)/B+.75); vec3 k=hash33(vec3(key,id)); float t=uTime*(.35+.3*k.x)+k.y*40.; vec2 at=xz;
+  xz+=vec2(sin(t)+.6*sin(t*2.3+1.),cos(t*.83)+.6*cos(t*1.9+k.z*6.))*(uFly>.5?2.6:1.9); vec4 m=textureLod(uMaskMap,groundUv(at),0.); float ground=groundHeight(xz); vec3 n=groundNormal(at); float good=step(4.2,ground)*step(ground,150.)*smoothstep(.88,.94,n.y)*step(m.r,.4)*step(m.b,.3)*(distance(at,vec2(${TARN.x.toFixed(1)},${TARN.z.toFixed(1)}))<${(TARN.radius + 12).toFixed(1)}&&ground<${(TARN.level + 0.2).toFixed(1)}?0.:1.);
+  float open=uFly>.5?smoothstep(.55,.9,uNight)*smoothstep(.28,.5,m.g):smoothstep(.12,.3,uSunDir.y)*(1.-smoothstep(.5,.8,uWind.z)); open*=1.-smoothstep(.02,.2,uRain); vFade=good*open*smoothstep(B*.5-1.,B*.5-7.,distance(at,uCamPos.xz)); if(vFade<.02||k.x>(uFly>.5?.8:.55)){ gl_Position=vec4(2.,2.,2.,1.); return; }
   float up=ground+(uFly>.5?.5+1.1*k.z+.4*sin(t*1.3):.95+.55*k.z+.25*sin(t*3.1)+.10*sin(t*7.)); vec3 c=vec3(xz.x,up,xz.y);
   if(uFly>.5){ float blink=pow(.5+.5*sin(uTime*(.9+k.x)+k.y*30.),3.); vFade*=blink; float size=.05+distance(c,uCamPos)*.0035; vec4 e=viewMatrix*vec4(c,1.); e.xy+=position.xy*size; vAt=position.xy; vPos=c; vHue=vec3(.75,1.,.22); gl_Position=projectionMatrix*e; return; }
-  float a=t*1.7+k.z*6.; vec3 f=vec3(cos(a),0.,sin(a)),r=vec3(-f.z,0.,f.x); float flap=sin(uTime*(16.+6.*k.x)+k.y*30.)*.75+.55; vec3 wing=r*position.x*cos(flap)+vec3(0.,1.,0.)*abs(position.x)*sin(flap)+normalize(f+vec3(0.,.9*sin(k.y*9.+t*2.),0.))*position.y; vAt=position.xy; vPos=c+wing*.10; vHue=k.z<.35?vec3(.80,.78,.70):k.z<.6?vec3(.10,.22,.62):k.z<.85?vec3(.75,.25,.03):vec3(.78,.62,.08); gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.); }`;
+  float a=t*1.7+k.z*6.; vec3 f=vec3(cos(a),0.,sin(a)),r=vec3(-f.z,0.,f.x); float flap=sin(uTime*(16.+6.*k.x)+k.y*30.)*.75+.55; vec3 wing=r*position.x*cos(flap)+vec3(0.,1.,0.)*abs(position.x)*sin(flap)+normalize(f+vec3(0.,.9*sin(k.y*9.+t*2.),0.))*position.y; vAt=position.xy; vPos=c+wing*.10*smoothstep(.02,.35,vFade); vHue=k.z<.35?vec3(.80,.78,.70):k.z<.6?vec3(.10,.22,.62):k.z<.85?vec3(.75,.25,.03):vec3(.78,.62,.08); gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.); }`;
 const SMALL_FRAGMENT = /* glsl */ `in vec2 vAt; in vec3 vPos,vHue; in float vFade; layout(location=0) out vec4 o; uniform float uFly,uBright;
 void main(){ if(uFly>.5){ float r=length(vAt); o=vec4(vHue*vFade*uBright*(exp(-r*r*22.)*2.+exp(-r*r*4.)*.14)*smoothstep(1.,.7,r),0.); return; }
   /* Two rounded wings on each side, with dark tips. */
@@ -37,7 +40,7 @@ mat2 rot(float a){ float c=cos(a),s=sin(a); return mat2(c,s,-s,c); }
 void main(){ vec3 p=position,n=normal; float gait=iHow.x*6.2831853,go=iHow.y; 
   if(aPart.y>.5){ /* A leg swings from the hip. */ float a=sin(gait+aPart.z*6.2831853)*(.25+.45*go)*smoothstep(.0,.25,go); p.y-=.46; p.yz=rot(a)*p.yz; n.yz=rot(a)*n.yz; p.y+=.46; }
   if(aPart.x>1.5||aPart.w>.5){ /* The head goes down to the grass. */ vec3 c=vec3(0.,.72,-.40); float a=-iHow.z*1.02+.05*sin(uTime*2.3+iMore.y*40.)*iHow.z; p-=c; p.yz=rot(a)*p.yz; n.yz=rot(a)*n.yz; p+=c; p.y-=.07*iHow.z; }
-  p.y+=abs(sin(gait))*.05*go; vLocal=p*1.; float tilt=iMore.x; p.yz=rot(-tilt)*p.yz; n.yz=rot(-tilt)*n.yz; p*=iHow.w; float c=cos(iAt.w),s=sin(iAt.w); mat3 m=mat3(c,0.,-s,0.,1.,0.,s,0.,c); vec3 w=m*p+iAt.xyz; vPos=w; vNormal=m*n; vKind=vec2(aPart.x,iMore.z); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`;
+  p.y+=abs(sin(gait))*.05*go; vLocal=p*1.; float tilt=iMore.x; p.yz=rot(tilt)*p.yz; n.yz=rot(tilt)*n.yz; p*=iHow.w; float c=cos(iAt.w),s=sin(iAt.w); mat3 m=mat3(c,0.,-s,0.,1.,0.,s,0.,c); vec3 w=m*p+iAt.xyz; vPos=w; vNormal=m*n; vKind=vec2(aPart.x,iMore.z); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`;
 const SHEEP_FRAGMENT = /* glsl */ `in vec3 vNormal,vPos,vLocal; flat in vec2 vKind; layout(location=0) out vec4 o;
 void main(){ vec3 n=normalize(vNormal); Surface s; s.metal=0.; s.glow=vec3(0.); s.ao=smoothstep(.1,.75,vLocal.y)*.6+.4; float d=distance(vPos,uCamPos);
   if(vKind.x<.5){ /* Wool, in tight clumps. */ vec3 q=vLocal*21.; float a=vnoise3(q),b=vnoise3(q*2.3+5.); float h=a*.65+b*.35; float f=smoothstep(30.,6.,d); vec3 g=vec3(vnoise3(q+vec3(.35,0.,0.)),vnoise3(q+vec3(0.,.35,0.)),vnoise3(q+vec3(0.,0.,.35)))-a; n=normalize(n-g*1.5*f); s.albedo=mix(vec3(.66,.61,.52),vec3(.075,.06,.05),vKind.y)*(.55+.6*h); s.albedo*=mix(vec3(.72,.62,.48),vec3(1.),smoothstep(.36,.62,vLocal.y)); s.ao*=.6+.4*h; s.thin=.12; s.rough=.95; gGloss=.3; }
