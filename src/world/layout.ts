@@ -118,6 +118,9 @@ export const THING_SPOTS = {
   panel: { x: 116.5, z: -33.5 },
 } as const;
 
+/** Where sheep graze, and how many. */
+export const PASTURES = [{ x: -20, z: 524, count: 9 }, { x: -505, z: 284, count: 8 }] as const;
+
 /** The Reckoners: nine standing stones around a flat one. */
 export const STONES = { x: -486, z: -300, radius: 11.5, count: 9 } as const;
 export const BOAT = { x: 50, z: 666, turn: 0.55 } as const;

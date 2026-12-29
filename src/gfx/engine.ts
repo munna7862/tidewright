@@ -116,14 +116,20 @@ export class Engine {
     G.uLampColor.value[i]!.setRGB(colour[0] * k, colour[1] * k, colour[2] * k);
   }
 
+  /** Points sun and moon and opens the eye for this hour, before anything asks how dark it is. */
+  aim(sky: Heavens): void {
+    G.uSeaLevel.value = sky.sea;
+    this.atmosphere.aim(sky);
+    this.post.adapt(this.gloom);
+  }
+
   /** `still` draws every shadow map at once, for a picture rather than a moving view. */
   render(sky: Heavens, still = false): void {
     const r = this.renderer;
     r.info.reset();
     this.camera.updateMatrixWorld();
     G.uCamPos.value.copy(this.camera.position);
-    G.uSeaLevel.value = sky.sea;
-    this.atmosphere.aim(sky);
+    this.aim(sky);
     this.atmosphere.render(r, () => this.clouds.render(r, this.atmosphere.cloudSun, this.atmosphere.cloudDir, still));
     this.groundShadows.render(r);
     this.shadows.render(r, this.camera, still || this.first, (i, ball) => this.forest.cast(i, ball));
@@ -134,7 +140,6 @@ export class Engine {
     r.setClearColor(0x000000, 1);
     r.clear(true, true, false);
     r.render(this.scene, this.camera);
-    this.post.adapt(this.gloom);
     this.rain.update();
     const wet = this.water.render(r, this.main, this.camera);
     this.post.render(r, wet.texture, wet.depthTexture!, this.camera);

@@ -353,6 +353,20 @@ export class Sound {
     }
   }
 
+  /** A sheep: a wavering reed of a voice through an open mouth. Small ones are higher. */
+  bleat(loud: number, side: number, size: number): void {
+    const now = this.ctx.currentTime;
+    const hz = (this.between(235, 300)) / size;
+    const long = this.between(0.45, 0.8);
+    const path: [number, number][] = [[0, hz * 0.92]];
+    for (let t = 0.05; t < long; t += 0.034) path.push([t, hz * (1 + 0.055 * (path.length % 2 ? 1 : -1)) * (1 - 0.12 * (t / long))]);
+    for (const [at, q, part] of [[640, 5, 1], [1150, 6, 0.6], [2500, 7, 0.22]] as const) {
+      const f = this.filter('bandpass', at, q);
+      f.connect(this.outside);
+      this.tone(now, path, 0.2 * loud * part, side, f, 'sawtooth', 0.05);
+    }
+  }
+
   /** One beat of the light's clockwork, for every notch that the lens moves round. */
   tick(turn: number, loud: number): void {
     const beat = Math.floor(turn / 0.13);
