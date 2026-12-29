@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Ears } from '../src/audio/ears.ts';
 import { heavens } from '../src/game/clock.ts';
 import { Mill, newMill } from '../src/game/mill.ts';
-import { airAt, KINDS, Mood, spell, SPELL, windAngle, type Air } from '../src/game/weather.ts';
+import { airAt, forecast, KINDS, Mood, spell, SPELL, windAngle, type Air } from '../src/game/weather.ts';
 import { MILL, place } from '../src/world/layout.ts';
 import { scatter } from '../src/world/scatter.ts';
 import { buildTerrain, Ground } from '../src/world/terrain.ts';
@@ -11,12 +11,13 @@ import { buildTerrain, Ground } from '../src/world/terrain.ts';
 const DAYS = 60;
 
 test('the weather never jumps, and always has enough wind for a mill', () => {
+  const range = (k: keyof Air): number => Math.max(...Object.values(KINDS).map((a) => a[k]));
   let before = airAt(0);
   for (let h = 0.02; h < DAYS * 24; h += 0.02) {
     const now = airAt(h);
     for (const k of Object.keys(now) as (keyof Air)[]) {
       assert.ok(Number.isFinite(now[k]) && now[k] >= 0, `${k} at ${h}`);
-      assert.ok(Math.abs(now[k] - before[k]) < 0.08 * Math.max(1, KINDS.storm[k]), `${k} jumps at ${h.toFixed(2)}`);
+      assert.ok(Math.abs(now[k] - before[k]) < 0.08 * range(k), `${k} jumps at ${h.toFixed(2)}`);
     }
     assert.ok(now.wind > 0.27, `a dead calm at ${h}`);
     before = now;
@@ -31,6 +32,13 @@ test('it is dry most of the time, and every kind of weather comes round', () => 
   const wet = ((seen.get('rain') ?? 0) + (seen.get('storm') ?? 0)) / n;
   assert.ok(wet > 0.08 && wet < 0.35, `${wet}`);
   assert.equal(airAt(8.4).rain, 0, 'you land on a dry morning');
+});
+
+test('the journal never lets a storm come as a surprise', () => {
+  for (let i = 3; i < 2000; i++) {
+    if (spell(i) !== 'storm' || spell(i - 1) === 'storm') continue;
+    assert.match(forecast(i * SPELL - 1), /storm/, `spell ${i}, after ${spell(i - 1)}`);
+  }
 });
 
 test('rain only falls from thick cloud', () => {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { insideMill } from '../game/mill.ts';
+import { MILL } from '../world/layout.ts';
 import { G, makeMaterial } from './globals.ts';
 
 /** Drops fill a box that moves with the eye. Each keeps its own column of air, so walking passes through them. */
@@ -12,7 +12,7 @@ const VERTEX = /* glsl */ `
 out vec2 vAt; out float vFade; uniform float uSplash;
 void main(){ float id=float(gl_InstanceID); vec3 h=hash33(vec3(id*.731,id*.173,uSplash*9.+3.)); vec2 cell=h.xz*${f(BOX)};
   vec2 xz=mod(cell-uCamPos.xz,${f(BOX)})-${f(BOX / 2)}+uCamPos.xz; float dist=length(xz-uCamPos.xz);
-  if(hash11(id+.5)>uRain){ gl_Position=vec4(2.,2.,2.,1.); return; }
+  if(hash11(id+.5)>uRain||distance(xz,vec2(${f(MILL.x)},${f(MILL.z)}))<${f(MILL.outer)}){ gl_Position=vec4(2.,2.,2.,1.); return; }
   float ground=max(groundHeight(xz),uSeaLevel);
   if(uSplash<.5){ float speed=8.5+3.*h.y; float top=uCamPos.y-${f(HIGH / 2)}+mod(h.y*${f(HIGH)}-uTime*speed-uCamPos.y+${f(HIGH / 2)},${f(HIGH)});
     vec3 fall=normalize(vec3(uWind.x*uWind.z*5.,-speed,uWind.y*uWind.z*5.)); vec3 a=vec3(xz.x,top,xz.y),b=a+fall*(.34+.22*h.x); vec3 v=normalize(a-uCamPos); vec3 side=normalize(cross(fall,v))*(.0022+dist*.00055);
@@ -45,7 +45,7 @@ export class Rain {
     }
   }
 
-  update(eye: THREE.Vector3): void {
-    this.group.visible = G.uRain.value > 0.01 && !insideMill(eye.x, eye.z);
+  update(): void {
+    this.group.visible = G.uRain.value > 0.01;
   }
 }

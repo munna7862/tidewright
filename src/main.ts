@@ -71,7 +71,9 @@ async function main(): Promise<void> {
   const save = still ? null : loadSave();
   const game = new Game(canvas, terrain, QUALITY[settings.quality], save);
   game.keeping = !still;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) game.flashes = 0;
   game.engine.onLost = () => {
+    game.sound?.volume(0);
     title.classList.remove('gone');
     game.paused = true;
     game.input.active = false;

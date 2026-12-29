@@ -122,6 +122,7 @@ export class Sound {
     source.buffer = buffer;
     source.loop = true;
     source.loopStart = OVERLAP;
+    source.loopEnd = buffer.duration;
     const filter = this.filter(type, at, q);
     const gain = this.ctx.createGain();
     gain.gain.value = 0;
@@ -216,6 +217,9 @@ export class Sound {
   ): void {
     const s = this.ctx.createBufferSource();
     s.buffer = buffer;
+    s.loop = true;
+    s.loopStart = OVERLAP;
+    s.loopEnd = buffer.duration;
     const f = this.filter(type, hz, q);
     if (slideTo !== hz) {
       f.frequency.setValueAtTime(hz, at);

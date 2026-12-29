@@ -135,7 +135,7 @@ export class Engine {
     r.clear(true, true, false);
     r.render(this.scene, this.camera);
     this.post.adapt(this.gloom);
-    this.rain.update(this.camera.position);
+    this.rain.update();
     const wet = this.water.render(r, this.main, this.camera);
     this.post.render(r, wet.texture, wet.depthTexture!, this.camera);
   }

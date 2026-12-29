@@ -50,6 +50,8 @@ export class Game {
   time = 0;
   /** How fast the sun moves; 0 stops it. */
   clockRate = 1;
+  /** How strongly lightning lights the land; 0 for people who asked for less movement. */
+  flashes = 1;
   /** True while a menu or the journal is open: the world waits. */
   paused = true;
   /** Off when the page only shows fixed views, or when you have asked to begin again. */
@@ -171,7 +173,9 @@ export class Game {
     G.uWet.value = mood.wet;
     G.uHaze.value = air.haze;
     G.uMist.value.set(air.mist, 5, 24 + air.rain * 60, smoothstep(0.0022, 0.0045, air.mist + air.rain * 0.004));
-    G.uFlash.value.set(Math.cos(mood.flashAngle), Math.sin(mood.flashAngle), 0, mood.flash * 5);
+    // Eyes used to the dark would be blinded, so a stroke is weaker at night. It never lasts through a pause.
+    const flash = this.paused ? 0 : mood.flash * this.flashes * 2.6 * Math.min(1, 0.55 / this.engine.post.exposure);
+    G.uFlash.value.set(Math.cos(mood.flashAngle), Math.sin(mood.flashAngle), 0, flash);
     this.engine.gloom = smoothstep(0.45, 0.95, air.cover) * (1 - 0.45 * air.thunder);
   }
 

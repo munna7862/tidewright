@@ -110,6 +110,30 @@ try {
   });
   assert.ok(mill > 0.04, `the mill is not to be seen: ${mill}`);
 
+  // Render some weather to a buffer: it has to be heard, and must not hurt.
+  const loud = await page.evaluate(async () => {
+    const { Sound } = (window as unknown as { tidewright: { Sound: new (c: BaseAudioContext) => {
+      volume(v: number): void; thunder(near: number): void; update(dt: number, h: unknown, turn: number, speed: number, on: boolean): void;
+    } } }).tidewright;
+    const ctx = new OfflineAudioContext(2, 44100 * 4, 44100);
+    const sound = new Sound(ctx);
+    sound.volume(1);
+    sound.update(0.1, {
+      wind: 0.9, leaves: 0.5, surf: 0.6, surfSide: 0.3, river: 0, riverSide: 0, rain: 1, birds: 0, gulls: 0, crickets: 0,
+      mill: 0, millSide: 0, walls: 0,
+    }, 0, 0, false);
+    sound.thunder(1);
+    const heard = (await ctx.startRendering()).getChannelData(0);
+    let peak = 0;
+    let sum = 0;
+    for (const v of heard) {
+      peak = Math.max(peak, Math.abs(v));
+      sum += v * v;
+    }
+    return { peak, mean: Math.sqrt(sum / heard.length) };
+  });
+  assert.ok(loud.mean > 0.03 && loud.peak < 1, `the storm sounds wrong: ${JSON.stringify(loud)}`);
+
   // Pick up the wheel by the landing with the real key, then read the journal.
   await page.evaluate(() => {
     const { game } = (window as unknown as { tidewright: Handle }).tidewright;

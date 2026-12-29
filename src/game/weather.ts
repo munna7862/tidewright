@@ -84,8 +84,8 @@ export function forecast(hours: number): string {
   const soon = airAt(hours + SPELL * 0.75);
   const sky = now.thunder > 0.4 ? 'Thunder about' : now.rain > 0.05 ? 'Rain' : now.mist > 0.004 ? 'Fog'
     : now.cover > 0.7 ? 'Grey skies' : now.cover > 0.3 ? 'Fair skies' : 'Clear skies';
-  const turn = now.rain > 0.05 ? (soon.rain < 0.05 ? ', easing before long' : '')
-    : soon.thunder > 0.4 ? ', with a storm on the way' : soon.rain > 0.05 ? ', with rain on the way' : soon.mist > 0.006 ? ', with fog on the way' : '';
+  const turn = now.thunder < 0.4 && soon.thunder > 0.4 ? ', with a storm on the way' : now.rain > 0.05 ? (soon.rain < 0.05 ? ', easing before long' : '')
+    : soon.rain > 0.05 ? ', with rain on the way' : soon.mist > 0.006 ? ', with fog on the way' : '';
   return `${sky}${turn}.`;
 }
 
@@ -140,9 +140,9 @@ export class Mood {
       const near = hash2(n, 3, 3) ** 2;
       this.rolling.push({ due: 0.5 + (1 - near) * 5, near });
     }
-    // A stroke flickers: two or three quick returns down the same path.
     const t = this.sinceStroke;
-    this.flash = t > 0.9 ? 0 : Math.exp(-t * 9) + 0.8 * Math.exp(-(((t - 0.17) * 26) ** 2)) + 0.5 * Math.exp(-(((t - 0.36) * 17) ** 2));
+    // One swell of light that dies away, with no quick flicker: flicker can make people ill.
+    this.flash = t > 1.6 ? 0 : smoothstep(0, 0.05, t) * Math.exp(-t * 4.2);
     for (const r of this.rolling) r.due -= dt;
     if (this.rolling[0] && this.rolling[0].due <= 0) this.thunder = this.rolling.shift()!.near;
   }
