@@ -31,6 +31,8 @@ Then open the address it prints, normally http://localhost:5173.
 | Esc | Menu |
 | F3 | Frames per second |
 
+On a touch screen your left thumb walks, your right thumb looks around, and you tap the words that appear. It starts on Low there.
+
 If it runs slowly, choose a lower picture quality in the menu; Ultra is for strong graphics cards. The game also draws fewer pixels by itself when frames come late. It saves on its own, in your browser.
 
 A day lasts 24 minutes, and the weather changes every four or so: fair skies, grey ones, rain, fog, and now and then a storm. The journal tells you what is coming.

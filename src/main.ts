@@ -1,5 +1,6 @@
 import { Sound } from './audio/sound.ts';
 import { clockText, heavens } from './game/clock.ts';
+import { THUMB } from './game/input.ts';
 import { Game } from './game/game.ts';
 import { newLock, type LockState } from './game/lock.ts';
 import { newLight } from './game/light.ts';
@@ -34,14 +35,20 @@ export interface Shot {
   beam?: number;
   /** Sets up the lock: anything in its saved state. */
   lock?: Partial<LockState>;
+  /** How hard the water runs through its sluices. */
+  rush?: number;
   weather?: WeatherName;
 }
 
 const SETTINGS = 'tidewright.settings';
 interface Settings { quality: QualityName; mouse: number; volume: number }
 
+/** Whether fingers are the main way to point at this screen. */
+const byTouch = (): boolean => matchMedia('(pointer: coarse)').matches;
+
 function readSettings(): Settings {
-  const s: Settings = { quality: 'high', mouse: 1, volume: 0.7 };
+  // Phones and tablets have small graphics chips; whoever wants more can choose it.
+  const s: Settings = { quality: byTouch() ? 'low' : 'high', mouse: 1, volume: 0.7 };
   try {
     const raw = JSON.parse(localStorage.getItem(SETTINGS) ?? '{}') as Partial<Settings>;
     if (isQuality(raw.quality ?? null)) s.quality = raw.quality!;
@@ -97,7 +104,9 @@ async function main(): Promise<void> {
   const chart = new Chart(game.ground, $<HTMLCanvasElement>('chart'));
   const journal = $('journal');
 
-  const keys = 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, Tab opens your map.';
+  const touched = byTouch();
+  const keys = touched ? 'Your left thumb walks, and runs if it slides far. Your right thumb looks around. Tap the words that appear to do things.'
+    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, Tab opens your map.';
   note.textContent = keys;
   if (save) {
     begin.textContent = 'Go on';
@@ -156,6 +165,35 @@ async function main(): Promise<void> {
   };
 
   begin.addEventListener('click', () => open('play'));
+  if (touched) {
+    document.documentElement.classList.add('by-touch');
+    $('touch').hidden = false;
+    $('shut').hidden = false;
+    document.querySelector<HTMLElement>('.keys')!.hidden = true;
+    game.input.thumbs = true;
+    const prompt = $('prompt');
+    prompt.setAttribute('role', 'button');
+    prompt.tabIndex = 0;
+    game.input.asKey(prompt, 'KeyE');
+    game.input.asKey($('t-jump'), 'Space');
+    game.input.asKey($('t-wheel'), 'KeyQ');
+    for (const [id, what] of [['t-menu', 'menu'], ['t-map', 'journal']] as const) {
+      // While one finger walks, the browser makes no click for a second one.
+      $(id).addEventListener('pointerup', () => open(what));
+      $(id).addEventListener('click', (e) => e.detail === 0 && open(what));
+    }
+    $('shut').addEventListener('click', () => open('play'));
+    const ring = $('thumb');
+    game.input.onThumb = (at) => {
+      ring.hidden = !at;
+      if (!at) return;
+      ring.style.left = `${at.x}px`;
+      ring.style.top = `${at.y}px`;
+      const far = Math.max(1, Math.hypot(at.dx, at.dy) / THUMB);
+      (ring.firstElementChild as HTMLElement).style.transform = `translate(${at.dx / far}px, ${at.dy / far}px)`;
+    };
+    setInterval(() => ($('t-wheel').hidden = game.story.carried.length < 2), 500);
+  }
   let sure = false;
   $('fresh').addEventListener('click', () => {
     if (!sure) {
@@ -179,6 +217,7 @@ async function main(): Promise<void> {
       return;
     }
     keepSettings({ ...settings, quality: quality.value });
+    if (readSettings().quality === quality.value) return location.reload();
     const url = new URL(location.href);
     url.searchParams.set('quality', quality.value);
     location.replace(url);
@@ -188,10 +227,12 @@ async function main(): Promise<void> {
   const applyMouse = (): void => {
     settings.mouse = Number(mouse.value);
     game.input.sensitivity = 0.0022 * settings.mouse;
-    keepSettings(settings);
   };
   applyMouse();
-  mouse.addEventListener('input', applyMouse);
+  mouse.addEventListener('input', () => {
+    applyMouse();
+    keepSettings(settings);
+  });
 
   const volume = $<HTMLInputElement>('volume');
   volume.value = String(settings.volume);
@@ -255,6 +296,7 @@ async function main(): Promise<void> {
     game.mood.fixed = s.weather ?? 'fair';
     game.mood.wet = s.weather === 'rain' || s.weather === 'storm' ? 1 : 0;
     game.story.lock.sea = heavens(s.hours).sea;
+    game.story.lock.rush = s.rush ?? 0;
     game.step(0);
     const y = Math.max(game.ground.height(s.x, s.z), 0) + (s.up ?? 1.68);
     cam.position.set(s.x, y, s.z);

@@ -14,8 +14,15 @@
       <div id="dot"></div>
       <p id="arrival" aria-live="polite"></p>
       <p id="said" aria-live="polite"></p>
-      <p id="prompt"><kbd>E</kbd> <span id="prompt-text"></span></p>
+      <p id="prompt"><kbd id="prompt-key">E</kbd> <span id="prompt-text"></span></p>
       <p id="speed" hidden></p>
+      <div id="touch" hidden>
+        <div id="thumb" hidden><i></i></div>
+        <button id="t-menu">Menu</button>
+        <button id="t-map">Map</button>
+        <button id="t-wheel" hidden>Other wheel</button>
+        <button id="t-jump">Jump</button>
+      </div>
     </div>
 
     <section id="journal" class="sheet" hidden aria-label="Journal">
@@ -27,6 +34,7 @@
           <div id="aim"></div>
           <p id="carrying"></p>
           <p class="keys">Tab closes this.</p>
+          <button id="shut" hidden>Back to the island</button>
         </div>
       </div>
     </section>
@@ -49,7 +57,7 @@
                 <option value="ultra">Ultra</option>
               </select>
             </label>
-            <label>Mouse speed <input id="mouse" type="range" min="0.3" max="3" step="0.1" /></label>
+            <label>Look speed <input id="mouse" type="range" min="0.3" max="3" step="0.1" /></label>
             <label>Sound <input id="volume" type="range" min="0" max="1" step="0.05" /></label>
           </fieldset>
         </div>

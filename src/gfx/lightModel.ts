@@ -64,13 +64,20 @@ function tower(): Kit {
     const y = ((i + 0.5) / 17) * rise;
     if (y > deck - 0.05) break;
     k.turn('y', -a - Math.PI / 17, () => k.move(shaft + wide / 2, y - 0.09, 0, () => {
-      const f: Finish = { stuff: 'stone', tone: 0.45 + ((i * 7) % 5) * 0.05, sky: IN };
+      const f: Finish = { stuff: 'stone', tone: 0.6 + ((i * 7) % 5) * 0.06, sky: IN + 0.05 };
       // A tread is a wedge: narrow at the shaft and broad at the wall.
       const n = Math.tan(Math.PI / 17) * 1.04;
       const V = THREE.Vector3;
       const at = (r: number, s: number, h: number): THREE.Vector3 => new V(r - wide / 2, h, s * n * (r + shaft));
       const [p, q] = [0, wide];
       k.face([at(p, 1, 0.09), at(q, 1, 0.09), at(q, -1, 0.09), at(p, -1, 0.09)], f, i);
+      // The keeper painted the edges white, to find them in the dark; feet have worn the middle bare.
+      const paint: Finish = { stuff: 'limewash', tone: 0.95, sky: IN + 0.08 };
+      for (const [u, w] of [[p + 0.02, wide * 0.3], [wide * 0.68, q - 0.02]] as const) {
+        const edge = (r: number, off: number, h: number): THREE.Vector3 => at(r, -1, h).add(new V(0, 0, off));
+        k.face([edge(u, 0.075, 0.093), edge(w, 0.075, 0.093), edge(w, -0.003, 0.093), edge(u, -0.003, 0.093)], paint, i);
+        k.face([edge(w, -0.003, 0.05), edge(u, -0.003, 0.05), edge(u, -0.003, 0.093), edge(w, -0.003, 0.093)], paint, i);
+      }
       k.face([at(p, -1, -0.12), at(q, -1, -0.12), at(q, 1, -0.12), at(p, 1, -0.12)], { ...f, tone: 0.3 }, i);
       k.face([at(q, -1, -0.12), at(p, -1, -0.12), at(p, -1, 0.09), at(q, -1, 0.09)], f, i);
       k.face([at(p, 1, -0.12), at(q, 1, -0.12), at(q, 1, 0.09), at(p, 1, 0.09)], f, i);
