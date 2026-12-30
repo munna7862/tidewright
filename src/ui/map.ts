@@ -31,7 +31,7 @@ function drawChart(ground: Ground): HTMLCanvasElement {
         const k = light * (contour && y > 3 ? 0.84 : 1);
         [r, g, b] = [r * k, g * k, b * k];
         if (above[i]! < 0 || row[i + 1]! < 0) [r, g, b] = [84, 66, 48];
-        if (ground.mask(i * step - HALF, j * step - HALF, 0) > 0.5) [r, g, b] = [146, 92, 58];
+        if (ground.mask(i * step - HALF, j * step - HALF, 0) > 0.3) [r, g, b] = [118, 58, 32];
       }
       image.data.set([r, g, b, 255], (j * SIZE + i) * 4);
     }

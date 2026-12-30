@@ -301,6 +301,7 @@ export class Game {
   /** Hands the weather to everything that draws it. */
   private weather(dt: number): void {
     const { mood } = this;
+    mood.coax = this.story.wantsWind;
     mood.step(dt, this.hours);
     const { air } = mood;
     const [x, z] = [Math.cos(mood.angle), Math.sin(mood.angle)];
@@ -342,6 +343,16 @@ export class Game {
     if (deed && (deed.hold ? input.held('KeyE') : input.took('KeyE'))) {
       deed.act(dt);
       if (!deed.hold) this.sound?.knock();
+    }
+    if (story.swing) {
+      // You walk the winch round, so you go with the pole.
+      const p = this.player;
+      const [c, s] = [Math.cos(story.swing), Math.sin(story.swing)];
+      const [rx, rz] = [p.x - MILL.x, p.z - MILL.z];
+      p.x = MILL.x + rx * c - rz * s;
+      p.z = MILL.z + rx * s + rz * c;
+      p.yaw = wrapAngle(p.yaw - story.swing);
+      story.swing = 0;
     }
     for (const t of story.tell.splice(0)) {
       this.watcher?.say(t.text, t.good);

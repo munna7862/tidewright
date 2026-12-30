@@ -79,4 +79,6 @@ export const VIEWS: Record<string, Shot> = {
   'merrow-dial': { x: 417, z: 1029.5, at: [420, 9.7, 1038], hours: 16 },
   'merrow-far': { x: 40, z: 676, at: [420, 14, 1040], up: 1.7, hours: 9.5 },
   'merrow-staff': { x: 405, z: 1003, at: [402, 0.6, 991], hours: 10 },
+  'mill-beam': { x: -419.2, z: 350.0, at: [-419.7, 55.3, 351.6], up: 1.7, hours: 10 },
+  'mill-door': { x: -411.5, z: 357.0, at: [-415, 54.6, 355], hours: 11 },
 };
