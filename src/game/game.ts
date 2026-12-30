@@ -404,7 +404,7 @@ export class Game {
     homestead.aimPegs(this.player.x, this.player.z, this.player.yaw);
     this.sleep(dt);
     if (!input.held('KeyE')) this.grip = this.press = null;
-    const deed = this.reach();
+    const deed = this.nap === null ? this.reach() : null;
     if (deed?.id !== this.grip) this.grip = null;
     this.watcher?.offer(deed?.label ?? null);
     const fresh = input.took('KeyE');

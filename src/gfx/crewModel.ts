@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BENCH } from '../game/boat.ts';
 import type { Crew, Person, Who } from '../game/crew.ts';
+import { HOUSE } from '../game/homes.ts';
 import { Part } from './craft.ts';
 import { Figure, IDLE, type Doing } from './figure.ts';
 import { Kit, type Finish } from './kit.ts';
@@ -80,7 +81,7 @@ export class CrewModel {
       ...IDLE, stride: b.stride, speed: this.speed, act: mate.act, phase: mate.phase, carry: mate.logs > 0, swimming: b.swimming, look: this.glance(mate, eye),
     };
     if (boat) f.stand(dt, BENCH.x, 0.26, BENCH.z, -Math.PI / 2, doing, boat);
-    else f.stand(dt, b.x, b.y, b.z, b.yaw, doing);
+    else f.stand(dt, b.x, b.y + (mate.act === 'sit' ? HOUSE.stool.tall : 0), b.z, b.yaw, doing);
     const near = Math.hypot(b.x - eye.x, b.z - eye.z) < 120;
     const act = near ? mate.act : 'none';
     const held = (part: Part, on: boolean, m: () => THREE.Matrix4): void => part.put(on ? m() : null);

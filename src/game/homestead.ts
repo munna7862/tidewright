@@ -20,6 +20,8 @@ export const newHomestead = (): HomesteadState => ({ axe: false, stores: { wood:
 /** How many houses one island can carry. */
 export const MOST_HOMES = 12;
 
+const { w: W, d: D } = HOUSE;
+
 /** Lengths of vine in a rope, and seconds to twist one. */
 export const VINES_A_ROPE = 2;
 const TWIST = 1.3;
@@ -229,16 +231,21 @@ export class Homestead {
       const piece = PIECES[h.built]!;
       const lack = this.lacks(h);
       const cost = [piece.wood && `${piece.wood} wood`, piece.rope && `${piece.rope} rope`].filter(Boolean).join(', ');
-      list.push({
-        id: 'build', ...outward(h, piece.at[0], piece.at[2]), y: h.y + piece.at[1], near: 6.4, tall: 6, hold: !lack,
+      const work = {
+        id: 'build', near: 6.4, tall: 6, hold: !lack,
         label: lack ?? `Hold to put up the ${piece.name}  (${cost})`,
-        act: (dt) => {
+        act: (dt: number) => {
           if (lack) return this.say(piece.wood > this.stores.wood ? 'More logs are needed. Fell a tree, and pick up what it leaves.' : 'The frame is lashed with rope. Pull down flowering vines, and twist them at the post.');
           this.build(h, dt);
           this.busy = { with: 'hammer', phase: ((this.toil.get(h) ?? 0) / 0.43) % 1 };
           this.work.fresh = true;
         },
-      });
+      };
+      list.push({ ...work, ...outward(h, piece.at[0], piece.at[2]), y: h.y + piece.at[1] });
+      // Looking at any part of the house will do, when there is nothing else to look at.
+      for (const [a, y, b] of [[0, 1.1, 0], [-W, 1.1, 0], [W, 1.1, 0], [0, 1.1, D], [0, 1.1, -D]] as const) {
+        list.push({ ...work, last: true, ...outward(h, a, b), y: h.y + y });
+      }
       const post = outward(h, HOUSE.post.x, HOUSE.post.z);
       this.ropePost(list, 'site', post.x, NaN, post.z);
       return;
@@ -246,7 +253,7 @@ export class Homestead {
     if (!within(h, x, z, -0.1)) return;
     const night = this.hours % 24 > 17 || this.hours % 24 < 6;
     list.push({
-      id: 'bed', ...outward(h, HOUSE.bed.x, HOUSE.bed.z), y: h.y + 0.6, near: 2.4, label: night ? 'Sleep until morning' : 'Rest until the evening',
+      id: 'bed', ...outward(h, HOUSE.bed.x, HOUSE.bed.z), y: h.y + 0.6, near: 2.4, aim: 0.82, label: night ? 'Sleep until morning' : 'Rest until the evening',
       act: () => {
         const day = Math.floor(this.hours / 24) * 24;
         this.wake = night ? (this.hours % 24 > 17 ? day + 24 : day) + 6.5 : day + 18.5;
@@ -261,7 +268,7 @@ export class Homestead {
     const { woods, stores } = this;
     if (!this.axe) {
       list.push({
-        id: 'axe', x: BLOCK.x, y: NaN, z: BLOCK.z, near: 2.6, label: 'Take the axe',
+        id: 'axe', x: BLOCK.x, y: NaN, z: BLOCK.z, near: 2.6, aim: 0.68, label: 'Take the axe',
         act: () => {
           this.axe = true;
           this.say('A good axe, and still sharp. The nearest trees stand in the little wood north-east of the bay.');
@@ -270,9 +277,9 @@ export class Homestead {
     }
     woods.near(x, z, 3.6, (t) => this.treeDeeds(list, t, x, z));
     for (const p of woods.piles) {
-      if (Math.hypot(p.x - x, p.z - z) > 3.2) continue;
+      if (Math.hypot(p.x - x, p.z - z) > 4.2) continue;
       list.push({
-        id: `logs-${p.x.toFixed(1)},${p.z.toFixed(1)}`, x: p.x, y: NaN, z: p.z, near: 3, tall: 5, label: `Pick up ${p.logs} logs`,
+        id: `logs-${p.x.toFixed(1)},${p.z.toFixed(1)}`, x: p.x, y: NaN, z: p.z, near: 4, tall: 5, label: `Pick up ${p.logs} logs`,
         act: () => this.gain('wood', woods.take(p)),
       });
     }

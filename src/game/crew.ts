@@ -66,7 +66,7 @@ const PACE = 0.75;
 
 const LINES: Record<Who, Record<string, readonly string[]>> = {
   juno: {
-    hello: ['There you are. I am Juno. The mill, the light and the lock can wait a morning: this island needs a house, and I brought a rule and an axe.'],
+    hello: ['There you are. I am Juno. The mill, the light and the lock can wait a morning: this island needs a house. I brought a rule to measure with, and an axe stands in the block by the landing.'],
     measure: ['Measure first. Then cut.', 'Four metres, give or take a beetle.', 'The rule says yes.', 'Straight enough. Mind your toes.', 'I measure so that we only cut once.'],
     fell: ['There she goes!', 'Stand clear!', 'Good timber, that.'],
     haul: ['I have these.', 'Logs coming through.', 'Heavier than they looked.'],
@@ -77,7 +77,9 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     along: ['Coming.', 'Lead on.'],
     stay: ['I will be here.', 'Take your time. I like the view.'],
     boat: ['Room for two. I will watch the bow.'],
-    morning: ['Morning. The kettle is on.'],
+    morning: ['Morning. The kettle is on.', 'You slept through the best of the sunrise.'],
+    inside: ['Boots off. We have a floor now.', 'I will sit by the fire a while.'],
+    last: ['The bed and the hearth are yours to put in. You lit this idea, you light the fire.'],
     first: ['You lay the first beam. Then I know you mean it.'],
     bare: ['I see nothing we need near here. Shall we look further off together?'],
   },
@@ -94,6 +96,8 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     stay: ['I will keep an eye on things.'],
     boat: ['I will sit still, I promise.'],
     morning: ['Morning. Slept like a log pile.'],
+    inside: ['Dry feet. I like it here.'],
+    last: ['Hearth and bed left. That part is yours.'],
     first: ['First beam is yours. Say when.'],
     bare: ['Nothing left to cut round here. We need to look further.'],
   },
@@ -128,6 +132,10 @@ export class Crew {
   /** Seconds in deep water or on a way that leads nowhere. */
   private bother = 0;
   private clock = 0;
+  /** It has been said that the stores belong to both. */
+  private shared = false;
+  /** Has come in and sat down, this visit. */
+  private settled = false;
 
   constructor(world: Footing, stead: Homestead, at: { x: number; z: number; yaw: number; y?: number }, state: CrewState) {
     this.world = world;
@@ -217,7 +225,7 @@ export class Crew {
   deeds(): Deed[] {
     const { mate } = this;
     const b = mate.body;
-    if (this.sailing) return [];
+    if (this.sailing || this.walled(b.x, b.z)) return [];
     const name = NAMES[mate.who];
     return [{
       id: 'mate', x: b.x, y: b.y + 1.3, z: b.z, near: 2.6, faint: true,
@@ -232,6 +240,12 @@ export class Crew {
         this.waving = 0;
       },
     }];
+  }
+
+  /** Whether a house wall stands between you and a spot. */
+  private walled(x: number, z: number): boolean {
+    const y = this.you.body;
+    return this.stead.homes.some((h) => h.built >= HAS.front && within(h, x, z) !== within(h, y.x, y.z));
   }
 
   private greet(): void {
@@ -270,6 +284,11 @@ export class Crew {
     if (!h) return null;
     // The first beam is yours to lay: until then the pegs can still be moved.
     if (!stead.lacks(h)) {
+      // And so is the last piece, which makes it a home.
+      if (h.built === PIECES.length - 1) {
+        this.say('last');
+        return null;
+      }
       if (h.built > 0) return { kind: 'build', home: h };
       this.say('first');
     }
@@ -319,7 +338,7 @@ export class Crew {
     if (job.kind === 'vine') return !woods.hangs(job.tree);
     if (job.kind === 'rope') return stores.vine < VINES_A_ROPE;
     if (job.kind === 'deliver') return this.mate.logs === 0;
-    return this.stead.lacks(job.home) !== null || job.home.built >= PIECES.length;
+    return this.stead.lacks(job.home) !== null || job.home.built >= PIECES.length - 1;
   }
 
   step(dt: number, around: Around): void {
@@ -373,10 +392,10 @@ export class Crew {
     const { you, mate } = this;
     const b = mate.body;
     if (this.bother < 12 && this.seen(b.x, b.z)) return false;
-    const h = this.site;
+    const h = this.site ?? this.home();
     const to = h ? { ...outward(h, 0.8, 6.5), y: h.y } : you.body;
     if (!h && (you.body.swimming || !you.body.grounded)) return false;
-    const p = this.near(to.x, to.z, 0, this.world.height(to.x, to.z, to.y + 0.5));
+    const p = this.near(to.x, to.z, h ? h.turn + Math.PI : 0, this.world.height(to.x, to.z, to.y + 0.5));
     b.put(p.x, this.world.height(p.x, p.z, to.y + 1), p.z);
     this.bother = 0;
     this.forget();
@@ -438,6 +457,13 @@ export class Crew {
       const inLine = Math.abs(p.x - HOUSE.door.x) < 0.3;
       const [inner, outer] = [outward(h, HOUSE.door.x, HOUSE.d - 0.75), outward(h, HOUSE.door.x, HOUSE.d + 3.3)];
       if (here) return inLine ? outer : inner;
+      // Behind or beside the house, the way goes round its corners.
+      if (p.z < HOUSE.d + 0.5) {
+        const side = (p.x < 0 ? -1 : 1) * (HOUSE.w + 1.6);
+        if (Math.abs(p.x) < HOUSE.w + 0.9) {
+          if (p.z < 0) return outward(h, side, -HOUSE.d - 1.2);
+        } else return outward(h, side, HOUSE.d + 3.3);
+      }
       // Outside: to the foot of the steps first, then up.
       return inLine && p.z > HOUSE.d ? inner : outer;
     }
@@ -514,9 +540,18 @@ export class Crew {
     if (mate.act !== 'wave') mate.act = 'none';
     if (this.order === 'stay') {
       this.still(dt);
-      if (far < 12) this.face(y.x, y.z, dt);
+      // Whoever was asked to wait on the stool stays sitting there.
+      const seat = this.stead.homes.some((h) => {
+        const p = inward(h, b.x, b.z);
+        return h.built >= HAS.inside && Math.hypot(p.x - HOUSE.stool.x, p.z - HOUSE.stool.z) < 0.35;
+      });
+      if (seat) mate.act = 'sit';
+      else if (far < 12) this.face(y.x, y.z, dt);
       return;
     }
+    const home = this.home();
+    if (home && !y.swimming) return this.warm(home, dt);
+    this.settled = false;
     // Towers have no room for two, and nobody follows you into deep water.
     const apart = insideMill(y.x, y.z) || Math.hypot(y.x - LIGHT.x, y.z - LIGHT.z) < 5.5 || y.swimming || Math.abs(y.y - this.world.height(y.x, y.z, -1e6)) > 2.5;
     this.lost = far > 34 || way.tries > 3 ? this.lost + dt : 0;
@@ -546,6 +581,25 @@ export class Crew {
     const quick = Math.hypot(y.vx, y.vz) > 3.6 || far > 9;
     this.go('you', y.x, y.z, 2.8, dt, quick);
     if (apart && this.trouble(b.yaw) > 6) this.still(dt);
+  }
+
+  /** In your own house a companion sits down by the fire. */
+  private warm(h: HomeState, dt: number): void {
+    const { you, mate } = this;
+    const b = mate.body;
+    const seat = outward(h, HOUSE.stool.x, HOUSE.stool.z);
+    const taken = Math.hypot(you.body.x - seat.x, you.body.z - seat.z) < 0.75;
+    const to = taken ? outward(h, 0.1, -0.9) : seat;
+    if (!this.go(taken ? 'floor' : 'fire', to.x, to.z, 0.3, dt)) return;
+    const fire = outward(h, HOUSE.hearth.x, HOUSE.hearth.z);
+    this.face(fire.x, fire.z, dt);
+    if (!taken) {
+      [b.x, b.z] = [seat.x, seat.z];
+      mate.act = 'sit';
+    }
+    if (this.settled) return;
+    this.settled = true;
+    this.say('inside');
   }
 
   /** Goes where the work is and does it. */
@@ -608,6 +662,10 @@ export class Crew {
       if (!lostWay && !this.go('stack', p.x, p.z, 1.3, dt)) return;
       if (!start('lift', 0.8)) return;
       stead.gain('wood', mate.logs);
+      if (!this.shared) {
+        this.shared = true;
+        this.tell.push({ text: `${NAMES[mate.who]} has stacked ${mate.logs} logs by the house. What either of you gathers is for both.` });
+      }
       woods.noises.push({ noise: 'knock', x: b.x, z: b.z });
       mate.logs = 0;
       return this.forget();
@@ -640,14 +698,15 @@ export class Crew {
     this.forget();
   }
 
-  /** After a night: the companion is up before you, out in front of the house. */
+  /** After a night: the companion is up before you, by the fire. */
   wake(h: HomeState | null): void {
     const { mate } = this;
     this.forget();
     if (!h || this.order === 'stay') return;
-    const p = outward(h, HOUSE.door.x + 1.9, HOUSE.d + 2.6);
-    mate.body.put(p.x, this.world.height(p.x, p.z, h.y + 0.5), p.z);
+    const p = outward(h, HOUSE.stool.x, HOUSE.stool.z);
+    mate.body.put(p.x, h.y, p.z);
     this.quiet = 0;
+    this.said.delete('morning');
     this.say('morning');
   }
 

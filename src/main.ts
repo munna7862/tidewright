@@ -52,9 +52,9 @@ export interface Shot {
   /** The axe is in your hands, this far through a stroke. */
   chopping?: number;
   /** People to look at: who, where, which way they face, and what they do. */
-  people?: readonly { who: Who; x: number; z: number; yaw: number; doing?: Partial<Doing> }[];
-  /** A house: where, its turn, and how many pieces stand. With `pegs` it is only being thought of. */
-  house?: { x: number; z: number; turn: number; built: number; pegs?: boolean };
+  people?: readonly { who: Who; x: number; z: number; y?: number; yaw: number; doing?: Partial<Doing> }[];
+  /** A house: where, its turn, and how many pieces stand. With `pegs` it is only being thought of; `toil` is work done on the next piece. */
+  house?: { x: number; z: number; turn: number; built: number; pegs?: boolean; toil?: number };
 }
 
 const SETTINGS = 'tidewright.settings';
@@ -342,7 +342,7 @@ async function main(): Promise<void> {
       });
     }
     if (s.house) {
-      const { x, z, turn, built, pegs } = s.house;
+      const { x, z, turn, built, pegs, toil } = s.house;
       const h = game.homestead;
       h.homes.length = 0;
       h.pegging = { spin: 0 };
@@ -350,6 +350,7 @@ async function main(): Promise<void> {
       if (h.site!.why) console.warn(h.site!.why);
       if (!pegs) {
         h.homes.push({ x, z, y: h.site!.y, turn, built });
+        if (toil) h.toil.set(h.homes[0]!, toil);
         h.stores.wood = 20;
         h.pegging = h.site = null;
       }
@@ -383,7 +384,7 @@ async function main(): Promise<void> {
       const f = (sitters[i] ??= { juno: new Figure('juno'), tam: new Figure('tam') })[p.who];
       game.engine.built.add(f.mesh);
       game.engine.builtShadows.add(f.shadow);
-      f.stand(0, p.x, game.ground.height(p.x, p.z), p.z, p.yaw, { ...IDLE, ...p.doing });
+      f.stand(0, p.x, p.y ?? game.ground.height(p.x, p.z), p.z, p.yaw, { ...IDLE, ...p.doing });
     });
     if (s.chopping !== undefined) {
       cam.updateMatrixWorld();

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, damp } from '../core/math.ts';
 import { makeRng } from '../core/noise.ts';
-import { DONE, HAS, HOUSE, inward, outward, PIECES, roofed, within, type HomeState } from '../game/homes.ts';
+import { DONE, HAS, HOUSE, inward, outward, PIECES, roofed, TOIL, within, type HomeState } from '../game/homes.ts';
 import type { Homestead } from '../game/homestead.ts';
 import type { Ground } from '../world/terrain.ts';
 import { Copies, Part } from './craft.ts';
@@ -141,7 +141,7 @@ function hearthAndBed(k: Kit, sky: number): void {
   soft(0.37, bz - 0.3, bz + 1.0, 0.97, 0.2, 0.05);
   soft(0.48, bz - 0.82, bz - 0.46, 0.6, 0.13, 0.9);
   // A stool, a rug before the fire, and an oar over the bed, because this is an island.
-  k.move(1.2, 0, 0.75, () => {
+  k.move(HOUSE.stool.x, 0, HOUSE.stool.z, () => {
     k.move(0, 0.42, 0, () => k.drum(0.19, 0, 0.05, 14, timber(0.75, sky)));
     for (let i = 0; i < 3; i++) k.turn('y', i * 2.09, () => k.beam([0.09, 0.43, 0], [0.18, 0, 0], 0.035, 0.035, timber(0.5, sky)));
   });
@@ -211,8 +211,9 @@ function piece(k: Kit, id: string, sky: number): void {
       side(x - half, x + half, y0, y1, z, true);
       const mid = (y0 + y1) / 2;
       const s = Math.sign(z);
-      k.box(x, mid, z, half * 2, y1 - y0, 0.02, { stuff: 'glass', glow: 2.2 });
-      k.box(x, mid, z - s * 0.025, half * 2, y1 - y0, 0.01, { stuff: 'glass', sky: 0.42, glow: 0.4 });
+      // The glass shows only from outside. From the room you look straight through it.
+      const glass = [[-half, y0], [half, y0], [half, y1], [-half, y1]].map(([a, b]) => new THREE.Vector3(x + a!, b!, z));
+      k.face(s > 0 ? glass : glass.reverse(), { stuff: 'glass', glow: 2.2 });
       k.box(x, mid, z + s * 0.02, 0.04, y1 - y0, 0.03, { stuff: 'paint', tone: 0.9 });
       k.box(x, mid, z + s * 0.02, half * 2, 0.04, 0.03, { stuff: 'paint', tone: 0.9 });
       // Shutters, folded back against the wall.
@@ -274,7 +275,7 @@ function stage(built: number): THREE.BufferGeometry {
   return g;
 }
 
-interface View { home: HomeState; built: number; body: Part; door: Part; swing: number; rising: { part: Part; t: number } | null }
+interface View { home: HomeState; built: number; body: Part; door: Part; swing: number; rising: { part: Part; full: number } | null }
 
 /** Every house on the island, the pegs in your hands, and the fire in the hearth. */
 export class HomeModel {
@@ -343,9 +344,11 @@ export class HomeModel {
   update(dt: number, stead: Homestead, engine: Engine, people: readonly { x: number; y: number; z: number }[]): void {
     const eye = engine.camera.position;
     const { site } = stead;
-    this.good.put(site && !site.why ? HomeModel.place(site) : null);
+    // Pegs stay in the ground until the first beams lie there.
+    const laid = stead.homes.find((h) => h.built === 0);
+    this.good.put(site ? (site.why ? null : HomeModel.place(site)) : laid ? HomeModel.place(laid) : null);
     this.bad.put(site?.why ? HomeModel.place(site) : null);
-    for (const h of stead.homes) this.show(this.views.find((v) => v.home === h) ?? this.view(h), dt, eye, people);
+    for (const h of stead.homes) this.show(this.views.find((v) => v.home === h) ?? this.view(h), dt, eye, people, (stead.toil.get(h) ?? 0) / TOIL);
     this.yard(stead);
     const near = [...stead.homes].sort((a, b) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(b.x - eye.x, b.z - eye.z));
     const four = (v: THREE.Vector4, h: HomeState | undefined): void => {
@@ -363,33 +366,28 @@ export class HomeModel {
     this.warm(near.filter((h) => h.built === DONE), engine);
   }
 
-  private show(v: View, dt: number, eye: THREE.Vector3, people: readonly { x: number; y: number; z: number }[]): void {
+  private show(v: View, dt: number, eye: THREE.Vector3, people: readonly { x: number; y: number; z: number }[], done: number): void {
     const { home: h } = v;
     const m = HomeModel.place(h);
     const far = Math.hypot(h.x - eye.x, h.z - eye.z);
     if (h.built !== v.built) {
-      // The new piece comes down into its place, and then becomes part of the house.
-      if (h.built === v.built + 1 && dt > 0) {
-        const k = new Kit();
-        piece(k, PIECES[v.built]!.id, h.built >= HAS.roof ? 0.44 : 1);
-        const part = new Part(k, 'new piece');
-        this.settle(v);
-        this.group.add(part.mesh);
-        this.shadows.add(part.shadow);
-        v.rising = { part, t: 0 };
-      } else {
-        this.settle(v);
-        v.body.reshape(stage(h.built));
-      }
+      this.settle(v);
       v.built = h.built;
+      v.body.reshape(stage(h.built));
+    }
+    if (done > 0 && h.built < DONE && !v.rising) {
+      const k = new Kit();
+      piece(k, PIECES[h.built]!.id, h.built + 1 >= HAS.roof ? 0.44 : 1);
+      const part = new Part(k, 'piece going up');
+      this.group.add(part.mesh);
+      this.shadows.add(part.shadow);
+      v.rising = { part, full: part.mesh.geometry.index!.count };
     }
     if (v.rising) {
-      v.rising.t += dt;
-      const t = clamp(v.rising.t / 0.5);
-      if (t >= 1) {
-        this.settle(v);
-        v.body.reshape(stage(v.built));
-      } else v.rising.part.put(m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.7 * (1 - t) ** 2, 0)));
+      // Board after board, as the work goes on. A board is a box of twelve triangles.
+      const { part, full } = v.rising;
+      part.mesh.geometry.setDrawRange(0, Math.ceil((full * clamp(done)) / 36) * 36);
+      part.put(m);
     }
     v.body.put(h.built === 0 || far > 1600 ? null : m);
     if (h.built === 0) v.body.put(null);
