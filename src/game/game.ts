@@ -8,6 +8,7 @@ import { G } from '../gfx/globals.ts';
 import { makeLandmarks } from '../gfx/landmarks.ts';
 import { LightModel } from '../gfx/lightModel.ts';
 import { BoatModel } from '../gfx/boatModel.ts';
+import { DialModel } from '../gfx/dialModel.ts';
 import { LockModel } from '../gfx/lockModel.ts';
 import { LANTERN, MillModel } from '../gfx/millModel.ts';
 import { LOCK, MILL, PASTURES, place } from '../world/layout.ts';
@@ -50,6 +51,7 @@ export class Game {
   readonly lightModel: LightModel;
   readonly lockModel: LockModel;
   readonly boatModel = new BoatModel();
+  readonly dialModel: DialModel;
   private waters!: Waters;
   private seated = false;
   readonly flocks: Flock[];
@@ -94,8 +96,9 @@ export class Game {
     lightSolids(this.solids);
     lockSolids(this.solids, this.story.lock);
     this.lockModel = new LockModel((x, z) => this.ground.height(x, z));
-    this.engine.built.add(this.lockModel.group, this.boatModel.group);
-    this.engine.builtShadows.add(this.lockModel.shadows, this.boatModel.shadows);
+    this.dialModel = new DialModel(this.ground, this.solids);
+    this.engine.built.add(this.lockModel.group, this.boatModel.group, this.dialModel.group);
+    this.engine.builtShadows.add(this.lockModel.shadows, this.boatModel.shadows, this.dialModel.shadows);
     this.engine.water.addSheet(this.lockModel.water);
     // Beams are light in the air, so they come after everything else.
     const land = {
@@ -153,7 +156,7 @@ export class Game {
       version: 1, hours: this.hours, x: this.player.x, y: this.player.y, z: this.player.z, yaw: this.player.yaw,
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
       found: this.story.found, bag: this.story.bag, light: this.story.light.state,
-      lock: this.story.lock.state, boat: this.story.boat.state,
+      lock: this.story.lock.state, boat: this.story.boat.state, dial: this.story.dial.state,
     };
   }
 
@@ -222,6 +225,7 @@ export class Game {
     }
     this.millModel.update(this.story.mill, this.story.taken, G.uNight.value);
     this.life.update(this.flocks, this.engine.post.exposure);
+    this.dialModel.update(this.story.dial);
     this.boatModel.update(this.story.boat, this.time);
     this.lockModel.update(this.story.lock, this.story.found, this.time);
     this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);

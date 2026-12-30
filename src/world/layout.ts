@@ -25,6 +25,7 @@ export const PLACES: readonly Place[] = [
   { id: 'tarn', name: 'Lantern Tarn', x: 168, z: -96, radius: 110 },
   { id: 'summit', name: 'Old Skerrow', x: -9, z: -356, radius: 60 },
   { id: 'stones', name: 'The Reckoners', x: -486, z: -300, radius: 60 },
+  { id: 'merrow', name: 'Merrow Rock', x: 420, z: 1040, radius: 62 },
   { id: 'pines', name: 'Hollin Wood', x: 470, z: -250, radius: 130 },
 ];
 
@@ -51,6 +52,7 @@ export const PADS: readonly Pad[] = [
   { x: 40, z: 660, y: 2.6, inner: 16, outer: 60 },
   { x: 520, z: 470, y: 2.4, inner: 34, outer: 90, bare: 16 },
   { x: -486, z: -300, y: 92, inner: 20, outer: 80 },
+  { x: 420, z: 1040, y: 6.5, inner: 7, outer: 26, bare: 3.4 },
 ];
 
 export const TARN = { x: 168, z: -96, radius: 74, level: 62, depth: 11 } as const;
@@ -142,6 +144,9 @@ export const PASTURES = [{ x: -20, z: 524, count: 9 }, { x: -505, z: 284, count:
 /** The Reckoners: nine standing stones around a flat one. */
 export const STONES = { x: -486, z: -300, radius: 11.5, count: 9 } as const;
 export const BOAT = { x: 50, z: 666, turn: 0.55 } as const;
+
+/** Merrow Rock, out in the southern sea: a dial that tells the tide, and a staff in the water to set it by. */
+export const MERROW = { x: 420, z: 1040, staff: { x: 402, z: 991 } } as const;
 
 /** The landing stage: planks on piles, out to where a boat floats at any tide. */
 export const JETTY = { y: 1.55, x0: 60.9, z0: 684, x1: 63.1, z1: 724 } as const;

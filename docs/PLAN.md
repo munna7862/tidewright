@@ -49,6 +49,7 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 10. Touch controls.
 11. A way to every place the story sends you, proved by a scripted player who finishes the game.
 12. A small sailing boat, with a landing stage in the bay and a berth at the quay.
+13. Merrow Rock, a small island to sail to, with a dial that tells the tide.
 
 ### Growing it into a bigger open world
 

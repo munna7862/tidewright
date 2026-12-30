@@ -48,6 +48,19 @@ export function heavens(hours: number): Heavens {
   };
 }
 
+/** When the sea next stands lowest and highest after `hours`. */
+export function nextTides(hours: number): { low: number; high: number } {
+  const step = 0.05;
+  const at = (h: number): number => heavens(h).sea;
+  let [low, high] = [NaN, NaN];
+  for (let h = hours + step; Number.isNaN(low) || Number.isNaN(high); h += step) {
+    const [a, b, c] = [at(h - step), at(h), at(h + step)];
+    if (Number.isNaN(low) && b <= a && b < c) low = h;
+    if (Number.isNaN(high) && b >= a && b > c) high = h;
+  }
+  return { low, high };
+}
+
 export function clockText(hours: number): string {
   const minutes = Math.floor((((hours % 24) + 24) % 24) * 60);
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;

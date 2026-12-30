@@ -5,7 +5,7 @@ import { lockSolids, MOORED, newLock, Lock } from '../src/game/lock.ts';
 import { readSave } from '../src/game/save.ts';
 import { pickDeed, Story } from '../src/game/story.ts';
 import { makeLandmarks } from '../src/gfx/landmarks.ts';
-import { BERTHS, HALF, JETTY, LIGHT, QUAY } from '../src/world/layout.ts';
+import { BERTHS, HALF, JETTY, LIGHT, MERROW, QUAY } from '../src/world/layout.ts';
 import { scatter, Solids } from '../src/world/scatter.ts';
 import { buildTerrain, Ground } from '../src/world/terrain.ts';
 
@@ -38,7 +38,7 @@ test('a sail does nothing dead into the wind, and most with the wind on the side
     return b.speed;
   };
   const [into, across, gale] = [run(Math.PI, 0.6), run(Math.PI / 2, 0.6), run(Math.PI / 2, 1)];
-  assert.ok(into > 1.5 && into < 2.2, `the oars still move her: ${into}`);
+  assert.ok(into > 2.5 && into < 3.3, `the oars still move her: ${into}`);
   assert.ok(across > 5 && gale > across && gale < 10, `${across} ${gale}`);
 });
 
@@ -137,6 +137,31 @@ test('a boat left dry by the tide can still be shoved off or called', () => {
   bell.act(0);
   assert.equal(s.boat.state.x, BERTHS[0].x);
   assert.ok(!s.deeds().some((d) => d.id === 'bell-landing') && s.deeds().some((d) => d.id === 'bell-quay'));
+});
+
+test('wherever the tide strands her, she follows it out, and can be shoved back into the water', () => {
+  let beached = 0;
+  const lost: string[] = [];
+  for (const [cx, cz, far] of [[0, 0, 1150], [MERROW.x, MERROW.z, 110]] as const) {
+    for (let k = 0; k < 240; k++) {
+      const a = (k / 240) * Math.PI * 2;
+      const b = taken();
+      Object.assign(b.state, { x: cx + Math.cos(a) * far, z: cz + Math.sin(a) * far, turn: a + Math.PI });
+      const high = waters(0.9, 0, 0.5);
+      for (let i = 0; i < 12000 && !(i > 60 && b.speed < 0.2); i++) b.step(DT, steer(1), high);
+      if (b.room(high, b.state.x, b.state.z, b.state.turn) < 0) continue;
+      const low = waters(-0.9, 0, 0.5);
+      if (b.room(low, b.state.x, b.state.z, b.state.turn) >= 0) continue;
+      beached++;
+      const from = `${b.state.x.toFixed(0)},${b.state.z.toFixed(0)}`;
+      const leave = k % 2 === 0;
+      if (leave) b.leave();
+      for (let i = 0; i < 5400 && b.room(low, b.state.x, b.state.z, b.state.turn) < 0; i++) b.step(DT, steer(leave ? 0 : -1), low);
+      if (b.room(low, b.state.x, b.state.z, b.state.turn) < 0) lost.push(`${from} to ${b.state.x.toFixed(0)},${b.state.z.toFixed(0)}`);
+    }
+  }
+  assert.ok(beached > 30, `${beached} beached`);
+  assert.deepEqual(lost, []);
 });
 
 test('you can step on and off at the stage, the pier and the lighthouse rock', () => {

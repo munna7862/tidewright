@@ -2,7 +2,7 @@ import { bell, clamp, length2, lerp, smin, smoothstep } from '../core/math.ts';
 import { GRAD_X, GRAD_Y, fbm2, makeRng, noise2, ridged2 } from '../core/noise.ts';
 import { nearestOnLine, resample, type Pt } from '../core/spline.ts';
 import {
-  CAUSEWAY, HALF, PADS, PATHS, LOCK, PATH_HALF_WIDTH, QUAY, RIVER, RIVER_HALF_WIDTH, TARN, WORLD_SIZE,
+  CAUSEWAY, HALF, PADS, PATHS, LOCK, MERROW, PATH_HALF_WIDTH, QUAY, RIVER, RIVER_HALF_WIDTH, TARN, WORLD_SIZE,
 } from './layout.ts';
 
 /** Everything the rest of the game needs to know about the ground. */
@@ -83,6 +83,8 @@ export function rawHeight(x: number, z: number): number {
   }
   const islet = length2((x - 905) / 1.15, z - 716) + 14 * noise2(x / 34, z / 34, SEED + 12);
   land = Math.max(land, lerp(-14, 13.5, smoothstep(74, 24, islet)));
+  const merrow = length2((x - MERROW.x) / 1.25, z - MERROW.z) + 11 * noise2(x / 30, z / 30, SEED + 14);
+  land = Math.max(land, lerp(-14, 7.5, smoothstep(82, 18, merrow)));
   return land;
 }
 
