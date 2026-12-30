@@ -159,12 +159,12 @@ async function main(): Promise<void> {
     $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours, !story.dial.state.mended)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
     $('aim').replaceChildren(...story.aims.map((line) => Object.assign(document.createElement('p'), { textContent: line })));
     const load = [
-      ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(', ')} teeth`] : []),
+      ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(' and ')} teeth`] : []),
       ...(story.bag.includes('oil') ? ['a can of lamp oil'] : []),
       ...(story.bag.includes('windlass') ? ['an iron windlass'] : []),
       ...(story.bag.includes('panel') ? ['a glass lens panel'] : []),
     ];
-    $('carrying').textContent = load.length ? `You carry ${load.join(' and ')}.` : '';
+    $('carrying').textContent = load.length ? `You carry ${load.length > 1 ? `${load.slice(0, -1).join(', ')}, and ${load.at(-1)}` : load[0]}.` : '';
   };
 
   begin.addEventListener('click', () => open('play'));

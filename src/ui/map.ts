@@ -82,8 +82,10 @@ export class Chart {
       c.lineWidth = 4;
       c.strokeStyle = 'rgba(232,218,180,0.85)';
       const side = Math.min(SIZE - 58, Math.max(58, at(p.x)));
-      c.strokeText(p.name, side, at(p.z) - 9);
-      c.fillText(p.name, side, at(p.z) - 9);
+      // The lock and the quay lie close together, so one name goes below its mark.
+      const up = at(p.z) + (p.id === 'harbour' ? 21 : -9);
+      c.strokeText(p.name, side, up);
+      c.fillText(p.name, side, up);
     }
     // The two stages, and the boat wherever she lies.
     c.strokeStyle = '#4a2d1c';

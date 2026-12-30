@@ -290,6 +290,9 @@ test('the whole game can be played on foot from the first beach to the last mach
   assert.ok(story.light.state.mended, 'one flash every ten seconds');
   w.log.push(`${w.minutes} LIGHT, swam ${w.swam.toFixed(0)} s`);
   assert.match(story.aims.join(' '), /all of Skerrow is awake/);
+  w.wait(12);
+  assert.equal(w.heard.filter((t) => /you woke it/.test(t)).length, 1, 'the ending is spoken once');
+  assert.ok(!story.deeds().some((d) => d.id === 'governor'), 'and the governor is left alone');
   if (process.env.TALK) console.log(w.log.join('\n'), '\n' + w.heard.join('\n'));
 });
 
