@@ -92,11 +92,11 @@ function lever(): Kit {
 function staff(): Kit {
   const k = new Kit();
   k.box(0, -0.9, 0, 0.3, 4.4, 0.22, oak(0.2));
-  for (let i = -3; i <= 3; i++) k.box(0, i * 0.5, -0.03, 0.46, 0.25, 0.3, { stuff: 'paint', tone: i % 2 ? 0.5 : 0.9 });
+  for (let i = -3; i <= 3; i++) k.box(0, i * 0.5, 0, 0.46, 0.25, 0.34, { stuff: 'paint', tone: i % 2 ? 0.5 : 0.9 });
   // A cross arm at the mean sea.
-  k.box(0, 0, -0.06, 1.1, 0.1, 0.12, { stuff: 'paint', tone: 0.9 });
+  k.box(0, 0, 0, 1.1, 0.1, 0.42, { stuff: 'paint', tone: 0.9 });
   k.box(0, 1.8, 0, 0.44, 0.12, 0.36, oak(0.2));
-  k.beam([0, 1.2, 0.08], [0, -1.6, 1.4], 0.1, 0.1, oak(0.3));
+  k.beam([0, 1.1, -0.08], [0, -2.6, -1.5], 0.1, 0.1, oak(0.3));
   return k;
 }
 
