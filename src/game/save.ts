@@ -3,6 +3,7 @@ import { newLight, NOTCHES, type LightState } from './light.ts';
 import { newDial, REACH, type DialState } from './dial.ts';
 import { newBoat, type BoatState } from './boat.ts';
 import { MOORED, newLock, type LockState } from './lock.ts';
+import { newCrew, type CrewState } from './crew.ts';
 import { DONE } from './homes.ts';
 import { MOST_HOMES, type HomesteadState } from './homestead.ts';
 import { newMill, type MillState } from './mill.ts';
@@ -32,6 +33,7 @@ export interface Save {
   beam: boolean;
   mill: MillState;
   homestead: HomesteadState;
+  crew: CrewState;
 }
 
 export const THINGS = ['oil', 'panel', 'windlass'] as const;
@@ -66,6 +68,17 @@ function readHomestead(v: unknown): HomesteadState {
   return {
     homes, axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope) },
     woods: { felled: marks(w.felled), bare: marks(w.bare), piles },
+  };
+}
+
+function readCrew(v: unknown): CrewState {
+  const c = record(v);
+  const [x, z] = [number(c.x, -HALF, HALF, NaN), number(c.z, -HALF, HALF, NaN)];
+  const lost = Number.isNaN(x + z);
+  return {
+    ...newCrew(), lead: c.lead === 'juno' ? 'juno' : 'tam', order: c.order === 'stay' && !lost ? 'stay' : 'along', met: c.met === true,
+    x: lost ? null : x, z: lost ? null : z, y: lost || typeof c.y !== 'number' || !(Math.abs(c.y) < 500) ? null : c.y,
+    logs: Math.floor(number(c.logs, 0, 9, 0)),
   };
 }
 
@@ -115,6 +128,7 @@ export function readSave(text: string | null): Save | null {
     light,
     beam: raw.beam === true,
     homestead: readHomestead(raw.homestead),
+    crew: readCrew(raw.crew),
     dial: { hand: number(d.hand, -REACH, REACH, newDial().hand), mended: d.mended === true },
     boat: afloat ? { x: b.x!, z: b.z!, turn: b.turn!, aboard: b.aboard === true, known: b.known === true } : newBoat(),
     lock: {

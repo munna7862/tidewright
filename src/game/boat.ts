@@ -18,6 +18,8 @@ export const newBoat = (): BoatState => ({ x: BERTHS[0].x, z: BERTHS[0].z, turn:
 
 export const HULL = { long: 5.2, wide: 1.86, draught: 0.38 } as const;
 /** Where you sit, measured from her middle, and how high your eyes are above the water she floats on. */
+/** Where a companion sits: how far ahead of the middle, and how far to the right. */
+export const BENCH = { x: -0.55, z: 0.46 } as const;
 export const SEAT = { back: 1.55, eye: 1.5 } as const;
 /** She will not go out further than this. */
 const LIMIT = HALF - 60;
@@ -210,6 +212,13 @@ export class Boat {
   seat(): { x: number; y: number; z: number } {
     const { x, z, turn } = this.state;
     return { x: x - Math.cos(turn) * SEAT.back, y: this.y - 0.18 - this.pitch * SEAT.back, z: z - Math.sin(turn) * SEAT.back };
+  }
+
+  /** Where a companion's feet are, on the bench before the mast. */
+  bench(): { x: number; y: number; z: number } {
+    const { x, z, turn } = this.state;
+    const [c, s] = [Math.cos(turn), Math.sin(turn)];
+    return { x: x + c * BENCH.x - s * BENCH.z, y: this.y - 0.18, z: z + s * BENCH.x + c * BENCH.z };
   }
 
   /** The nearest dry spot you could step to, if she lies close enough to one. */

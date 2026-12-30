@@ -155,7 +155,7 @@ export class BoatModel {
   private readonly furled = new Part(furled(), 'furled sail');
   private readonly pennant = new Part(pennant(), 'pennant', { twoSided: true });
   private readonly m = new THREE.Matrix4();
-  private readonly pose = new THREE.Matrix4();
+  readonly pose = new THREE.Matrix4();
   private readonly place = new THREE.Matrix4();
   private readonly euler = new THREE.Euler();
 

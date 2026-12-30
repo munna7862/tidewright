@@ -67,7 +67,7 @@ export class Chart {
 
   /** Draws the chart with the places you know and an arrow where you stand. */
   draw(x: number, z: number, yaw: number, known: ReadonlySet<string>, boat: { x: number; z: number; aboard: boolean },
-    homes: readonly { x: number; z: number; built: number }[] = []): void {
+    homes: readonly { x: number; z: number; built: number }[] = [], mate: { x: number; z: number; name: string } | null = null): void {
     this.chart ??= drawChart(this.ground);
     const c = this.canvas.getContext('2d')!;
     c.drawImage(this.chart, 0, 0);
@@ -131,6 +131,15 @@ export class Chart {
       c.closePath();
       c.stroke();
       c.fill();
+    }
+    if (mate) {
+      c.fillStyle = '#c98a1c';
+      c.strokeStyle = '#4a2d1c';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.arc(at(mate.x), at(mate.z), 4.5, 0, 7);
+      c.fill();
+      c.stroke();
     }
     c.save();
     c.translate(at(x), at(z));

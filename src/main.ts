@@ -8,6 +8,8 @@ import { newLight } from './game/light.ts';
 import { isQuality, QUALITY, type QualityName } from './game/quality.ts';
 import { dropSave, loadSave } from './game/save.ts';
 import { forecast, type WeatherName } from './game/weather.ts';
+import { Figure, IDLE, type Doing, type Who } from './gfx/figure.ts';
+import { NAMES } from './game/crew.ts';
 import { Hud } from './ui/hud.ts';
 import { Chart } from './ui/map.ts';
 import { loadTerrain } from './world/load.ts';
@@ -30,6 +32,8 @@ export interface Shot {
   pitch?: number;
   hours: number;
   time?: number;
+  /** Degrees from top to bottom of the picture, for a close look. */
+  fov?: number;
   /** Shows the mill finished and running. */
   mended?: boolean;
   /** Shows the lighthouse lit and turning, at this angle. */
@@ -47,6 +51,8 @@ export interface Shot {
   falling?: readonly [number, number, number];
   /** The axe is in your hands, this far through a stroke. */
   chopping?: number;
+  /** People to look at: who, where, which way they face, and what they do. */
+  people?: readonly { who: Who; x: number; z: number; yaw: number; doing?: Partial<Doing> }[];
   /** A house: where, its turn, and how many pieces stand. With `pegs` it is only being thought of. */
   house?: { x: number; z: number; turn: number; built: number; pegs?: boolean };
 }
@@ -117,7 +123,7 @@ async function main(): Promise<void> {
 
   const touched = byTouch();
   const keys = touched ? 'Your left thumb walks, and runs if it slides far. Your right thumb looks around. Tap the words that appear to do things.'
-    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out a house, Tab opens your map and journal.';
+    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out a house, C changes to your companion, Tab opens your map and journal.';
   note.textContent = keys;
   if (save) {
     begin.textContent = 'Go on';
@@ -163,9 +169,12 @@ async function main(): Promise<void> {
       return;
     }
     const { player, story } = game;
-    chart.draw(player.x, player.z, player.yaw, story.places, story.boat.state, game.homestead.homes);
+    chart.draw(player.x, player.z, player.yaw, story.places, story.boat.state, game.homestead.homes, game.crew.met ? { ...game.crew.mate.body, name: NAMES[game.crew.mate.who] } : null);
     $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours, !story.dial.state.mended)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
-    $('aim').replaceChildren(...[...story.aims, ...game.homestead.aims].map((line) => Object.assign(document.createElement('p'), { textContent: line })));
+    const { crew } = game;
+    const mate = NAMES[crew.mate.who];
+    const beside = !crew.met ? `${mate} is waving at you, close by.` : crew.order === 'stay' ? (crew.site ? `${mate} stays and works on the house.` : `${mate} waits where you asked.`) : `${mate} comes along with you, and works on any house you have begun.`;
+    $('aim').replaceChildren(...[...story.aims, ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: line })));
     const load = [
       ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(' and ')} teeth`] : []),
       ...(story.bag.includes('oil') ? ['a can of lamp oil'] : []),
@@ -209,9 +218,12 @@ async function main(): Promise<void> {
       (ring.firstElementChild as HTMLElement).style.transform = `translate(${at.dx / far}px, ${at.dy / far}px)`;
     };
     game.input.asKey($('t-build'), 'KeyB');
+    game.input.asKey($('t-swap'), 'KeyC');
     setInterval(() => {
       const { pegging, axe } = game.homestead;
       $('t-build').hidden = !axe;
+      $('t-swap').hidden = !game.crew.met || !!pegging || game.story.boat.state.aboard;
+      $('t-swap').textContent = `Be ${NAMES[game.crew.mate.who]}`;
       $('t-build').textContent = pegging ? 'Put away' : 'Build';
       $('t-wheel').hidden = !pegging && game.story.carried.length < 2;
       $('t-wheel').textContent = pegging ? 'Turn' : 'Other wheel';
@@ -295,6 +307,7 @@ async function main(): Promise<void> {
       + `${(i.render.triangles / 1e6).toFixed(2)} M triangles\n${clockText(game.hours)}`);
   }, 400);
 
+  const sitters: Record<Who, Figure>[] = [];
   const shoot = (s: Shot): void => {
     const cam = game.engine.camera;
     game.hours = s.hours;
@@ -361,8 +374,17 @@ async function main(): Promise<void> {
     game.step(0);
     const y = Math.max(game.ground.height(s.x, s.z), 0) + (s.up ?? 1.68);
     cam.position.set(s.x, y, s.z);
+    cam.fov = s.fov ?? 62;
+    cam.updateProjectionMatrix();
     if (s.at) cam.lookAt(...s.at);
     else cam.rotation.set(s.pitch ?? 0, s.yaw ?? 0, 0, 'YXZ');
+    for (const both of sitters) for (const f of Object.values(both)) f.hide();
+    s.people?.forEach((p, i) => {
+      const f = (sitters[i] ??= { juno: new Figure('juno'), tam: new Figure('tam') })[p.who];
+      game.engine.built.add(f.mesh);
+      game.engine.builtShadows.add(f.shadow);
+      f.stand(0, p.x, game.ground.height(p.x, p.z), p.z, p.yaw, { ...IDLE, ...p.doing });
+    });
     if (s.chopping !== undefined) {
       cam.updateMatrixWorld();
       game.homestead.busy = { with: 'axe', phase: s.chopping };

@@ -22,6 +22,8 @@ export interface Deed {
   tall?: number;
   /** Only offered to eyes that are lower than this. */
   below?: number;
+  /** Gives way to anything else that is in reach. */
+  faint?: boolean;
   /** Works for as long as the key is held. */
   hold?: boolean;
   act(dt: number): void;
@@ -607,6 +609,7 @@ export function pickDeed(
   groundAt: (x: number, z: number) => number, held: string | null = null,
 ): Deed | null {
   let best: Deed | null = null;
+  let second: Deed | null = null;
   const inside = insideMill(eye.x, eye.z);
   const deck = LIGHT.y + TOWER.deck;
   let score = 0.5;
@@ -628,10 +631,14 @@ export function pickDeed(
     // What you look at comes first. Something right at your feet counts even if you look over it.
     if (flat > 1.3 && facing < 0.5) continue;
     const s = facing + 0.2 * (1 - flat / d.near);
+    if (d.faint) {
+      if (s > 0.72) second = d;
+      continue;
+    }
     if (s > score) {
       score = s;
       best = d;
     }
   }
-  return best;
+  return best ?? second;
 }

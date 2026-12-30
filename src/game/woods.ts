@@ -102,7 +102,7 @@ export class Woods {
         const id = treeId(x, z);
         const tree: Tree = {
           id, kind, x, y, z, size, solid: at.get(`${x},${z}`) ?? -1,
-          vine: kind !== 'birch' && hash2(id % 1000, Math.floor(id / 1000), 5077) < (kind === 'oak' ? 0.42 : 0.2),
+          vine: kind !== 'birch' && hash2(id % 1000, Math.floor(id / 1000), 5077) < (kind === 'oak' ? 0.6 : 0.36),
         };
         this.trees.set(id, tree);
         const key = this.cell(x, z);

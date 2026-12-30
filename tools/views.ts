@@ -99,4 +99,17 @@ export const VIEWS: Record<string, Shot> = {
   'house-inside': { x: 68.4, z: 623.4, at: [72, 5, 621], up: 2, hours: 10, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
   'house-bed': { x: 71.4, z: 621.4, at: [67, 4.8, 622], up: 2, hours: 22, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
   'house-smoke': { x: 76, z: 628, at: [71.6, 9.6, 621], up: 1.7, hours: 9.5, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
+  'juno-face': { x: 60.25, z: 628.4, at: [60, 4.53, 630], up: 1.6, fov: 14, hours: 10, people: [{ who: 'juno', x: 60, z: 630, yaw: 0 }] },
+  'juno': { x: 60.7, z: 627.2, at: [60, 3.85, 630], up: 1.3, fov: 40, hours: 10, people: [{ who: 'juno', x: 60, z: 630, yaw: 0.15 }] },
+  'juno-side': { x: 57.4, z: 629.6, at: [60, 3.75, 630], up: 1.4, hours: 10, people: [{ who: 'juno', x: 60, z: 630, yaw: 0 }] },
+  'juno-back': { x: 60.8, z: 632.4, at: [60, 3.75, 630], up: 1.4, hours: 15, people: [{ who: 'juno', x: 60, z: 630, yaw: 0 }] },
+  'tam-face': { x: 60.25, z: 628.4, at: [60, 4.62, 630], up: 1.68, fov: 14, hours: 10, people: [{ who: 'tam', x: 60, z: 630, yaw: 0 }] },
+  'tam': { x: 60.7, z: 627.2, at: [60, 3.9, 630], up: 1.3, fov: 40, hours: 10, people: [{ who: 'tam', x: 60, z: 630, yaw: 0.15 }] },
+  'work-together': { x: 78, z: 632, at: [71, 5.6, 623], up: 1.7, hours: 9.5, house: { x: 70, z: 622, turn: 0.35, built: 9 }, people: [{ who: 'juno', x: 74.4, z: 624.8, yaw: 0.6, doing: { act: 'hammer', phase: 0.6 } }, { who: 'tam', x: 75.2, z: 628.4, yaw: 0.9, doing: { speed: 1.4, stride: 0.3, carry: true } }] },
+  'moves': { x: 60, z: 624.6, at: [60, 3.75, 630], up: 1.5, fov: 40, hours: 10, people: [
+    { who: 'juno', x: 57.6, z: 630, yaw: 0.9, doing: { speed: 1.4, stride: 0.36 } }, { who: 'juno', x: 58.9, z: 630, yaw: 1.2, doing: { speed: 6, stride: 0.5 } },
+    { who: 'juno', x: 60.3, z: 630, yaw: 0.5, doing: { act: 'chop', phase: 0.66 } }, { who: 'tam', x: 61.6, z: 630, yaw: 0.6, doing: { act: 'chop', phase: 0.98 } }, { who: 'juno', x: 62.7, z: 630, yaw: 0.6, doing: { speed: 1.4, stride: 0.1, carry: true } }] },
+  'moves-more': { x: 60, z: 624.6, at: [60, 3.75, 630], up: 1.5, fov: 40, hours: 10, people: [
+    { who: 'juno', x: 57.6, z: 630, yaw: 0.4, doing: { act: 'pull', phase: 0.25 } }, { who: 'juno', x: 58.8, z: 630, yaw: 0.9, doing: { act: 'lift', phase: 0.5 } },
+    { who: 'juno', x: 60, z: 630, yaw: 0.2, doing: { act: 'measure', phase: 0.2 } }, { who: 'tam', x: 61.2, z: 630, yaw: 0.6, doing: { act: 'hammer', phase: 0.6 } }, { who: 'juno', x: 62.4, z: 630, yaw: 0.6, doing: { act: 'sit' } }] },
 };
