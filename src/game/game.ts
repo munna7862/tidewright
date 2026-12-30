@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { smoothstep, wrapAngle } from '../core/math.ts';
+import { lerp, smoothstep, wrapAngle } from '../core/math.ts';
 import { Ears, type Heard } from '../audio/ears.ts';
 import type { Sound } from '../audio/sound.ts';
 import { Life } from '../gfx/life.ts';
 import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
 import { makeLandmarks } from '../gfx/landmarks.ts';
+import { CrewModel } from '../gfx/crewModel.ts';
 import { HomeModel } from '../gfx/homeModel.ts';
 import { LightModel } from '../gfx/lightModel.ts';
 import { BoatModel } from '../gfx/boatModel.ts';
@@ -26,7 +27,8 @@ import { SEAT, type Waters } from './boat.ts';
 import { aboard, ADRIFT, canalWater, lockSolids, walkAlong } from './lock.ts';
 import { lightSolids } from './light.ts';
 import { goRound, millSolids } from './mill.ts';
-import { Player } from './player.ts';
+import { Crew, newCrew } from './crew.ts';
+import { EYE, type Footing, type Player } from './player.ts';
 import { Pacer, type Quality } from './quality.ts';
 import { storeSave, type Save } from './save.ts';
 import { Mood } from './weather.ts';
@@ -52,12 +54,17 @@ export class Game {
   readonly engine: Engine;
   readonly ground: Ground;
   readonly input: Input;
-  readonly player: Player;
+  readonly crew: Crew;
+  readonly crewModel: CrewModel;
   readonly solids: Solids;
   readonly story: Story;
   readonly homestead: Homestead;
   readonly woodsModel: WoodsModel;
   readonly homeModel: HomeModel;
+  /** Seconds until the last words have been read. */
+  private reading = 0;
+  /** Where the eyes come from when you become the other one, and how far along they are. */
+  private flight: { x: number; y: number; z: number; yaw: number; pitch: number; t: number } | null = null;
   /** Seconds into a sleep. */
   private nap: number | null = null;
   readonly millModel: MillModel;
@@ -140,12 +147,16 @@ export class Game {
     const start = place('landing');
     // The barge has to float at the right height before anyone is set down on it.
     this.story.lock.sea = heavens(save?.hours ?? this.hours).sea;
-    this.player = new Player({
+    const world: Footing = {
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
       made: (x, z, y) => this.solids.floor(x, z, y) > this.ground.height(x, z),
       water: (x, z) => this.waterAt(x, z),
       push: (x, z, y, radius) => this.solids.push(x, z, y, radius),
-    }, save?.x ?? start.x, save?.z ?? start.z, save?.yaw ?? 0.62, save?.y ?? undefined);
+    };
+    this.crew = new Crew(world, this.homestead, { x: save?.x ?? start.x, z: save?.z ?? start.z, yaw: save?.yaw ?? 0.62, ...(save?.y ? { y: save.y } : {}) }, save?.crew ?? newCrew());
+    this.crewModel = new CrewModel();
+    this.engine.built.add(this.crewModel.group);
+    this.engine.builtShadows.add(this.crewModel.shadows);
     if (save) this.hours = save.hours;
     this.mood = new Mood(this.hours);
     this.waters = {
@@ -159,6 +170,11 @@ export class Game {
     this.ears.indoors = (x, y, z) => this.homestead.homes.some((h) => roofed(h, x, y, z));
     this.fit();
     addEventListener('resize', () => this.fit());
+  }
+
+  /** The one whose eyes you look through. */
+  get player(): Player {
+    return this.crew.you.body;
   }
 
   /** The sea where the land is low, otherwise the tarn or the river. */
@@ -183,7 +199,7 @@ export class Game {
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
       found: this.story.found, bag: this.story.bag, light: this.story.light.state,
       lock: this.story.lock.state, boat: this.story.boat.state, dial: this.story.dial.state, beam: this.story.beam,
-      homestead: this.homestead.state,
+      homestead: this.homestead.state, crew: this.crew.state,
     };
   }
 
@@ -251,7 +267,9 @@ export class Game {
         this.story.lift = null;
       }
       this.meddle(dt);
-      this.homestead.step(dt, this.hours, [this.player]);
+      const { boat } = this.story;
+      this.crew.step(dt, { hours: this.hours, water: (x, z) => this.waterAt(x, z), seat: boat.state.aboard ? boat.bench() : null });
+      this.homestead.step(dt, this.hours, [this.player, this.crew.mate.body]);
       for (const f of this.flocks) f.step(dt, this.player.x, this.player.z);
       this.listen(dt);
     }
@@ -259,8 +277,9 @@ export class Game {
     this.life.update(this.flocks, this.engine.post.exposure);
     this.dialModel.update(this.story.dial);
     this.woodsModel.update(dt, this.homestead, this.engine.camera);
-    this.homeModel.update(dt, this.homestead, this.engine, [this.player]);
+    this.homeModel.update(dt, this.homestead, this.engine, [this.player, this.crew.mate.body]);
     this.boatModel.update(this.story.boat, this.time);
+    this.crewModel.update(dt, this.crew, this.engine.camera.position, this.crew.sailing ? this.boatModel.pose : null);
     this.lockModel.update(this.story.lock, this.story.found, this.time);
     this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);
     this.light();
@@ -368,13 +387,15 @@ export class Game {
     const look = new THREE.Vector3(0, 0, -1).applyQuaternion(this.engine.camera.quaternion);
     if (this.homestead.pegging) return this.homestead.pegDeed;
     const { x, z } = this.player;
-    return pickDeed([...this.story.deeds(), ...this.homestead.deeds(x, z)], eye, look, (x, z) => this.ground.height(x, z), this.grip);
+    return pickDeed([...this.story.deeds(), ...this.homestead.deeds(x, z), ...this.crew.deeds()], eye, look, (x, z) => this.ground.height(x, z), this.grip);
   }
 
   private meddle(dt: number): void {
+    if (this.flight && (this.flight.t += dt / 0.8) >= 1) this.flight = null;
     const { story, input } = this;
     const { homestead } = this;
     if (input.took('KeyB') && !story.boat.state.aboard) homestead.peg();
+    if (input.took('KeyC')) this.trade();
     if (story.boat.state.aboard) homestead.pegging = null;
     if (input.took('KeyQ')) {
       if (homestead.pegging) homestead.pegging.spin += Math.PI / 8;
@@ -399,7 +420,11 @@ export class Game {
       story.swing = 0;
     }
     this.watcher?.tally(this.homestead.quiet < 14 ? this.homestead.tally : null);
-    for (const t of [...story.tell.splice(0), ...this.homestead.tell.splice(0)]) {
+    const told = [...story.tell.splice(0), ...this.homestead.tell.splice(0)];
+    this.reading -= dt;
+    // A companion waits until other words have been read.
+    for (const t of told.length ? told : this.reading > 0 ? [] : this.crew.tell.splice(0, 1)) {
+      this.reading = 2 + t.text.length * 0.05;
       this.watcher?.say(t.text, t.good);
       if (t.mended) this.sound?.chime(true);
     }
@@ -407,6 +432,19 @@ export class Game {
       this.watcher?.arrive(story.arrived);
       this.sound?.chime(false);
     }
+  }
+
+  /** You become the other one. */
+  private trade(): void {
+    const { crew, player: p } = this;
+    if (!crew.met || this.story.boat.state.aboard || this.nap !== null) return;
+    this.homestead.pegging = null;
+    this.flight = { x: p.x, y: p.eye, z: p.z, yaw: p.yaw, pitch: p.pitch, t: 0 };
+    crew.swap();
+    this.player.pitch = 0;
+    this.player.eye = this.player.y + EYE;
+    this.grip = this.press = null;
+    this.sound?.knock();
   }
 
   /** You lie down, the eyes close, and it is another hour when they open. */
@@ -419,6 +457,7 @@ export class Game {
     if (before < 1.3 && this.nap >= 1.3) {
       this.hours = Math.max(this.hours, homestead.wake);
       this.mood = new Mood(this.hours);
+      this.crew.wake(this.crew.home());
       this.store();
     }
     if (this.nap < 1.9) return;
@@ -481,6 +520,13 @@ export class Game {
     const nod = lean * (boat.pitch * Math.cos(facing) + boat.roll * Math.sin(facing));
     const tilt = lean * (boat.pitch * Math.sin(facing) - boat.roll * Math.cos(facing));
     cam.rotation.set(p.pitch + nod, p.yaw, Math.sin(beat) * 0.0022 * sway + tilt, 'YXZ');
+    const from = this.flight;
+    if (from) {
+      const k = smoothstep(0, 1, from.t);
+      const far = Math.hypot(from.x - p.x, from.z - p.z);
+      cam.position.set(lerp(from.x, cam.position.x, k), lerp(from.y, cam.position.y, k) + Math.sin(k * Math.PI) * Math.min(14, far * 0.16), lerp(from.z, cam.position.z, k));
+      cam.rotation.set(lerp(from.pitch, cam.rotation.x, k), from.yaw + wrapAngle(p.yaw - from.yaw) * k, 0, 'YXZ');
+    }
     cam.updateMatrixWorld();
   }
 }

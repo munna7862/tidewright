@@ -1,0 +1,598 @@
+import { clamp, wrapAngle } from '../core/math.ts';
+import { LIGHT } from '../world/layout.ts';
+import { HAS, HOUSE, outward, PIECES, within, type HomeState } from './homes.ts';
+import { VINES_A_ROPE, type Homestead } from './homestead.ts';
+import { insideMill } from './mill.ts';
+import { Player, type Footing } from './player.ts';
+import type { Deed, Told } from './story.ts';
+import { BEAT, type Pile, type Tree } from './woods.ts';
+
+/** The two who live on Skerrow. Change a name here and it changes everywhere. */
+export type Who = 'juno' | 'tam';
+export const NAMES: Record<Who, string> = { juno: 'Juno', tam: 'Tam' };
+export const other = (who: Who): Who => (who === 'juno' ? 'tam' : 'juno');
+
+export type Act = 'none' | 'chop' | 'hammer' | 'pull' | 'lift' | 'twist' | 'measure' | 'sit' | 'wave' | 'talk';
+
+export interface CrewState {
+  /** Whose eyes you look through. */
+  lead: Who;
+  /** Whether the other one comes along or waits. */
+  order: 'along' | 'stay';
+  /** You have said hello. */
+  met: boolean;
+  /** Where the other one is, or null in games from before there was one. */
+  x: number | null;
+  z: number | null;
+  y: number | null;
+}
+export const newCrew = (): CrewState => ({ lead: 'tam', order: 'along', met: false, x: null, z: null, y: null });
+
+export interface Person {
+  readonly who: Who;
+  readonly body: Player;
+  act: Act;
+  /** How far through one stroke or gesture. */
+  phase: number;
+  /** Logs on the shoulder. */
+  logs: number;
+}
+
+type Job =
+  | { kind: 'haul'; pile: Pile }
+  | { kind: 'deliver'; home: HomeState }
+  | { kind: 'fell'; tree: Tree }
+  | { kind: 'vine'; tree: Tree }
+  | { kind: 'rope'; home: HomeState }
+  | { kind: 'build'; home: HomeState };
+
+/** What the island tells a companion each moment. */
+export interface Around {
+  hours: number;
+  /** Where the waves stand, or -Infinity on dry land. */
+  water(x: number, z: number): number;
+  /** The seat in the bow, while you sail together. */
+  seat: { x: number; y: number; z: number } | null;
+}
+
+/** How far from the two of you work is looked for, and from the house. */
+const FIND = 110;
+const SITE = 95;
+/** A companion works a little slower than you do. */
+const PACE = 0.75;
+
+const LINES: Record<Who, Record<string, readonly string[]>> = {
+  juno: {
+    hello: ['There you are. I am Juno. The mill, the light and the lock can wait a morning: this island needs a house, and I brought a rule and an axe.'],
+    measure: ['Measure first. Then cut.', 'Four metres, give or take a beetle.', 'The rule says yes.', 'Straight enough. Mind your toes.', 'I measure so that we only cut once.'],
+    fell: ['There she goes!', 'Stand clear!', 'Good timber, that.'],
+    haul: ['I have these.', 'Logs coming through.', 'Heavier than they looked.'],
+    vine: ['This one will make good rope.', 'Pretty flowers. Sorry, vine.'],
+    rope: ['Over, under, and pull.', 'That will hold in a gale.'],
+    build: ['Hold it there. A bit left. There.', 'Level. I checked twice.', 'Two hammers are better than one.', 'It is starting to look like a home.'],
+    done: ['Look at that. We built that.'],
+    along: ['Coming.', 'Lead on.'],
+    stay: ['I will be here.', 'Take your time. I like the view.'],
+    boat: ['Room for two. I will watch the bow.'],
+    morning: ['Morning. The kettle is on.'],
+    far: ['There you are. You walk fast.'],
+    rain: ['Rain. A roof would be a fine thing.'],
+  },
+  tam: {
+    hello: ['Morning. Tam. I can lift things.'],
+    measure: ['Looks about right.', 'Juno would measure this.', 'One tree, coming up.'],
+    fell: ['Timber!', 'Down it goes.', 'Mind the crown.'],
+    haul: ['Got them.', 'One trip. Always one trip.'],
+    vine: ['Come down, you.', 'Good long ones, these.'],
+    rope: ['Rope. Never enough of it.'],
+    build: ['Hammer. Nail. Repeat.', 'That is not going anywhere.', 'You say when.'],
+    done: ['Well. That is a house.'],
+    along: ['Right behind you.'],
+    stay: ['I will keep an eye on things.'],
+    boat: ['I will sit still, I promise.'],
+    morning: ['Morning. Slept like a log pile.'],
+    far: ['Wait for me next time.'],
+    rain: ['Wet again.'],
+  },
+};
+
+/** Two people on one island: the one you are, and the one who works beside you. */
+export class Crew {
+  readonly people: Record<Who, Person>;
+  lead: Who;
+  order: 'along' | 'stay';
+  met: boolean;
+  readonly tell: Told[] = [];
+  private readonly world: Footing;
+  private readonly stead: Homestead;
+  job: Job | null = null;
+  /** Seconds spent on what the job is doing now, and which part of it that is. */
+  private spent = 0;
+  private measured = -1;
+  private sinceThought = 0;
+  private quiet = 6;
+  private readonly said = new Map<string, number>();
+  private turn = 0;
+  /** Finding a way: the best distance so far, how long since it got better, and which way to go round. */
+  private way = { to: '', best: Infinity, since: 0, round: 0, tries: 0, bend: 0, look: 0 };
+  private moving = false;
+  private waving = 0;
+  /** Both of you sit in the boat. */
+  sailing = false;
+  private lost = 0;
+  /** Trees that could not be reached, for a while. */
+  private readonly shunned = new Map<number, number>();
+  private clock = 0;
+
+  constructor(world: Footing, stead: Homestead, at: { x: number; z: number; yaw: number; y?: number }, state: CrewState) {
+    this.world = world;
+    this.stead = stead;
+    this.lead = state.lead;
+    this.order = state.order;
+    this.met = state.met;
+    const you = new Player(world, at.x, at.z, at.yaw, at.y);
+    const beside = this.near(at.x, at.z, at.yaw, you.y, [7.5, 6, 9, 4.5, 3]);
+    const them = state.x !== null && state.z !== null ? new Player(world, state.x, state.z, 0, state.y ?? undefined) : new Player(world, beside.x, beside.z, 0);
+    const person = (who: Who): Person => ({ who, body: who === state.lead ? you : them, act: 'none', phase: 0, logs: 0 });
+    this.people = { juno: person('juno'), tam: person('tam') };
+    them.yaw = Math.atan2(-(you.x - them.x), -(you.z - them.z));
+  }
+
+  get you(): Person {
+    return this.people[this.lead];
+  }
+
+  get mate(): Person {
+    return this.people[other(this.lead)];
+  }
+
+  get state(): CrewState {
+    const { x, y, z } = this.mate.body;
+    return { lead: this.lead, order: this.order, met: this.met, x, y, z };
+  }
+
+  /** Dry, open ground a few steps in front of somebody, or as near to that as there is. */
+  private near(x: number, z: number, yaw: number, y: number, reach: readonly number[] = [4.5, 3, 6.5, 9]): { x: number; z: number } {
+    for (const far of reach) {
+      for (const a of [0.35, -0.35, 0.9, -0.9, 1.6, -1.6, 2.4, -2.4, 3.1]) {
+        const p = { x: x - Math.sin(yaw + a) * far, z: z - Math.cos(yaw + a) * far };
+        if (this.open(p.x, p.z, y)) return p;
+      }
+    }
+    return { x, z };
+  }
+
+  private open(x: number, z: number, y: number): boolean {
+    const h = this.world.height(x, z, y);
+    if (Math.abs(h - y) > 2.6 || this.world.water(x, z) - h > 0.5) return false;
+    const p = this.world.push?.(x, z, h, 0.4) ?? [x, z];
+    const steep = Math.max(Math.abs(this.world.height(x + 0.5, z, h) - h), Math.abs(this.world.height(x, z + 0.5, h) - h));
+    return Math.hypot(p[0] - x, p[1] - z) < 0.01 && steep < 0.45;
+  }
+
+  /** You become the other one, who has been standing where the picture goes. */
+  swap(): void {
+    this.lead = other(this.lead);
+    const { you, mate } = this;
+    you.act = mate.act = 'none';
+    // Whatever was on the shoulder goes on the pile.
+    if (you.logs) this.stead.gain('wood', you.logs);
+    you.logs = 0;
+    this.forget();
+    this.met = true;
+    this.tell.push({ text: `You are ${NAMES[this.lead]} now. ${NAMES[mate.who]} carries on beside you.` });
+    this.quiet = 5;
+  }
+
+  private forget(): void {
+    this.job = null;
+    this.spent = 0;
+    this.way.to = '';
+  }
+
+  private say(what: string, wait = 14): void {
+    if (this.quiet > 0 && what !== 'hello' && what !== 'done') return;
+    const { who, body } = this.mate;
+    // Nobody hears a word from the far side of a wood.
+    if (Math.hypot(body.x - this.you.body.x, body.z - this.you.body.z) > 26) return;
+    if (this.clock < (this.said.get(what) ?? -Infinity)) return;
+    const list = LINES[who][what]!;
+    this.tell.push({ text: `${NAMES[who]}: “${list[this.turn++ % list.length]}”` });
+    this.said.set(what, this.clock + (list.length > 1 ? 55 : 240));
+    this.quiet = wait;
+  }
+
+  /** Other words are being read, so the companion keeps still for a while. */
+  hush(seconds: number): void {
+    this.quiet = Math.max(this.quiet, seconds);
+  }
+
+  deeds(): Deed[] {
+    const { mate } = this;
+    const b = mate.body;
+    if (this.sailing) return [];
+    const name = NAMES[mate.who];
+    return [{
+      id: 'mate', x: b.x, y: b.y + 1.3, z: b.z, near: 2.6, faint: true,
+      label: !this.met ? `Say hello to ${name}` : this.order === 'along' ? `Ask ${name} to wait here` : `Ask ${name} to come along`,
+      act: () => {
+        if (!this.met) return this.greet();
+        this.order = this.order === 'along' ? 'stay' : 'along';
+        this.forget();
+        this.quiet = 0;
+        this.said.delete(this.order);
+        this.say(this.order, 8);
+        this.waving = 0;
+      },
+    }];
+  }
+
+  private greet(): void {
+    this.met = true;
+    this.say('hello', 12);
+    this.tell.push({ text: `${NAMES[this.mate.who]} comes along and works on whatever you build. Press C to see the island through ${this.mate.who === 'juno' ? 'her' : 'his'} eyes.` });
+  }
+
+  /** The house that is being worked on, if it is near enough to matter. */
+  private get site(): HomeState | null {
+    const h = this.stead.current;
+    if (!h) return null;
+    const { you, mate } = this;
+    const who = this.order === 'along' ? you.body : mate.body;
+    return Math.hypot(h.x - who.x, h.z - who.z) < SITE ? h : null;
+  }
+
+  /** What the rest of a house still takes, less what there is. */
+  private wants(h: HomeState): { wood: number; rope: number } {
+    const { stores, woods } = this.stead;
+    const all = PIECES.slice(h.built).reduce((s, p) => ({ wood: s.wood + p.wood, rope: s.rope + p.rope }), { wood: 0, rope: 0 });
+    const lying = woods.piles.reduce((s, p) => s + (Math.hypot(p.x - h.x, p.z - h.z) < FIND ? p.logs : 0), 0) + woods.falling.length * 4;
+    return { wood: all.wood - stores.wood - this.mate.logs - lying, rope: all.rope - stores.rope };
+  }
+
+  private plan(): Job | null {
+    const h = this.site;
+    const { mate, stead } = this;
+    const { stores, woods } = stead;
+    if (mate.logs > 0) {
+      const to = h ?? stead.current;
+      if (to) return { kind: 'deliver', home: to };
+      stead.gain('wood', mate.logs);
+      mate.logs = 0;
+    }
+    if (!h) return null;
+    if (!stead.lacks(h)) return { kind: 'build', home: h };
+    const next = PIECES[h.built]!;
+    const wants = this.wants(h);
+    const tree = (fit: (t: Tree) => boolean): Tree | null => {
+      let best: Tree | null = null;
+      let far = Infinity;
+      woods.near(h.x, h.z, FIND, (t, d) => {
+        // Not too far from the site, and not too far to walk from here.
+        const cost = d + 0.6 * Math.hypot(t.x - mate.body.x, t.z - mate.body.z);
+        if (cost < far && fit(t) && (this.shunned.get(t.id) ?? 0) < this.clock && !this.wet(t.x, t.z)) [best, far] = [t, cost];
+      });
+      return best;
+    };
+    const lashing = (): Job | null => {
+      if (stores.vine >= VINES_A_ROPE) return { kind: 'rope', home: h };
+      const t = tree((q) => woods.hangs(q));
+      return t && { kind: 'vine', tree: t };
+    };
+    const timber = (): Job | null => {
+      const pile = woods.piles.filter((p) => Math.hypot(p.x - h.x, p.z - h.z) < FIND && !this.wet(p.x, p.z))
+        .sort((a, b) => Math.hypot(a.x - mate.body.x, a.z - mate.body.z) - Math.hypot(b.x - mate.body.x, b.z - mate.body.z))[0];
+      if (pile) return { kind: 'haul', pile };
+      if (wants.wood <= 0) return null;
+      const t = tree((q) => woods.stands(q) && !woods.hangs(q)) ?? tree((q) => woods.stands(q));
+      return t && { kind: 'fell', tree: t };
+    };
+    const short = stores.rope < next.rope && wants.rope > 0;
+    return (short ? lashing() ?? timber() : timber() ?? (wants.rope > 0 ? lashing() : null));
+  }
+
+  private wet(x: number, z: number): boolean {
+    return this.world.water(x, z) - this.world.height(x, z, 1e6) > 0.4;
+  }
+
+  /** Whether a job can still be done. */
+  private stale(job: Job): boolean {
+    const { woods, stores } = this.stead;
+    if (job.kind === 'haul') return !woods.piles.includes(job.pile);
+    if (job.kind === 'fell') return !woods.stands(job.tree);
+    if (job.kind === 'vine') return !woods.hangs(job.tree);
+    if (job.kind === 'rope') return stores.vine < VINES_A_ROPE;
+    if (job.kind === 'deliver') return this.mate.logs === 0;
+    return this.stead.lacks(job.home) !== null || job.home.built >= PIECES.length;
+  }
+
+  step(dt: number, around: Around): void {
+    this.clock += dt;
+    this.quiet = Math.max(0, this.quiet - dt);
+    const { you, mate } = this;
+    if (around.seat) {
+      if (!this.sailing && this.order === 'along' && this.met && Math.hypot(mate.body.x - you.body.x, mate.body.z - you.body.z) < 30) {
+        this.sailing = true;
+        this.forget();
+        if (mate.logs) this.stead.gain('wood', mate.logs);
+        mate.logs = 0;
+        this.say('boat');
+      }
+    } else if (this.sailing) {
+      // Ashore again, a step behind you.
+      this.sailing = false;
+      const p = this.near(you.body.x, you.body.z, you.body.yaw + Math.PI, you.body.y);
+      mate.body.put(p.x, this.world.height(p.x, p.z, you.body.y + 1), p.z);
+    }
+    if (this.sailing && around.seat) {
+      const b = mate.body;
+      [b.x, b.y, b.z] = [around.seat.x, around.seat.y, around.seat.z];
+      b.vx = b.vy = b.vz = 0;
+      mate.act = 'sit';
+      return;
+    }
+    if (!this.met) return this.wait(dt);
+    this.waving = Math.max(0, this.waving - dt);
+    if (this.job && this.stale(this.job)) this.forget();
+    this.sinceThought += dt;
+    if (!this.job && this.sinceThought > 0.6) {
+      this.sinceThought = 0;
+      this.job = this.plan();
+      this.spent = 0;
+      this.way.to = '';
+    }
+    // When you go off somewhere, the work is left for later.
+    if (this.job && this.order === 'along' && !this.site) this.forget();
+    if (this.job) this.work(this.job, dt, around.hours);
+    else this.follow(dt);
+  }
+
+  /** Before you have met: a wave when you come near, and hello when you are close. */
+  private wait(dt: number): void {
+    const { you, mate } = this;
+    const far = Math.hypot(you.body.x - mate.body.x, you.body.z - mate.body.z);
+    this.still(dt);
+    this.face(you.body.x, you.body.z, dt);
+    mate.act = far < 22 && far > 3.6 ? 'wave' : far <= 3.6 ? 'talk' : 'none';
+    mate.phase = (this.clock / 1.6) % 1;
+    if (far < 3.6 && this.clock > 2.5) this.greet();
+  }
+
+  private still(dt: number): void {
+    this.moving = false;
+    this.mate.body.step(dt, { forward: 0, side: 0, run: false, jump: false });
+  }
+
+  private face(x: number, z: number, dt: number): boolean {
+    const b = this.mate.body;
+    const off = wrapAngle(Math.atan2(-(x - b.x), -(z - b.z)) - b.yaw);
+    b.yaw = wrapAngle(b.yaw + clamp(off, -5 * dt, 5 * dt));
+    return Math.abs(off) < 0.3;
+  }
+
+  /** How bad it would be to go this way for a couple of steps. */
+  private trouble(yaw: number): number {
+    const b = this.mate.body;
+    let cost = 0;
+    let y = b.y;
+    for (const d of [0.7, 1.4, 2.3]) {
+      const [x, z] = [b.x - Math.sin(yaw) * d, b.z - Math.cos(yaw) * d];
+      const h = this.world.height(x, z, y);
+      const p = this.world.push?.(x, z, h, 0.42) ?? [x, z];
+      const weight = d < 1 ? 1.6 : 1;
+      if (Math.hypot(p[0] - x, p[1] - z) > 0.03) cost += 2.2 * weight;
+      if (h - y > 0.95) cost += 2.6 * weight;
+      if (y - h > 1.1) cost += 3 * weight;
+      const deep = this.world.water(x, z) - h;
+      if (deep > 0.95) cost += 5 * weight;
+      else if (deep > 0.35) cost += 0.5;
+      y = h;
+    }
+    return cost;
+  }
+
+  /** Walks towards a spot, round whatever is in the way. True once it is near enough. */
+  private go(name: string, x: number, z: number, near: number, dt: number, run = false): boolean {
+    const { mate, way } = this;
+    const b = mate.body;
+    const far = Math.hypot(x - b.x, z - b.z);
+    if (way.to !== name) Object.assign(way, { to: name, best: far, since: 0, round: 0, tries: 0, bend: 0, look: 0 });
+    if (far < near) {
+      this.still(dt);
+      return true;
+    }
+    this.moving = true;
+    mate.act = 'none';
+    if (far < way.best - 0.4) [way.best, way.since] = [far, 0];
+    else way.since += dt;
+    if (way.since > 2.6) {
+      // No nearer for a while: walk along whatever it is, one way and then the other.
+      way.tries++;
+      way.round = (way.tries % 2 ? 1 : -1) * (1.3 + 0.25 * way.tries);
+      way.since = 0;
+      way.best = far + 1.5;
+    }
+    way.look -= dt;
+    if (way.look <= 0) {
+      way.look = 0.12;
+      const straight = Math.atan2(-(x - b.x), -(z - b.z));
+      if (way.round && way.since > 1.1 + 0.35 * way.tries) way.round = 0;
+      let best = Infinity;
+      for (const o of [0, 0.4, -0.4, 0.8, -0.8, 1.25, -1.25, 1.8, -1.8, 2.5, -2.5]) {
+        const cost = this.trouble(straight + o) + 0.75 * Math.abs(wrapAngle(o - way.round)) + 0.35 * Math.abs(o - way.bend);
+        if (cost >= best) continue;
+        best = cost;
+        this.aim = straight + o;
+        this.chosen = o;
+      }
+      way.bend = this.chosen;
+    }
+    const off = wrapAngle(this.aim - b.yaw);
+    b.yaw = wrapAngle(b.yaw + clamp(off, -6 * dt, 6 * dt));
+    const slow = Math.abs(off) > 1.2 ? 0.25 : 1;
+    b.step(dt, { forward: slow, side: 0, run: run && far > 5 && slow === 1, jump: false });
+    return false;
+  }
+  private aim = 0;
+  private chosen = 0;
+
+  /** Whether you could see this spot now. */
+  private seen(x: number, z: number): boolean {
+    const y = this.you.body;
+    const [dx, dz] = [x - y.x, z - y.z];
+    const far = Math.hypot(dx, dz);
+    return far < 90 && (dx * -Math.sin(y.yaw) + dz * -Math.cos(y.yaw)) / (far || 1) > 0.35;
+  }
+
+  private follow(dt: number): void {
+    const { you, mate, way } = this;
+    const [y, b] = [you.body, mate.body];
+    const far = Math.hypot(y.x - b.x, y.z - b.z);
+    if (mate.act !== 'wave') mate.act = 'none';
+    if (this.order === 'stay') {
+      this.still(dt);
+      if (far < 12) this.face(y.x, y.z, dt);
+      return;
+    }
+    // Towers have no room for two, and nobody follows you into deep water.
+    const apart = insideMill(y.x, y.z) || Math.hypot(y.x - LIGHT.x, y.z - LIGHT.z) < 5.5 || y.swimming || Math.abs(y.y - this.world.height(y.x, y.z, -1e6)) > 2.5;
+    this.lost = far > 34 || way.tries > 3 ? this.lost + dt : 0;
+    if (!apart && y.grounded && this.lost > 4) {
+      // Out of sight, a companion finds a shorter way than anybody could walk.
+      const spot = [2.6, -2.6, 3.1, 2.1, -2.1].map((a) => ({ x: y.x - Math.sin(y.yaw + a) * 11, z: y.z - Math.cos(y.yaw + a) * 11 }))
+        .find((p) => this.open(p.x, p.z, y.y) && !this.seen(p.x, p.z));
+      if (spot && !this.seen(b.x, b.z)) {
+        b.put(spot.x, this.world.height(spot.x, spot.z, y.y + 1), spot.z);
+        this.lost = 0;
+        way.to = '';
+        this.said.delete('far');
+        return;
+      }
+    }
+    if (apart ? far < 16 : far < (this.moving ? 3 : 5)) {
+      this.still(dt);
+      if (far < 1.1 && !apart) {
+        // A step aside, so that nobody stands in anybody.
+        const a = Math.atan2(b.z - y.z, b.x - y.x);
+        const p = this.world.push?.(b.x + Math.cos(a) * dt * 1.4, b.z + Math.sin(a) * dt * 1.4, b.y, 0.32) ?? [b.x, b.z];
+        [b.x, b.z] = p;
+      }
+      this.face(y.x, y.z, dt);
+      return;
+    }
+    const quick = Math.hypot(y.vx, y.vz) > 3.6 || far > 9;
+    this.go('you', y.x, y.z, 2.8, dt, quick);
+    if (apart && this.trouble(b.yaw) > 6) this.still(dt);
+  }
+
+  /** Goes where the work is and does it. */
+  private work(job: Job, dt: number, hours: number): void {
+    const { mate, stead, you } = this;
+    const { woods, stores } = stead;
+    const b = mate.body;
+    const start = (act: Act, seconds: number): boolean => {
+      mate.act = act;
+      this.spent += dt;
+      mate.phase = (this.spent / seconds) % 1;
+      this.still(dt);
+      return this.spent >= seconds;
+    };
+    const lostWay = this.way.tries > 6;
+    if (job.kind === 'fell' || job.kind === 'vine') {
+      const t = job.tree;
+      if (lostWay) this.shunned.set(t.id, this.clock + 240);
+      if (lostWay || Math.hypot(t.x - you.body.x, t.z - you.body.z) > 160) return this.forget();
+      if (!this.go(`tree ${t.id}`, t.x, t.z, 0.42 * t.size + 0.85, dt, true)) return;
+      if (!this.face(t.x, t.z, dt)) return;
+      if (job.kind === 'vine') {
+        if (!start('pull', 1.5)) return;
+        stead.gain('vine', woods.strip(t, hours));
+        this.say('vine');
+        return this.forget();
+      }
+      if (this.measured !== t.id) {
+        if (this.spent === 0) this.say('measure');
+        if (!start('measure', 1.7)) return;
+        this.measured = t.id;
+        this.spent = 0;
+        return;
+      }
+      mate.act = 'chop';
+      this.still(dt);
+      const down = woods.chop(t, dt * PACE, b, hours);
+      mate.phase = ((woods.wear.get(t.id) ?? 0) / BEAT) % 1;
+      if (down) {
+        this.say('fell');
+        this.forget();
+      }
+      return;
+    }
+    if (job.kind === 'haul') {
+      if (lostWay) {
+        // Out of reach: nobody gets these.
+        woods.take(job.pile);
+        return this.forget();
+      }
+      if (!this.go(`logs ${job.pile.x}`, job.pile.x, job.pile.z, 1.15, dt, true)) return;
+      this.face(job.pile.x, job.pile.z, dt);
+      if (!start('lift', 1.2)) return;
+      mate.logs = woods.take(job.pile);
+      this.say('haul');
+      return this.forget();
+    }
+    const h = job.home;
+    if (job.kind === 'deliver') {
+      const p = outward(h, HOUSE.stack.x + 0.2, HOUSE.stack.z + 2.1);
+      if (!lostWay && !this.go('stack', p.x, p.z, 1.3, dt)) return;
+      if (!start('lift', 0.8)) return;
+      stead.gain('wood', mate.logs);
+      woods.noises.push({ noise: 'knock', x: b.x, z: b.z });
+      mate.logs = 0;
+      return this.forget();
+    }
+    if (job.kind === 'rope') {
+      const p = outward(h, HOUSE.post.x, HOUSE.post.z);
+      if (lostWay) return this.forget();
+      if (!this.go('post', p.x, p.z, 0.95, dt)) return;
+      if (!this.face(p.x, p.z, dt)) return;
+      if (!start('twist', 1.8)) return;
+      stores.vine -= VINES_A_ROPE;
+      stead.gain('rope', 1);
+      woods.noises.push({ noise: 'twist', x: p.x, z: p.z });
+      this.say('rope');
+      return this.forget();
+    }
+    // Building: a place outside the wall, or in front of the steps for what goes up inside.
+    const piece = PIECES[h.built]!;
+    const [px, , pz] = piece.at;
+    const stand = Math.abs(px) > 2.6 ? { x: Math.sign(px) * 4.1, z: 0.6 } : pz < -1 ? { x: 1.1, z: -3.4 } : { x: 1.5, z: 3.5 };
+    const at = outward(h, stand.x, stand.z);
+    if (!lostWay && !this.go(`build ${stand.x},${stand.z}`, at.x, at.z, 0.8, dt, true)) return;
+    const look = outward(h, px * 0.7, Math.sign(stand.z) * 1.5);
+    if (!this.face(look.x, look.z, dt)) return;
+    mate.act = 'hammer';
+    this.still(dt);
+    const up = stead.build(h, dt * PACE);
+    mate.phase = ((stead.toil.get(h) ?? 0) / 0.43) % 1;
+    if (!up) return;
+    this.say(h.built === PIECES.length ? 'done' : 'build');
+    this.forget();
+  }
+
+  /** After a night: the companion is up before you, out in front of the house. */
+  wake(h: HomeState | null): void {
+    const { mate } = this;
+    this.forget();
+    if (!h || this.order === 'stay') return;
+    const p = outward(h, HOUSE.door.x + 1.9, HOUSE.d + 2.6);
+    mate.body.put(p.x, this.world.height(p.x, p.z, h.y + 0.5), p.z);
+    this.quiet = 0;
+    this.say('morning');
+  }
+
+  /** The finished house you stand in, if any. */
+  home(): HomeState | null {
+    const { x, z } = this.you.body;
+    return this.stead.homes.find((h) => h.built >= HAS.inside && within(h, x, z)) ?? null;
+  }
+}

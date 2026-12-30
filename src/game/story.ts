@@ -22,6 +22,8 @@ export interface Deed {
   tall?: number;
   /** Only offered to eyes that are lower than this. */
   below?: number;
+  /** Gives way to anything else that is in reach. */
+  faint?: boolean;
   /** Works for as long as the key is held. */
   hold?: boolean;
   act(dt: number): void;
@@ -627,7 +629,7 @@ export function pickDeed(
     const facing = (dx * look.x + dy * look.y + dz * look.z) / len;
     // What you look at comes first. Something right at your feet counts even if you look over it.
     if (flat > 1.3 && facing < 0.5) continue;
-    const s = facing + 0.2 * (1 - flat / d.near);
+    const s = facing + 0.2 * (1 - flat / d.near) - (d.faint ? 0.3 : 0);
     if (s > score) {
       score = s;
       best = d;

@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Crew, newCrew, type CrewState } from '../src/game/crew.ts';
+import { DAY_SECONDS, heavens } from '../src/game/clock.ts';
+import { DONE, survey, type Plot } from '../src/game/homes.ts';
+import { blockSolids, Homestead, newHomestead, type HomesteadState } from '../src/game/homestead.ts';
+import { lightSolids } from '../src/game/light.ts';
+import { lockSolids, Lock, canalWater } from '../src/game/lock.ts';
+import { millSolids } from '../src/game/mill.ts';
+import { readSave } from '../src/game/save.ts';
+import { makeLandmarks } from '../src/gfx/landmarks.ts';
+import { PATHS } from '../src/world/layout.ts';
+import { scatter, Solids } from '../src/world/scatter.ts';
+import { buildTerrain, Ground } from '../src/world/terrain.ts';
+import { freshWaterAt } from '../src/world/waterways.ts';
+import type { Pt } from '../src/core/spline.ts';
+
+const DT = 1 / 30;
+const ground = new Ground(buildTerrain());
+const plants = scatter(ground);
+const height = (x: number, z: number): number => ground.height(x, z);
+const path = (x: number, z: number): number => ground.mask(x, z, 0);
+const still = { forward: 0, side: 0, run: false, jump: false };
+
+class Isle {
+  readonly solids = new Solids(plants.solids);
+  readonly stead: Homestead;
+  readonly crew: Crew;
+  readonly lock = new Lock();
+  hours = 9;
+  readonly heard: string[] = [];
+  swam = 0;
+
+  constructor(x: number, z: number, stead: HomesteadState = newHomestead(), crew: CrewState = { ...newCrew(), met: true }) {
+    makeLandmarks(ground, this.solids);
+    millSolids(this.solids);
+    lightSolids(this.solids);
+    lockSolids(this.solids, this.lock);
+    blockSolids(this.solids, height);
+    this.stead = new Homestead(plants, this.solids, stead);
+    this.stead.survey(height, path);
+    const { solids } = this;
+    this.crew = new Crew({
+      height: (a, b, y) => Math.max(height(a, b), solids.floor(a, b, y)), made: (a, b, y) => solids.floor(a, b, y) > height(a, b),
+      water: (a, b) => this.water(a, b), push: (a, b, y, r) => solids.push(a, b, y, r),
+    }, this.stead, { x, z, yaw: 0 }, crew);
+  }
+
+  water(x: number, z: number): number {
+    const canal = canalWater(this.lock, x, z);
+    if (canal > -Infinity) return canal;
+    const y = height(x, z);
+    const { sea } = heavens(this.hours);
+    const fresh = freshWaterAt(ground, x, z, sea);
+    return Math.max(fresh > y ? fresh : -Infinity, y < 2.5 ? sea : -Infinity);
+  }
+
+  tick(steer = still): void {
+    this.hours += (DT * 24) / DAY_SECONDS;
+    this.crew.you.body.step(DT, steer);
+    this.crew.step(DT, { hours: this.hours, water: (x, z) => this.water(x, z), seat: null });
+    this.stead.step(DT, this.hours, [this.crew.you.body, this.crew.mate.body]);
+    if (this.crew.mate.body.swimming) this.swam += DT;
+    for (const t of [...this.crew.tell.splice(0), ...this.stead.tell.splice(0)]) this.heard.push(t.text);
+    this.stead.woods.noises.length = 0;
+  }
+
+  get apart(): number {
+    const [a, b] = [this.crew.you.body, this.crew.mate.body];
+    return Math.hypot(a.x - b.x, a.z - b.z);
+  }
+}
+
+const open: Plot = { height, path, blocked: () => null };
+const plot = (x: number, z: number, turn: number, built = 0): HomesteadState['homes'] => {
+  const s = survey(open, x, z, turn, []);
+  assert.equal(s.why, null);
+  return [{ x, z, y: s.y, turn, built }];
+};
+
+test('left with a pegged-out plot, Juno gathers everything and builds the whole house', (t) => {
+  for (const [x, z, turn] of [[70, 622, 0.35], [330, 60, 2.2]] as const) {
+    if (survey(open, x, z, turn, []).why) continue;
+    const isle = new Isle(x + 9, z + 9, { ...newHomestead(), axe: true, homes: plot(x, z, turn) });
+    let minutes = 0;
+    for (; minutes < 30 && isle.stead.homes[0]!.built < DONE; minutes += DT / 60) isle.tick();
+    t.diagnostic(`${x},${z}: ${isle.stead.homes[0]!.built} pieces in ${minutes.toFixed(1)} min; ${isle.heard.length} lines`);
+    assert.equal(isle.stead.homes[0]!.built, DONE, JSON.stringify([isle.stead.stores, isle.crew.job]));
+    assert.ok(minutes > 5, 'nothing left for you to do');
+    assert.equal(isle.swam, 0);
+    assert.ok(isle.heard.some((l) => l.startsWith('Juno: “Look at that')));
+  }
+});
+
+test('she keeps up with you along every path, and stays dry', (t) => {
+  for (const [i, way] of PATHS.entries()) {
+    const [x, z] = way[0]!;
+    const isle = new Isle(x, z);
+    let worst = 0;
+    let sum = 0;
+    let n = 0;
+    for (const [tx, tz] of [...way.slice(1), ...[...way].reverse()] as Pt[]) {
+      for (let s = 0; s < 120; s += DT) {
+        const y = isle.crew.you.body;
+        if (Math.hypot(tx - y.x, tz - y.z) < 1.2) break;
+        y.yaw = Math.atan2(-(tx - y.x), -(tz - y.z));
+        isle.tick({ ...still, forward: 1, run: i % 2 === 0 });
+        worst = Math.max(worst, isle.apart);
+        sum += isle.apart;
+        n++;
+      }
+    }
+    for (let s = 0; s < 8; s += DT) isle.tick();
+    t.diagnostic(`path ${i}: mean ${(sum / n).toFixed(1)} m, worst ${worst.toFixed(1)}, swam ${isle.swam.toFixed(1)} s, at the end ${isle.apart.toFixed(1)}`);
+    assert.ok(isle.apart < 7, `path ${i}: ${isle.apart}`);
+    assert.ok(sum / n < 13);
+    assert.ok(isle.swam < 4);
+  }
+});
+
+test('she says hello once, waits when asked, and comes when asked', () => {
+  const isle = new Isle(40, 672, newHomestead(), newCrew());
+  assert.ok(isle.apart > 2 && isle.apart < 12);
+  assert.match(isle.crew.deeds()[0]!.label, /hello to Juno/);
+  isle.crew.deeds()[0]!.act(0);
+  for (let s = 0; s < 3; s += DT) isle.tick();
+  assert.equal(isle.heard.filter((l) => l.includes('I am Juno')).length, 1);
+  isle.crew.deeds()[0]!.act(0);
+  const b = isle.crew.mate.body;
+  const at = [b.x, b.z];
+  for (let s = 0; s < 20; s += DT) {
+    isle.crew.you.body.yaw = 0;
+    isle.tick({ ...still, forward: 1 });
+  }
+  assert.ok(Math.hypot(b.x - at[0]!, b.z - at[1]!) < 0.5);
+  assert.match(isle.crew.deeds()[0]!.label, /come along/);
+  isle.crew.deeds()[0]!.act(0);
+  for (let s = 0; s < 40; s += DT) isle.tick();
+  assert.ok(isle.apart < 6);
+});
+
+test('you can be either of them, and the other one goes on with the work', () => {
+  const isle = new Isle(79, 631, { ...newHomestead(), axe: true, homes: plot(70, 622, 0.35) });
+  for (let s = 0; s < 60; s += DT) isle.tick();
+  const her = isle.crew.mate.body;
+  const him = isle.crew.you.body;
+  const [x, z] = [her.x, her.z];
+  isle.crew.swap();
+  assert.equal(isle.crew.you.body, her);
+  assert.deepEqual([her.x, her.z], [x, z]);
+  assert.equal(isle.crew.mate.who, 'tam');
+  for (let s = 0; s < 200; s += DT) isle.tick();
+  assert.ok(Math.hypot(him.x - 79, him.z - 631) > 3 || isle.stead.stores.wood > 3, 'Tam stands about');
+  assert.ok(isle.heard.some((l) => l.startsWith('Tam:')));
+  const saved = readSave(JSON.stringify({ version: 1, crew: isle.crew.state }))!.crew;
+  assert.equal(saved.lead, 'juno');
+  assert.ok(Math.abs(saved.x! - him.x) < 1e-6);
+});
+
+test('games from before there was a Juno find her close by, and rubbish does no harm', () => {
+  assert.deepEqual(readSave('{"version":1}')!.crew, newCrew());
+  assert.deepEqual(readSave('{"version":1,"crew":{"lead":7,"order":"stay","x":"a","met":"yes"}}')!.crew, newCrew());
+  for (const [x, z] of [[-418, 372], [480, 488], [90, -50]] as const) {
+    const isle = new Isle(x, z, newHomestead(), newCrew());
+    assert.ok(isle.apart > 1 && isle.apart < 12, `${isle.apart}`);
+  }
+});
