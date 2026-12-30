@@ -46,7 +46,7 @@ void main(){ px3=vPos-uCamPos; vec3 px=dFdx(vPos),py=dFdy(vPos); vec2 xz=vPos.xz
   float moor=smoothstep(.46,.62,big*.55+n1*.32+smoothstep(55.,150.,y)*.38-mask.g*.22);
   float shing=shore*smoothstep(.20,.42,slope+(n1-.5)*.3)+smoothstep(-1.,-4.,y)*smoothstep(.45,.6,n1)*.8; shing=max(shing,smoothstep(.88,.98,mask.g)*smoothstep(.6,.3,y-40.)*0.);
   float path=smoothstep(.25,.75,mask.r+(n2-.5)*.45);
-  w[0]=1.-moor; w[1]=moor; for(int i=0;i<2;i++) w[i]*=(1.-shore)*(1.-path); w[2]=path*(1.-shore*.75); w[3]=shore*(1.-clamp(shing,0.,1.))*(1.-path*.2); w[5]=clamp(shing,0.,1.);
+  w[0]=1.-moor; w[1]=moor; for(int i=0;i<2;i++) w[i]*=(1.-shore)*(1.-path); w[2]=path*(1.-shore*.3); w[3]=shore*(1.-clamp(shing,0.,1.))*(1.-path*.2); w[5]=clamp(shing,0.,1.);
   for(int i=0;i<6;i++) w[i]*=1.-rock; w[4]=rock;
   Tex acc=Tex(vec3(0.),0.,vec2(0.),0.,0.); float total=0.; vec3 nr=vec3(0.); float m2=n1;
   Tex t[6]; float top=0.;

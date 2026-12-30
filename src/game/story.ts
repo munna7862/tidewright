@@ -125,7 +125,7 @@ export class Story {
     const s = this.light.state;
     if (s.mended) list.push('The Skerry Light is keeping time: one flash every ten seconds.');
     else if (!this.places.has('light')) {
-      if (this.mill.state.mended || this.places.has('harbour')) list.push('Out past the quay a lighthouse stands dark on its rock. The causeway to it is dry only at low water.');
+      if (this.mill.state.mended || this.places.has('harbour')) list.push('Out past the quay a lighthouse stands dark on its rock. The causeway to it is dry only at low water, and cairns lead round the rock from its far end.');
     } else {
       const wants = [
         !s.panel && !this.bag.includes('panel') && 'One of the four glass panels is gone from its lens. A chalk note on the lamp room wall says that it went up to Lantern Tarn, to be washed in soft water.',
@@ -153,7 +153,7 @@ export class Story {
     if (!this.places.has('lock')) return this.places.has('harbour') ? 'North of the quay store, a canal comes down to the river through a lock. A barge lies stranded above it.' : null;
     if (!s.windlass) {
       return this.bag.includes('windlass') ? 'The windlass fits the sluices of Harrow Lock.'
-        : 'Harrow Lock has no windlass, and its sluices cannot be drawn without one. Its keeper liked to eat lunch on the top of Old Skerrow.';
+        : 'Harrow Lock has no windlass, and its sluices cannot be drawn without one. Its keeper liked to eat lunch on the top of Old Skerrow, where a path marked with cairns climbs from Lantern Tarn.';
     }
     if (s.barge >= ADRIFT) return 'The tide has the barge now.';
     if (s.barge < LOCK.upperGate) return 'The barge waits in the pool above the lock. A gate only opens when the water stands level on both sides of it.';
@@ -170,7 +170,8 @@ export class Story {
     if (!s.nut || !s.wallower) {
       return s.nut
         ? 'The stone spindle has its wheel. The upright shaft still needs one at its head.'
-        : 'Two wheels are missing from the mill: one on the stone spindle, one at the head of the shaft. Loose ones lie about the island.';
+        : 'Two wheels are missing from the mill: one on the stone spindle, one at the head of the shaft. Loose ones lie about the island.'
+          + (this.places.has('mill') && !this.taken.includes(18) ? ' The miller\'s children rolled the smallest away over the moor, as far as the standing stones.' : '');
     }
     if (this.short) return this.short;
     return 'Both wheels are in. Now the sails need cloth, the wind, and the brake off.';
