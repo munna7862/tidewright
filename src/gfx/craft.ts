@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { makeMaterial } from './globals.ts';
 import type { Kit } from './kit.ts';
 
+/** Many of one thing share a mesh, and then each has a place of its own. */
+const WHERE = 'mat4 m=modelMatrix;\n#ifdef USE_INSTANCING\nm=modelMatrix*instanceMatrix;\n#endif\n';
+
 const VERTEX = /* glsl */ `
 in vec4 aMat; out vec3 vPos,vNormal,vLocal; out vec2 vUv; flat out vec4 vMat; uniform float uBillow,uOpen;
-void main(){ vec3 p=position; if(uBillow>0.&&aMat.x>2.5&&aMat.x<3.5) p.z+=uBillow*sin(uv.x*1.65)*(.75+.25*sin(uTime*3.+uv.y*2.)); vec4 w=modelMatrix*vec4(p,1.); vPos=w.xyz; vNormal=mat3(modelMatrix)*normal; vLocal=p; vUv=uv; vMat=aMat; vMat.z*=uOpen; gl_Position=projectionMatrix*viewMatrix*w; }`;
+void main(){ vec3 p=position; if(uBillow>0.&&aMat.x>2.5&&aMat.x<3.5) p.z+=uBillow*sin(uv.x*1.65)*(.75+.25*sin(uTime*3.+uv.y*2.)); ${WHERE} vec4 w=m*vec4(p,1.); vPos=w.xyz; vNormal=mat3(m)*normal; vLocal=p; vUv=uv; vMat=aMat; vMat.z*=uOpen; gl_Position=projectionMatrix*viewMatrix*w; }`;
 
 /** Everything people made: walls, timber, iron, cloth. */
 const FRAGMENT = /* glsl */ `
@@ -16,7 +19,7 @@ void main(){ int kind=int(vMat.x+.5); float tone=vMat.y; vec3 n=normalize(vNorma
   if(kind==0){ /* Limewash over rubble */ vec2 q=u*vec2(2.1,3.0)+vec2(0.,.3*vnoise(u*1.4)); vec2 c=floor(q); q.x+=.5*mod(c.y,2.)+.25*hash12(vec2(c.y,3.)); c=floor(q); vec2 f=fract(q)-.5; float id=hash12(c); float stone=smoothstep(.50,.30,max(abs(f.x)*1.02,abs(f.y)))*(.6+.4*id); h=stone*.55+vfbm(u*9.)*.35; amount=.030;
     s.albedo=vec3(.66,.63,.565)*(.78+.30*vfbm(u*1.7)); float worn=smoothstep(.50,.72,vfbm(u*.8+7.)*.65+spot*.35+(vMat.z<.6?-.05:.04)); s.albedo=mix(s.albedo,mix(vec3(.17,.16,.15),vec3(.33,.30,.26),id)*(.7+.5*spot),worn*.9); s.albedo*=mix(1.,.62,smoothstep(.45,.85,grime)*.8); float foot=smoothstep(1.7,.1,vLocal.y); s.albedo=mix(s.albedo,vec3(.10,.115,.060),foot*smoothstep(.35,.7,spot)*.75*step(.6,vMat.z)); s.rough=.93; }
   else if(kind==1){ /* Oak: grain runs along v */ float g=vfbm(vec2(u.x*34.+2.*vnoise(u*vec2(3.,.8)),u.y*1.4)+tone*50.); float ring=abs(fract(u.x*7.+vnoise(vec2(u.x*2.,u.y*.5)+tone*20.)*2.2)*2.-1.); h=g*.7+ring*.3; amount=.006; vec3 fresh=vec3(.33,.205,.110),grey=vec3(.265,.245,.215); s.albedo=mix(vec3(.080,.052,.033),mix(fresh,grey,smoothstep(.55,1.,vMat.z)*.75),.30+.7*h)*(.55+.85*tone); s.albedo*=.75+.4*spot; float crack=smoothstep(.055,.0,abs(vnoise(vec2(u.x*22.,u.y*.9)+tone*9.)-.5)); s.albedo*=1.-.6*crack*fine; s.rough=.78; }
-  else if(kind==2){ h=spot; amount=.003; float rust=smoothstep(.42,.70,vfbm3(vLocal*3.4)+.12*grime); s.albedo=mix(vec3(.085,.085,.09),vec3(.20,.085,.035)*(.6+.8*spot),rust); s.metal=mix(.85,.05,rust); s.rough=mix(.42,.92,rust); }
+  else if(kind==2){ h=spot; amount=.003; float rust=smoothstep(.42,.70,vfbm3(vLocal*3.4)+.12*grime)*(1.-.85*smoothstep(.8,1.,tone)); /* tools are kept clean */ s.albedo=mix(vec3(.085,.085,.09),vec3(.20,.085,.035)*(.6+.8*spot),rust); s.metal=mix(.85,.05,rust); s.rough=mix(.42,.92,rust); }
   else if(kind==3){ float weave=sin(u.x*420.)*sin(u.y*420.)*fine*smoothstep(2.4,.8,max(fwidth(u.x),fwidth(u.y))*420.); h=weave*.2+vnoise(u*3.); amount=.012; s.albedo=(tone<.1?vec3(.30,.100,.052):vec3(.62,.545,.42))*(.72+.35*vfbm(u*1.3)); float seam=smoothstep(.03,.0,abs(fract(u.y/.9)-.5)*.9); s.albedo*=1.-.35*seam; s.thin=.45; s.rough=.95; gGloss=.4; }
   else if(kind==4){ float n1=vfbm3(vLocal*1.5),n2=vfbm3(vLocal*6.+9.); h=n1*.7+n2*.6; amount=.035; s.albedo=mix(vec3(.13,.128,.122),vec3(.33,.32,.295),n1*.55+n2*.45)*(.6+.8*tone); float li=smoothstep(.55,.63,vfbm3(vLocal*3.7+19.)); s.albedo=mix(s.albedo,vec3(.40,.40,.29),li*.55*step(.6,vMat.z)); float moss=smoothstep(.3,.9,n.y+n1-.5)*smoothstep(.4,.62,spot)*step(.6,vMat.z); s.albedo=mix(s.albedo,vec3(.075,.095,.030),moss*.7); s.rough=.9; }
   else if(kind==5){ vec2 q=vec2(u.x*4.2,u.y*5.0); float row=floor(q.y); q.x+=.5*mod(row,2.)+.3*hash12(vec2(row,1.)); vec2 c=vec2(floor(q.x),row),f=fract(q); float id=hash12(c); h=(1.-f.y)*.8+.2*id-.7*smoothstep(.07,.0,min(f.x,1.-f.x)); amount=.030; s.albedo=mix(vec3(.085,.075,.066),vec3(.225,.205,.180),id*.7+.3*spot); s.albedo*=mix(.45,1.,smoothstep(.0,.16,f.y))*(1.-.5*smoothstep(.06,.0,min(f.x,1.-f.x))); s.albedo=mix(s.albedo,vec3(.10,.115,.045),smoothstep(.5,.7,vfbm(u*1.1+3.))*.5); s.rough=.86; }
@@ -30,12 +33,40 @@ void main(){ int kind=int(vMat.x+.5); float tone=vMat.y; vec3 n=normalize(vNorma
   s.normal=amount>0.&&fine>0.?bump(n,h,amount*fine):n; s.ao*=vMat.z*vMat.z*mix(.5,1.,smoothstep(-.02,.5,vLocal.y+step(vMat.z,.6))); if(vMat.z>.6) soak(s,uWet*.8); if(kind==6&&vMat.z<.6){ s.glow=(skyLight(vec3(0.,1.,0.))*.22+uKeyColor*.02)*vec3(1.05,1.,.86); } gIndoor=smoothstep(.7,.55,vMat.z);
   float sh=keyShade(vPos,n,gl_FragCoord.xy); o=vec4(shade(s,vPos,v,sh),1.); }`;
 
-const SHADOW_VERTEX = 'void main(){ gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.); }';
+const SHADOW_VERTEX = `void main(){ ${WHERE} gl_Position=projectionMatrix*viewMatrix*m*vec4(position,1.); }`;
 const SHADOW_FRAGMENT = 'out vec4 o; void main(){ o=vec4(1.); }';
 
 const shadowMaterial = makeMaterial({
   name: 'craft shadow', vertex: SHADOW_VERTEX, fragment: SHADOW_FRAGMENT, params: { side: THREE.DoubleSide },
 });
+
+/** Many copies of one built thing, like stumps, of which only the near ones are drawn. */
+export class Copies {
+  readonly mesh: THREE.InstancedMesh;
+  readonly shadow: THREE.InstancedMesh;
+  private readonly room: number;
+
+  constructor(kit: Kit, name: string, room: number) {
+    this.room = room;
+    const geometry = kit.build();
+    const material = makeMaterial({
+      name, vertex: VERTEX, fragment: FRAGMENT, uniforms: { uLit: { value: 0 }, uOpen: { value: 1 }, uBillow: { value: 0 } },
+    });
+    this.mesh = new THREE.InstancedMesh(geometry, material, room);
+    this.shadow = new THREE.InstancedMesh(geometry, shadowMaterial, room);
+    this.shadow.instanceMatrix = this.mesh.instanceMatrix;
+    this.mesh.frustumCulled = this.shadow.frustumCulled = false;
+    this.place([]);
+  }
+
+  place(all: readonly THREE.Matrix4[]): void {
+    const n = Math.min(all.length, this.room);
+    for (let i = 0; i < n; i++) this.mesh.setMatrixAt(i, all[i]!);
+    this.mesh.count = this.shadow.count = n;
+    this.mesh.visible = this.shadow.visible = n > 0;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
 
 /** A built thing that moves as one, with its shadow. */
 export class Part {

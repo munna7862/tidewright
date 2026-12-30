@@ -3,6 +3,7 @@ import { newLight, NOTCHES, type LightState } from './light.ts';
 import { newDial, REACH, type DialState } from './dial.ts';
 import { newBoat, type BoatState } from './boat.ts';
 import { MOORED, newLock, type LockState } from './lock.ts';
+import { newHomestead, type HomesteadState } from './homestead.ts';
 import { newMill, type MillState } from './mill.ts';
 
 /** Everything that is remembered between visits. */
@@ -29,6 +30,7 @@ export interface Save {
   /** You have read what is cut into the beam of the mill. */
   beam: boolean;
   mill: MillState;
+  homestead: HomesteadState;
 }
 
 export const THINGS = ['oil', 'panel', 'windlass'] as const;
@@ -42,6 +44,26 @@ const START = place('landing');
 
 const number = (v: unknown, lo: number, hi: number, other: number): number =>
   typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : other;
+
+const record = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? v as Record<string, unknown> : {});
+const array = (v: unknown, most: number): unknown[] => (Array.isArray(v) ? v.slice(0, most) : []);
+
+function readHomestead(v: unknown): HomesteadState {
+  const h = record(v);
+  const s = record(h.stores);
+  const w = record(h.woods);
+  const count = (n: unknown): number => Math.floor(number(n, 0, 1e6, 0));
+  const marks = (list: unknown): [number, number][] => array(list, 9000)
+    .filter((e): e is [number, number] => Array.isArray(e) && Number.isInteger(e[0]) && Number.isFinite(e[1]))
+    .map((e) => [e[0], e[1]]);
+  const piles = array(w.piles, 9000).map(record)
+    .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), turn: number(p.turn, -10, 10, 0), logs: Math.floor(number(p.logs, 1, 9, 0)) }))
+    .filter((p) => p.logs > 0 && !Number.isNaN(p.x + p.z));
+  return {
+    ...newHomestead(), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope) },
+    woods: { felled: marks(w.felled), bare: marks(w.bare), piles },
+  };
+}
 
 /** Reads a save that may be old, damaged or edited by hand. Returns null if it is not one at all. */
 export function readSave(text: string | null): Save | null {
@@ -88,6 +110,7 @@ export function readSave(text: string | null): Save | null {
     bag,
     light,
     beam: raw.beam === true,
+    homestead: readHomestead(raw.homestead),
     dial: { hand: number(d.hand, -REACH, REACH, newDial().hand), mended: d.mended === true },
     boat: afloat ? { x: b.x!, z: b.z!, turn: b.turn!, aboard: b.aboard === true, known: b.known === true } : newBoat(),
     lock: {

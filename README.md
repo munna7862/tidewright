@@ -37,6 +37,8 @@ If it runs slowly, choose a lower picture quality in the menu; Ultra is for stro
 
 A small sailing boat lies at the landing stage in the bay. Look at her and press E to climb in, then W to fill the sail, A and D to steer, and S to slow down. She cannot sail straight into the wind; the oars come out for that. Come alongside and press E to step ashore. The bells at the bay and the quay call her to you. If the tide leaves her dry, hold S to shove her back to the water. There is something to find on the rock out to the south-east.
 
+An axe stands in a chopping block on the beach. With it you can fell any oak, pine or birch: look at the trunk and hold E, then pick up the logs. Vines with yellow flowers climb many of the trees. Pull them down, and twist them into rope at the post by the block. Trees and vines grow back in a few island days, once you are out of sight.
+
 A day lasts 24 minutes, and the weather changes every four or so: fair skies, grey ones, rain, fog, and now and then a storm. The journal tells you what is coming.
 
 ## Working on it

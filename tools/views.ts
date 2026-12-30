@@ -82,4 +82,12 @@ export const VIEWS: Record<string, Shot> = {
   'mill-beam': { x: -419.2, z: 350.0, at: [-419.7, 55.3, 351.6], up: 1.7, hours: 10 },
   'mill-door': { x: -411.5, z: 357.0, at: [-415, 54.6, 355], hours: 11 },
   'lock-open': { x: 491.5, z: 442.2, at: [499, 4.6, 435.5], up: 2.2, hours: 10.5, lock: { windlass: true, upperGate: 1, level: 4.6 } },
+  'copse': { x: 78, z: 632, at: [108, 14, 596], up: 2, hours: 9 },
+  'vine': { x: 107.4, z: 588.6, at: [104, 13.4, 586], hours: 9.5 },
+  'vine-close': { x: 106.4, z: 584.4, at: [104, 12.6, 586], hours: 9.5 },
+  'chopping-block': { x: 34.6, z: 657.4, at: [32.2, 3.1, 653.4], hours: 8.8 },
+  'felled': { x: 108, z: 603, at: [112, 8.6, 597], hours: 10, felled: [111, 597, 9] },
+  'falling': { x: 116.5, z: 599.2, at: [122, 13.5, 591], hours: 10, falling: [121.4, 590.2, 1.55] },
+  'chopping': { x: 122.4, z: 591.6, at: [121.4, 11.6, 590.2], hours: 10, chopping: 0.66 },
+  'chopping-hit': { x: 122.4, z: 591.6, at: [121.4, 11.4, 590.2], hours: 10, chopping: 0.99 },
 };

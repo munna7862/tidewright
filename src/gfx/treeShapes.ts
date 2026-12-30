@@ -98,19 +98,27 @@ const randomUnit = (rng: () => number): THREE.Vector3 => {
   return new V(Math.cos(a) * r, y, Math.sin(a) * r);
 };
 
+interface Trunk { points: THREE.Vector3[]; radii: number[] }
+
+const PINE_TALL = 15.5;
+function pineTrunk(): Trunk {
+  const points: THREE.Vector3[] = [];
+  const radii: number[] = [];
+  for (let i = 0; i <= 9; i++) {
+    const t = i / 9;
+    points.push(new V(Math.sin(t * 3.1) * 0.35 * t, t * PINE_TALL * 0.97, Math.cos(t * 2.3 + 1) * 0.3 * t));
+    radii.push(lerp(0.235, 0.03, t ** 0.85) + 0.13 * Math.exp(-t * 30));
+  }
+  return { points, radii };
+}
+
 /** Grows one level of detail. The far shape has fewer, larger leaves in the same places. */
 function pine(far: boolean): THREE.BufferGeometry {
   const rng = makeRng(71);
   const b = new Builder();
-  const height = 15.5;
+  const height = PINE_TALL;
   const sway = (y: number): number => (y / height) ** 1.7;
-  const trunk: THREE.Vector3[] = [];
-  const radii: number[] = [];
-  for (let i = 0; i <= 9; i++) {
-    const t = i / 9;
-    trunk.push(new V(Math.sin(t * 3.1) * 0.35 * t, t * height * 0.97, Math.cos(t * 2.3 + 1) * 0.3 * t));
-    radii.push(lerp(0.235, 0.03, t ** 0.85) + 0.13 * Math.exp(-t * 30));
-  }
+  const { points: trunk, radii } = pineTrunk();
   b.tube(trunk, radii, far ? 4 : 9, (p) => sway(p.y));
   const at = (y: number): THREE.Vector3 => {
     const f = clamp(y / (height * 0.97)) * 9;
@@ -169,6 +177,24 @@ interface Crown {
   from: number;
   limb: number;
 }
+
+/** The same first steps that `broadleaf` takes, for things that climb the trunk. */
+function trunkLine(o: Crown): Trunk {
+  const rng = makeRng(o.seed);
+  const d = new V((rng() - 0.5) * 0.16, 1, (rng() - 0.5) * 0.16).normalize();
+  const p = new V();
+  const points = [p.clone()];
+  const radii = [o.trunk * 1.5];
+  for (let i = 1; i <= 5; i++) {
+    d.add(randomUnit(rng).multiplyScalar(0.1)).add(new V(0, 0.08, 0)).normalize();
+    p.addScaledVector(d, (o.height * o.fork) / 5);
+    points.push(p.clone());
+    radii.push(lerp(o.trunk, o.trunk * 0.55, i / 5));
+  }
+  return { points, radii };
+}
+
+const OAK: Crown = { seed: 23, height: 9.5, trunk: 0.42, radius: 1.25, fork: 0.42, limbs: 6, spread: 0.95, tile: LEAF_TILE.oak, leaf: 0.56, leaves: 9, droop: 0, from: 0.55, limb: 0.66 };
 
 function broadleaf(o: Crown, far: boolean): THREE.BufferGeometry {
   const rng = makeRng(o.seed);
@@ -230,6 +256,69 @@ function broadleaf(o: Crown, far: boolean): THREE.BufferGeometry {
   return b.build();
 }
 
+/** A flowering vine that winds up a trunk. It has to know how the trunk bends. */
+function vine(kind: 'oak' | 'pine', far: boolean): THREE.BufferGeometry {
+  const rng = makeRng(kind === 'oak' ? 131 : 137);
+  const b = new Builder();
+  const tall = kind === 'oak' ? 9.5 : 15.5;
+  const line = kind === 'oak' ? trunkLine(OAK) : pineTrunk();
+  const top = kind === 'oak' ? 3.7 : 5.6;
+  const at = (y: number): { p: THREE.Vector3; r: number } => {
+    let i = 0;
+    while (i < line.points.length - 2 && line.points[i + 1]!.y < y) i++;
+    const [p, q] = [line.points[i]!, line.points[i + 1]!];
+    const f = clamp((y - p.y) / (q.y - p.y));
+    return { p: p.clone().lerp(q, f), r: lerp(line.radii[i]!, line.radii[i + 1]!, f) };
+  };
+  const sway = (y: number): number => clamp(y / tall) ** (kind === 'oak' ? 1.6 : 1.7);
+  const tiles = [LEAF_TILE.birch, LEAF_TILE.oak, LEAF_TILE.gorse] as const;
+  for (let s = 0; s < 3; s++) {
+    const start = (s / 3) * 6.283 + rng();
+    const wind = 2.3 + rng() * 0.9;
+    const steps = far ? 8 : 26;
+    const points: THREE.Vector3[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const y = 0.05 + (i / steps) * top * (0.8 + 0.1 * s);
+      const { p, r } = at(y);
+      const a = start + y * wind * 0.62;
+      points.push(p.add(new V(Math.cos(a) * (r + 0.03), 0, Math.sin(a) * (r + 0.03))));
+    }
+    b.tube(points, points.map((_, i) => lerp(0.034, 0.014, i / steps)), far ? 3 : 5, (p) => sway(p.y));
+    const each = far ? 1 : 3;
+    points.forEach((p, i) => {
+      if (i < 2) return;
+      const { p: mid } = at(p.y);
+      const out = p.clone().sub(mid).setY(0).normalize();
+      for (let k = 0; k < each; k++) {
+        const flower = rng() < 0.3;
+        const q = p.clone().addScaledVector(out, 0.04 + rng() * 0.12).add(randomUnit(rng).multiplyScalar(0.16));
+        const face = out.clone().add(randomUnit(rng).multiplyScalar(0.7)).normalize();
+        const right = new V().crossVectors(new V(0, 1, 0), face).normalize();
+        const up = new V().crossVectors(face, right).normalize();
+        const size = (flower ? 0.15 : 0.24) * (far ? 1.7 : 0.8 + rng() * 0.5);
+        b.card(q, right, up, size, flower ? tiles[2] : tiles[k % 2]!, out.clone().add(new V(0, 0.4, 0)).normalize(), sway(q.y) + 0.03, 0.9, 0.62 + 0.38 * rng());
+      }
+    });
+    // Loose ends hang down from the first branches.
+    if (far) continue;
+    const { p, r } = at(top * (0.72 + 0.08 * s));
+    const a = start + 1.3;
+    const out = new V(Math.cos(a), 0, Math.sin(a));
+    const hang = [0, 1, 2, 3, 4].map((i) => p.clone().addScaledVector(out, r + 0.05 + 0.34 * Math.sin(i * 0.55)).add(new V(0, -i * 0.42, 0)));
+    b.tube(hang, [0.016, 0.015, 0.013, 0.011, 0.006], 4, (q) => sway(q.y) + 0.05);
+    for (const q of hang.slice(1)) {
+      const right = new V().crossVectors(new V(0, 1, 0), out).normalize();
+      b.card(q, right, new V(0, 1, 0), 0.2, LEAF_TILE.birch, out, sway(q.y) + 0.07, 1.2, 0.9);
+      if (rng() < 0.6) b.card(q.clone().addScaledVector(out, 0.05), right, new V(0, 1, 0), 0.13, LEAF_TILE.gorse, out, sway(q.y) + 0.07, 1.2, 1);
+    }
+  }
+  return b.build();
+}
+
+export const growVines = (): Record<'oak' | 'pine', { near: THREE.BufferGeometry; far: THREE.BufferGeometry }> => ({
+  oak: { near: vine('oak', false), far: vine('oak', true) }, pine: { near: vine('pine', false), far: vine('pine', true) },
+});
+
 function gorse(far: boolean): THREE.BufferGeometry {
   const rng = makeRng(97);
   const b = new Builder();
@@ -248,7 +337,6 @@ function gorse(far: boolean): THREE.BufferGeometry {
 }
 
 export function growAll(): Record<Species, TreeShape> {
-  const oak: Crown = { seed: 23, height: 9.5, trunk: 0.42, radius: 1.25, fork: 0.42, limbs: 6, spread: 0.95, tile: LEAF_TILE.oak, leaf: 0.56, leaves: 9, droop: 0, from: 0.55, limb: 0.66 };
   const birch: Crown = { seed: 47, height: 10.5, trunk: 0.15, radius: 0.7, fork: 0.92, limbs: 9, spread: 0.85, tile: LEAF_TILE.birch, leaf: 0.46, leaves: 4, droop: 0.4, from: 0.3, limb: 0.2 };
   const thorn: Crown = { seed: 59, height: 4.2, trunk: 0.15, radius: 0.5, fork: 0.42, limbs: 4, spread: 1.05, tile: LEAF_TILE.oak, leaf: 0.32, leaves: 6, droop: 0, from: 0.5, limb: 0.7 };
   const shape = (make: (far: boolean) => THREE.BufferGeometry): TreeShape => {
@@ -262,7 +350,7 @@ export function growAll(): Record<Species, TreeShape> {
   };
   return {
     pine: shape(pine),
-    oak: shape((f) => broadleaf(oak, f)),
+    oak: shape((f) => broadleaf(OAK, f)),
     birch: shape((f) => broadleaf(birch, f)),
     thorn: shape((f) => broadleaf(thorn, f)),
     gorse: shape(gorse),

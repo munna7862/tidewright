@@ -11,11 +11,13 @@ import { BoatModel } from '../gfx/boatModel.ts';
 import { DialModel } from '../gfx/dialModel.ts';
 import { LockModel } from '../gfx/lockModel.ts';
 import { LANTERN, MillModel } from '../gfx/millModel.ts';
+import { WoodsModel } from '../gfx/woodsModel.ts';
 import { LOCK, MILL, PASTURES, place } from '../world/layout.ts';
 import { Solids } from '../world/scatter.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
+import { blockSolids, Homestead } from './homestead.ts';
 import { Flock } from './flock.ts';
 import { Input } from './input.ts';
 import { SEAT, type Waters } from './boat.ts';
@@ -36,6 +38,8 @@ export interface Watcher {
   offer(label: string | null): void;
   say(text: string, good?: boolean): void;
   arrive(name: string): void;
+  /** What you have gathered, while that matters. */
+  tally(text: string | null): void;
 }
 
 const STILL = { forward: 0, side: 0, run: false, jump: false } as const;
@@ -47,6 +51,8 @@ export class Game {
   readonly player: Player;
   readonly solids: Solids;
   readonly story: Story;
+  readonly homestead: Homestead;
+  readonly woodsModel: WoodsModel;
   readonly millModel: MillModel;
   readonly lightModel: LightModel;
   readonly lockModel: LockModel;
@@ -56,6 +62,8 @@ export class Game {
   private seated = false;
   /** What you keep hold of for as long as the key is down. */
   private grip: string | null = null;
+  /** What this press of the key was for. It does not go over to the next thing by itself. */
+  private press: string | null = null;
   readonly flocks: Flock[];
   readonly life: Life;
   readonly mood: Mood;
@@ -89,6 +97,10 @@ export class Game {
     this.input = new Input(canvas);
     this.solids = new Solids(this.engine.plants.solids);
     this.story = new Story(save);
+    this.homestead = new Homestead(this.engine.plants, this.solids, save?.homestead);
+    this.homestead.woods.ground = (x, z) => this.ground.height(x, z);
+    blockSolids(this.solids, (x, z) => this.ground.height(x, z));
+    this.woodsModel = new WoodsModel(this.ground, this.engine.forest);
     this.millModel = new MillModel(this.ground);
     this.lightModel = new LightModel(this.ground);
     const marks = makeLandmarks(this.ground, this.solids);
@@ -110,8 +122,8 @@ export class Game {
     };
     this.flocks = PASTURES.map((p, i) => new Flock(p, p.count, land, i));
     this.life = new Life(this.flocks, Math.min(1.5, quality.grass + 0.2));
-    this.engine.built.add(this.life.group);
-    this.engine.builtShadows.add(this.life.shadows);
+    this.engine.built.add(this.life.group, this.woodsModel.group);
+    this.engine.builtShadows.add(this.life.shadows, this.woodsModel.shadows);
     this.engine.water.scene.add(this.life.sparks);
     this.engine.post.beams = this.lightModel.beams;
 
@@ -159,6 +171,7 @@ export class Game {
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
       found: this.story.found, bag: this.story.bag, light: this.story.light.state,
       lock: this.story.lock.state, boat: this.story.boat.state, dial: this.story.dial.state, beam: this.story.beam,
+      homestead: this.homestead.state,
     };
   }
 
@@ -226,12 +239,14 @@ export class Game {
         this.story.lift = null;
       }
       this.meddle(dt);
+      this.homestead.step(dt, this.hours, [this.player]);
       for (const f of this.flocks) f.step(dt, this.player.x, this.player.z);
       this.listen(dt);
     }
     this.millModel.update(this.story.mill, this.story.taken, G.uNight.value);
     this.life.update(this.flocks, this.engine.post.exposure);
     this.dialModel.update(this.story.dial);
+    this.woodsModel.update(dt, this.homestead, this.engine.camera);
     this.boatModel.update(this.story.boat, this.time);
     this.lockModel.update(this.story.lock, this.story.found, this.time);
     this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);
@@ -338,27 +353,31 @@ export class Game {
     }
     const eye = this.engine.camera.position;
     const look = new THREE.Vector3(0, 0, -1).applyQuaternion(this.engine.camera.quaternion);
-    return pickDeed(this.story.deeds(), eye, look, (x, z) => this.ground.height(x, z), this.grip);
+    const { x, z } = this.player;
+    return pickDeed([...this.story.deeds(), ...this.homestead.deeds(x, z)], eye, look, (x, z) => this.ground.height(x, z), this.grip);
   }
 
   private meddle(dt: number): void {
     const { story, input } = this;
     if (input.took('KeyQ')) story.hand++;
-    if (!input.held('KeyE')) this.grip = null;
+    if (!input.held('KeyE')) this.grip = this.press = null;
     const deed = this.reach();
     if (deed?.id !== this.grip) this.grip = null;
     this.watcher?.offer(deed?.label ?? null);
-    if (deed && (deed.hold ? input.held('KeyE') : input.took('KeyE'))) {
-      if (deed.hold) this.grip = deed.id;
+    const fresh = input.took('KeyE');
+    if (deed && (deed.hold ? fresh || (input.held('KeyE') && this.press === deed.id) : fresh)) {
+      if (deed.hold) this.grip = this.press = deed.id;
       deed.act(dt);
-      if (!deed.hold) this.sound?.knock();
+      // Whatever you gather makes its own sound.
+      if (!deed.hold && !this.homestead.woods.noises.length) this.sound?.knock();
     }
     if (story.swing) {
       // You walk the winch round, so you go with the pole.
       goRound(this.player, story.swing);
       story.swing = 0;
     }
-    for (const t of story.tell.splice(0)) {
+    this.watcher?.tally(this.homestead.quiet < 14 ? this.homestead.tally : null);
+    for (const t of [...story.tell.splice(0), ...this.homestead.tell.splice(0)]) {
       this.watcher?.say(t.text, t.good);
       if (t.mended) this.sound?.chime(true);
     }
@@ -370,7 +389,10 @@ export class Game {
 
   private listen(dt: number): void {
     const { sound, player: p, mood } = this;
-    if (!sound) return;
+    if (!sound) {
+      this.homestead.woods.noises.length = 0;
+      return;
+    }
     const mill = this.story.mill;
     this.sinceHeard += dt;
     if (!this.heard || this.sinceHeard > 0.12) {
@@ -391,6 +413,11 @@ export class Game {
       const [dx, dz] = [bleat.x - p.x, bleat.z - p.z];
       const far = Math.hypot(dx, dz);
       if (far < 90) sound.bleat(1 / (1 + far / 9), ((dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) / (far + 2)) * 0.8, bleat.size);
+    }
+    for (const n of this.homestead.woods.noises.splice(0)) {
+      const [dx, dz] = [n.x - p.x, n.z - p.z];
+      const far = Math.hypot(dx, dz);
+      sound.work(n.noise, 1 / (1 + (far / 7) ** 1.4), ((dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) / (far + 2)) * 0.8);
     }
     if (mood.thunder !== null) sound.thunder(mood.thunder);
   }

@@ -6,7 +6,7 @@ import { GRASS_TINT } from './groundMesh.ts';
 import { makeLeafTexture } from './leaves.ts';
 import { makeTarget } from './pass.ts';
 import type { ShadowBall } from './shadows.ts';
-import { growAll, type TreeShape } from './treeShapes.ts';
+import { growAll, growVines, type TreeShape } from './treeShapes.ts';
 
 const VIEWS = 8;
 const CELL = 80;
@@ -147,6 +147,17 @@ class Field {
     });
   }
 
+  private spots: Map<string, number> | null = null;
+
+  /** Where the thing that grows at this spot stands in the list, or -1. */
+  find(x: number, z: number): number {
+    if (!this.spots) {
+      this.spots = new Map();
+      for (let at = 0; at < this.list.length; at += STRIDE) this.spots.set(`${this.list[at]},${this.list[at + 2]}`, at);
+    }
+    return this.spots.get(`${x},${z}`) ?? -1;
+  }
+
   /** Calls back for everything within `reach`, and inside the view if one is given. */
   each(eye: THREE.Vector3, reach: number, frustum: THREE.Frustum, height: number, fn: (at: number, distance: number) => void): void {
     const ball = new THREE.Sphere(new THREE.Vector3(), CELL * 0.72 + 45);
@@ -161,6 +172,8 @@ class Field {
         const x = this.list[at]!;
         const y = this.list[at + 1]!;
         const z = this.list[at + 2]!;
+        // Things that were cut down have no size.
+        if (this.list[at + 3] === 0) continue;
         const near = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
         if (near > reach) continue;
         if (near > 14) {
@@ -181,7 +194,7 @@ class Field {
       for (let i = c.from; i < c.to; i++) {
         const at = i * STRIDE;
         const [x, y, z] = [this.list[at]!, this.list[at + 1]!, this.list[at + 2]!];
-        if (ball.touches(x, y, z, room)) fn(at, Math.hypot(x - ball.eye.x, y - ball.eye.y, z - ball.eye.z));
+        if (this.list[at + 3]! > 0 && ball.touches(x, y, z, room)) fn(at, Math.hypot(x - ball.eye.x, y - ball.eye.y, z - ball.eye.z));
       }
     }
   }
@@ -254,6 +267,10 @@ export class Forest {
   readonly shadowGroup = new THREE.Group();
   private readonly kinds: Kind[] = [];
   private readonly rocks: { field: Field; near: Crowd; far: Crowd; shade: Crowd }[] = [];
+  /** Flowering vines, which need no picture for far away. */
+  private readonly vines: { of: 'oak' | 'pine'; field: Field; near: Crowd; far: Crowd; shade: Crowd }[] = [];
+  /** How things stood before they were cut or tipped over. */
+  private readonly before = new Map<string, [number, number, number]>();
   private readonly reach: number;
   private readonly frustum = new THREE.Frustum();
 
@@ -300,6 +317,25 @@ export class Forest {
       this.shadowGroup.add(...kind.shade.map((s) => s.mesh));
     });
 
+    const climbing = growVines();
+    for (const of of ['oak', 'pine'] as const) {
+      const uniforms = {
+        uLeaves: leaves, uKind: { value: 4 }, uLeafColour: { value: new THREE.Color(0.10, 0.17, 0.045) }, uBark: { value: new THREE.Color(0.17, 0.13, 0.075) },
+      };
+      const green = makeMaterial({ name: `${of} vine`, vertex: TREE_VERTEX, fragment: TREE_FRAGMENT, uniforms, params: soft });
+      const dark = makeMaterial({
+        name: `${of} vine shadow`, vertex: SHADE_VERTEX, fragment: SHADE_FRAGMENT, uniforms: { uLeaves: leaves }, params: { side: THREE.DoubleSide },
+      });
+      // Every tree keeps its place in the list. Those without a vine have one of no size.
+      const field = new Field(scatter.plants[of].slice());
+      const total = field.list.length / STRIDE;
+      for (let at = 0; at < field.list.length; at += STRIDE) field.list[at + 3] = 0;
+      const vine = { of, field, near: new Crowd(climbing[of].near, green, total), far: new Crowd(climbing[of].far, green, total), shade: new Crowd(climbing[of].far, dark, total) };
+      this.vines.push(vine);
+      this.group.add(vine.near.mesh, vine.far.mesh);
+      this.shadowGroup.add(vine.shade.mesh);
+    }
+
     const stone = makeMaterial({
       name: 'boulder', vertex: ROCK_VERTEX, fragment: ROCK_FRAGMENT,
       uniforms: { uColour: { value: ground.colour }, uShape: { value: ground.shape } },
@@ -317,6 +353,35 @@ export class Forest {
       this.group.add(rock.near.mesh, rock.far.mesh);
       this.shadowGroup.add(rock.shade.mesh);
     });
+  }
+
+  private set(name: string, field: Field, x: number, z: number, size: number | null, lean: readonly [number, number] | null): void {
+    const at = field.find(x, z);
+    if (at < 0) return;
+    const { list } = field;
+    const key = `${name} ${x},${z}`;
+    let was = this.before.get(key);
+    if (!was) this.before.set(key, was = [list[at + 3]!, list[at + 6]!, list[at + 7]!]);
+    list[at + 3] = size ?? was[0];
+    list[at + 6] = was[1] + (lean?.[0] ?? 0);
+    list[at + 7] = was[2] + (lean?.[1] ?? 0);
+  }
+
+  /** Shows a plant as it grew, tipped over by an angle towards some direction, or not at all. */
+  stand(kind: Species, x: number, z: number, how: { tip: number; towards: number } | boolean): void {
+    const k = this.kinds[SPECIES.indexOf(kind)]!;
+    this.set(kind, k.field, x, z, how === false ? 0 : null, typeof how === 'object' ? Forest.lean(how) : null);
+  }
+
+  /** Hangs a vine on a tree, or takes it off. */
+  drape(of: 'oak' | 'pine', x: number, z: number, size: number, how: { tip: number; towards: number } | boolean): void {
+    const { field } = this.vines.find((v) => v.of === of)!;
+    this.set(`${of} vine`, field, x, z, how === false ? 0 : size, typeof how === 'object' ? Forest.lean(how) : null);
+  }
+
+  private static lean({ tip, towards }: { tip: number; towards: number }): [number, number] {
+    const t = Math.tan(Math.min(1.52, tip));
+    return [Math.cos(towards) * t, Math.sin(towards) * t];
   }
 
   private bake(renderer: THREE.WebGLRenderer, shapes: Record<Species, TreeShape>, leaves: { value: THREE.Texture }): {
@@ -389,6 +454,12 @@ export class Forest {
       k.middle.send();
       k.far.send();
     });
+    for (const v of this.vines) {
+      v.near.count = v.far.count = 0;
+      v.field.each(eye, 150 * this.reach, this.frustum, 7, (at, d) => (d < 26 * this.reach ? v.near : v.far).add(v.field.list, at));
+      v.near.send();
+      v.far.send();
+    }
     for (const r of this.rocks) {
       r.near.count = r.far.count = 0;
       r.field.each(eye, 900, this.frustum, 1.2, (at, d) => {
@@ -412,6 +483,11 @@ export class Forest {
       }
       for (const s of k.shade) s.send();
     });
+    for (const v of this.vines) {
+      v.shade.count = 0;
+      if (cascade < 2) v.field.casters(ball, 7, (at) => v.shade.add(v.field.list, at));
+      v.shade.send();
+    }
     for (const r of this.rocks) {
       r.shade.count = 0;
       r.field.casters(ball, 2, (at) => {

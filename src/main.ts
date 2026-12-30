@@ -41,6 +41,12 @@ export interface Shot {
   /** How hard the water runs through its sluices. */
   rush?: number;
   weather?: WeatherName;
+  /** Trees within so many metres of a spot are down, and logs lie beside them. */
+  felled?: readonly [number, number, number];
+  /** One tree near a spot is falling, for so many seconds, and the axe is in your hands. */
+  falling?: readonly [number, number, number];
+  /** The axe is in your hands, this far through a stroke. */
+  chopping?: number;
 }
 
 const SETTINGS = 'tidewright.settings';
@@ -157,13 +163,18 @@ async function main(): Promise<void> {
     const { player, story } = game;
     chart.draw(player.x, player.z, player.yaw, story.places, story.boat.state);
     $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours, !story.dial.state.mended)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
-    $('aim').replaceChildren(...story.aims.map((line) => Object.assign(document.createElement('p'), { textContent: line })));
+    $('aim').replaceChildren(...[...story.aims, ...game.homestead.aims].map((line) => Object.assign(document.createElement('p'), { textContent: line })));
     const load = [
       ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(' and ')} teeth`] : []),
       ...(story.bag.includes('oil') ? ['a can of lamp oil'] : []),
       ...(story.bag.includes('windlass') ? ['an iron windlass'] : []),
       ...(story.bag.includes('panel') ? ['a glass lens panel'] : []),
     ];
+    const { wood, vine, rope } = game.homestead.stores;
+    if (game.homestead.axe) load.push('an axe');
+    if (wood) load.push(`${wood} log${wood > 1 ? 's' : ''}`);
+    if (vine) load.push(vine > 1 ? `${vine} lengths of vine` : 'a length of vine');
+    if (rope) load.push(`${rope} rope${rope > 1 ? 's' : ''}`);
     $('carrying').textContent = load.length ? `You carry ${load.length > 1 ? `${load.slice(0, -1).join(', ')}, and ${load.at(-1)}` : load[0]}.` : '';
   };
 
@@ -300,6 +311,20 @@ async function main(): Promise<void> {
     game.mood.wet = s.weather === 'rain' || s.weather === 'storm' ? 1 : 0;
     game.story.lock.sea = heavens(s.hours).sea;
     game.story.lock.rush = s.rush ?? 0;
+    const { woods } = game.homestead;
+    if (s.felled) {
+      const [x, z, r] = s.felled;
+      woods.near(x, z, r, (t) => {
+        for (let i = 0; i < 20; i++) woods.chop(t, 0.5, { x: t.x + 1, z: t.z - 1 }, s.hours);
+        woods.step(9, s.hours, []);
+      });
+    }
+    if (s.falling) {
+      const [x, z, t] = s.falling;
+      const tree = [...woods.trees.values()].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]!;
+      while (woods.stands(tree)) woods.chop(tree, 0.5, { x: s.x, z: s.z }, s.hours);
+      woods.step(t, s.hours, []);
+    }
     game.step(0);
     const { boat } = game.story;
     boat.state = newBoat();
@@ -316,6 +341,11 @@ async function main(): Promise<void> {
     cam.position.set(s.x, y, s.z);
     if (s.at) cam.lookAt(...s.at);
     else cam.rotation.set(s.pitch ?? 0, s.yaw ?? 0, 0, 'YXZ');
+    if (s.chopping !== undefined) {
+      cam.updateMatrixWorld();
+      game.homestead.busy = { with: 'axe', phase: s.chopping };
+      game.woodsModel.update(1, game.homestead, cam);
+    }
     game.engine.render(heavens(game.hours), true);
     game.engine.render(heavens(game.hours), true);
   };

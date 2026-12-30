@@ -10,6 +10,7 @@ export class Hud {
   private readonly promptText = $('prompt-text');
   private readonly said = $('said');
   private readonly arrival = $('arrival');
+  private readonly stores = $('stores');
   private readonly speed = $('speed');
   private sayTimer = 0;
   private placeTimer = 0;
@@ -38,6 +39,11 @@ export class Hud {
     this.arrival.classList.add('on');
     clearTimeout(this.placeTimer);
     this.placeTimer = window.setTimeout(() => this.arrival.classList.remove('on'), 4200);
+  }
+
+  tally(text: string | null): void {
+    this.stores.classList.toggle('on', !!text);
+    if (text) this.stores.textContent = text;
   }
 
   measure(text: string | null): void {
