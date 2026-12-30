@@ -25,10 +25,10 @@ function tower(): Kit {
   const gap = MILL.doorHalf / MILL.outer;
   const { door, height } = MILL;
   const round = { from: door + gap, to: door + Math.PI * 2 - gap };
-  k.lathe([[wall(-1.2) + 0.12, -1.2], [wall(0.25) + 0.1, 0.25], [wall(0.4), 0.4], [wall(2.15), 2.15]], 40, lime, round);
-  k.lathe([[wall(2.05), 2.05], [wall(6), 6], [wall(height), height]], 44, lime);
-  k.lathe([[MILL.inner, 0], [MILL.inner - 0.2, 2.15]], 36, inside, { ...round, inside: true });
-  k.lathe([[MILL.inner - 0.19, 2.05], [MILL.inner - 0.75, height]], 36, inside, { inside: true });
+  k.lathe([[wall(-1.2) + 0.12, -1.2], [wall(0.25) + 0.1, 0.25], [wall(0.4), 0.4], [wall(2.24), 2.24]], 40, lime, round);
+  k.lathe([[wall(2.16), 2.16], [wall(6), 6], [wall(height), height]], 44, lime);
+  k.lathe([[MILL.inner, 0], [MILL.inner - 0.2, 2.24]], 36, inside, { ...round, inside: true });
+  k.lathe([[MILL.inner - 0.19, 2.16], [MILL.inner - 0.75, height]], 36, inside, { inside: true });
   k.lathe([[wall(height), height], [MILL.inner - 0.75, height]], 36, { stuff: 'wood', tone: 0.3 }, { sharp: true });
   // Floor of worn flags.
   k.lathe([[0.001, 0.02], [MILL.inner + 0.02, 0.02]], 32, { stuff: 'stone', tone: 0.4, sky: IN + 0.05 }, { inside: true, sharp: true });
@@ -58,7 +58,22 @@ function tower(): Kit {
   }
   // Beams that carry the shafts, and the stair-less ladder to the cap.
   for (const y of [2.2, 5.9, 9.4]) {
-    for (const s of [-1, 1]) k.box(0, y, s * 0.36, (MILL.inner - 0.1 - 0.05 * y) * 2, 0.24, 0.22, wood(0.35, IN));
+    for (const s of [-1, 1]) k.box(0, y, s * 0.36, (MILL.inner - 0.1 * y + 0.5) * 2, 0.24, 0.22, wood(0.35, IN));
+  }
+  // A stone under each end, and an iron strap round it, or the beams seem to stop at the wall.
+  for (const y of [2.2, 5.9, 9.4]) {
+    const r = MILL.inner - 0.19 - 0.56 * ((y - 2.16) / (MILL.height - 2.16));
+    for (const e of [-1, 1]) for (const s of [-1, 1]) {
+      k.box(e * r, y - 0.23, s * 0.38, 0.52, 0.22, 0.42, { stuff: 'stone', tone: 0.6, sky: IN });
+      k.box(e * (r - 0.02), y - 0.4, s * 0.38, 0.3, 0.14, 0.32, { stuff: 'stone', tone: 0.6, sky: IN });
+      k.box(e * (r - 0.36), y, s * 0.36, 0.07, 0.27, 0.25, { stuff: 'iron', sky: IN });
+    }
+  }
+  // The rule cut into the lowest one: eight short strokes to one long, on its side and underneath.
+  for (let i = 0; i < 9; i++) {
+    const [at, long] = [-1.95 + i * 0.075 + (i === 8 ? 0.09 : 0), i === 8 ? 0.17 : 0.1];
+    k.box(at, 2.2, -0.472, 0.022, long, 0.012, { stuff: 'paint', tone: 0.9, sky: IN });
+    k.box(at, 2.078, -0.36, 0.022, 0.012, long, { stuff: 'paint', tone: 0.9, sky: IN });
   }
   k.beam([-2.5, 0.05, 1.7], [-1.9, 9.6, 1.05], 0.09, 0.06, wood(0.6, IN));
   k.beam([-2.2, 0.05, 2.1], [-1.6, 9.6, 1.45], 0.09, 0.06, wood(0.6, IN));
@@ -86,7 +101,7 @@ function tower(): Kit {
   });
   // The brake rope, sacks along the wall, and the miller's beam with its rule.
   k.turn('y', -(door + 0.42), () => k.drum(0.014, 0.9, 9.6, 5, { stuff: 'rope', sky: IN }));
-  k.turn('y', -(door - 0.36), () => k.beam([2.86, 1.1, 0], [2.72, 5.8, 0], 0.03, 0.03, { stuff: 'rope', sky: IN }));
+  k.turn('y', -(door - 0.36), () => k.beam([2.86, 1.1, 0], [2.5, 9.9, 0], 0.03, 0.03, { stuff: 'rope', sky: IN }));
   const rng = makeRng(8);
   for (let i = 0; i < 7; i++) {
     const a = door - 1.0 - i * 0.24;
@@ -97,15 +112,15 @@ function tower(): Kit {
     });
   }
   // The lantern on its hook.
-  k.move(0.95, 1.62, 1.35, () => {
-    k.drum(0.01, 0.2, 0.75, 4, { stuff: 'iron', sky: IN });
+  k.move(LANTERN.x, LANTERN.y - 0.1, LANTERN.z, () => {
+    k.drum(0.01, 0.2, 0.45, 4, { stuff: 'iron', sky: IN });
     k.drum(0.085, 0.16, 0.2, 8, { stuff: 'iron', sky: IN });
     k.drum(0.06, 0, 0.16, 8, { stuff: 'glass', glow: 60, sky: 0.7 });
     k.drum(0.085, -0.03, 0, 8, { stuff: 'iron', sky: IN });
   });
   return k;
 }
-export const LANTERN = { x: 0.95, y: 1.72, z: 1.35 } as const;
+export const LANTERN = { x: 0.95, y: 1.84, z: 0.36 } as const;
 
 /** The cap faces along +x. Its floor is at the top of the tower. */
 function cap(): Kit {

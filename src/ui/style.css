@@ -42,7 +42,8 @@ input[type='range'] { accent-color: var(--brass); width: 9rem; }
 #hud p { margin: 0; position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(90vw, 40rem); transition: opacity 0.35s; opacity: 0; }
 #hud p.on { opacity: 1; }
 #dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: rgb(244 234 210 / 0.75); box-shadow: 0 0 3px rgb(0 0 0 / 0.6); }
-#prompt { bottom: 17%; font-size: 1.15rem; }
+#hud #prompt, #hud #said { padding: 0.35rem 0.9rem; border-radius: 1.4rem; background: rgb(8 22 30 / 0.38); transition-duration: 0.18s; }
+#prompt { bottom: 16%; font-size: 1.15rem; }
 kbd { font: inherit; font-size: 0.95em; color: var(--night); background: var(--ink); border-radius: 3px; padding: 0.05em 0.5em; margin-right: 0.35em; text-shadow: none; }
 #said { bottom: 25%; font-size: 1.25rem; line-height: 1.45; font-style: italic; }
 #said.good { color: #ffd98e; }

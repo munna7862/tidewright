@@ -106,6 +106,9 @@ export class Mood {
   flashAngle = 0;
   /** Set for one step when thunder arrives: how close it was, 0 to 1. */
   thunder: number | null = null;
+  /** Asks for a working breeze, which gets up over some seconds and dies away again. */
+  coax = false;
+  private breeze = 0;
   private wait = 6;
   private sinceStroke = 99;
   private strokes = 0;
@@ -123,6 +126,8 @@ export class Mood {
 
   step(dt: number, hours: number): void {
     this.air = this.fixed ? { ...KINDS[this.fixed] } : airAt(hours);
+    this.breeze = clamp(this.breeze + (this.coax ? dt / 9 : -dt / 30));
+    this.air.wind = Math.max(this.air.wind, 0.64 * smoothstep(0, 1, this.breeze));
     this.angle = windAngle(hours);
     this.soak(this.air.rain, dt);
     this.storm(dt);

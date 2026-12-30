@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Player, type Footing } from '../src/game/player.ts';
-import { insideMill, millSolids } from '../src/game/mill.ts';
+import { goRound, insideMill, millSolids } from '../src/game/mill.ts';
 import { readSave, WHEELS } from '../src/game/save.ts';
+import { airAt, Mood } from '../src/game/weather.ts';
 import { pickDeed, Story, type Deed } from '../src/game/story.ts';
 import { MILL } from '../src/world/layout.ts';
 import { Solids } from '../src/world/scatter.ts';
@@ -140,4 +141,73 @@ test('you can walk in at the mill door and not through its wall', () => {
   assert.ok(Math.hypot(outside.x, outside.z) >= MILL.outer);
   const stuck = walk(0, 0, 0, 3);
   assert.ok(Math.hypot(stuck.x, stuck.z) <= MILL.inner);
+});
+
+test('the journal follows the mill part by part, and the wind gets up once it waits for nothing else', () => {
+  const s = new Story(null);
+  s.places.add('mill');
+  const st = s.mill.state;
+  assert.match(s.aim, /Two wheels are missing/);
+  st.wallower = 32;
+  assert.match(s.aim, /shaft head has a wheel of 32 teeth.*spindle still needs one/);
+  st.nut = 18;
+  st.cap = windFrom + Math.PI;
+  s.step(1 / 30, 0, 0, 0.1, windFrom);
+  assert.match(s.aim, /cloths.*winch.*rope/);
+  st.cloths = true;
+  st.cap = windFrom;
+  assert.match(s.aim, /Now the rope inside/);
+  assert.ok(!s.wantsWind);
+  do_(s, 'brake');
+  assert.ok(s.wantsWind && /hardly any wind/.test(s.tell.at(-1)!.text));
+  // The breeze is real weather: it gets up, mends the mill, and dies away.
+  let hours = 0;
+  while (airAt(hours).wind > 0.35) hours += 0.5;
+  const mood = new Mood(hours);
+  let waited = 0;
+  while (!st.mended && waited < 60) {
+    mood.coax = s.wantsWind;
+    mood.step(1 / 30, hours);
+    s.step(1 / 30, 0, 0, mood.air.wind, windFrom);
+    waited += 1 / 30;
+  }
+  assert.ok(waited < 40, `${waited} s`);
+  for (let i = 0; i < 1200; i++) {
+    mood.coax = s.wantsWind;
+    mood.step(1 / 30, hours);
+  }
+  assert.ok(Math.abs(mood.air.wind - airAt(hours).wind) < 0.01);
+});
+
+test('the winch takes you round with it', () => {
+  const s = new Story(null);
+  s.step(1 / 30, 0, 0, 0.4, s.mill.state.cap + 1.5);
+  const before = s.mill.state.cap;
+  for (let i = 0; i < 90; i++) s.deeds().find((d) => d.id === 'tail')!.act(1 / 30);
+  assert.ok(Math.abs(s.swing - 0.66) < 0.01 && Math.abs(s.mill.state.cap - before - s.swing) < 1e-6);
+  // Wherever it goes, you stand as far from the pole as before, and look at it.
+  const p = { x: MILL.x + 10, z: MILL.z, yaw: Math.PI / 2 };
+  for (const by of [0.4, -1.1, 2.9]) {
+    goRound(p, by);
+    assert.ok(Math.abs(Math.hypot(p.x - MILL.x, p.z - MILL.z) - 10) < 1e-9);
+    const look = [-Math.sin(p.yaw), -Math.cos(p.yaw)];
+    assert.ok(look[0]! * (MILL.x - p.x) + look[1]! * (MILL.z - p.z) > 9.99);
+  }
+});
+
+test('a job in hand is kept while you look where you walk, and wrong gearing is written down', () => {
+  const s = new Story(null);
+  const d = s.deeds().find((q) => q.id === 'tail')!;
+  const eye = { x: d.x + 1.5, y: d.y + 0.6, z: d.z };
+  const away = { x: 1, y: 0, z: 0 };
+  assert.notEqual(pickDeed(s.deeds(), eye, away, () => 53)?.id, 'tail');
+  assert.equal(pickDeed(s.deeds(), eye, away, () => 53, 'tail')?.id, 'tail');
+  assert.notEqual(pickDeed(s.deeds(), { ...eye, x: d.x + 4 }, away, () => 53, 'tail')?.id, 'tail');
+  s.places.add('mill');
+  Object.assign(s.mill.state, { nut: 18, wallower: 22, cloths: true, brake: false, cap: windFrom });
+  for (let i = 0; i < 1800; i++) s.step(1 / 30, 0, 0, 0.6, windFrom);
+  assert.ok(s.mill.state.brake);
+  assert.match(s.aim, /geared wrong/);
+  s.mill.state.wallower = 32;
+  assert.doesNotMatch(s.aim, /geared wrong/);
 });

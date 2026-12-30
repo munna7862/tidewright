@@ -21,7 +21,7 @@ import { Input } from './input.ts';
 import { SEAT, type Waters } from './boat.ts';
 import { aboard, canalWater, lockSolids } from './lock.ts';
 import { lightSolids } from './light.ts';
-import { millSolids } from './mill.ts';
+import { goRound, millSolids } from './mill.ts';
 import { Player } from './player.ts';
 import { Pacer, type Quality } from './quality.ts';
 import { storeSave, type Save } from './save.ts';
@@ -54,6 +54,8 @@ export class Game {
   readonly dialModel: DialModel;
   private waters!: Waters;
   private seated = false;
+  /** What you keep hold of for as long as the key is down. */
+  private grip: string | null = null;
   readonly flocks: Flock[];
   readonly life: Life;
   readonly mood: Mood;
@@ -301,6 +303,7 @@ export class Game {
   /** Hands the weather to everything that draws it. */
   private weather(dt: number): void {
     const { mood } = this;
+    mood.coax = this.story.wantsWind;
     mood.step(dt, this.hours);
     const { air } = mood;
     const [x, z] = [Math.cos(mood.angle), Math.sin(mood.angle)];
@@ -331,17 +334,24 @@ export class Game {
     }
     const eye = this.engine.camera.position;
     const look = new THREE.Vector3(0, 0, -1).applyQuaternion(this.engine.camera.quaternion);
-    return pickDeed(this.story.deeds(), eye, look, (x, z) => this.ground.height(x, z));
+    return pickDeed(this.story.deeds(), eye, look, (x, z) => this.ground.height(x, z), this.grip);
   }
 
   private meddle(dt: number): void {
     const { story, input } = this;
     if (input.took('KeyQ')) story.hand++;
+    if (!input.held('KeyE')) this.grip = null;
     const deed = this.reach();
     this.watcher?.offer(deed?.label ?? null);
     if (deed && (deed.hold ? input.held('KeyE') : input.took('KeyE'))) {
+      if (deed.hold) this.grip = deed.id;
       deed.act(dt);
       if (!deed.hold) this.sound?.knock();
+    }
+    if (story.swing) {
+      // You walk the winch round, so you go with the pole.
+      goRound(this.player, story.swing);
+      story.swing = 0;
     }
     for (const t of story.tell.splice(0)) {
       this.watcher?.say(t.text, t.good);
