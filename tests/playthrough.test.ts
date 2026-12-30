@@ -5,7 +5,7 @@ import { BERTHS, HALF, JETTY, LIGHT as TOWER_AT, LOCK, MERROW, MILL, PATHS, CAUS
 import { dialSolids } from '../src/game/dial.ts';
 import type { Waters } from '../src/game/boat.ts';
 import { lightSolids, TOWER } from '../src/game/light.ts';
-import { canalWater, lockSolids } from '../src/game/lock.ts';
+import { ADRIFT, canalWater, lockSolids, walkAlong } from '../src/game/lock.ts';
 import { millSolids } from '../src/game/mill.ts';
 import { Player } from '../src/game/player.ts';
 import { pickDeed, Story, type Deed } from '../src/game/story.ts';
@@ -291,6 +291,35 @@ test('the whole game can be played on foot from the first beach to the last mach
   w.log.push(`${w.minutes} LIGHT, swam ${w.swam.toFixed(0)} s`);
   assert.match(story.aims.join(' '), /all of Skerrow is awake/);
   if (process.env.TALK) console.log(w.log.join('\n'), '\n' + w.heard.join('\n'));
+});
+
+test('whoever hauls the barge without looking stays dry', () => {
+  const w = new Walker();
+  const { lock } = w.story;
+  const p = w.player;
+  const floor = (x: number, z: number, y: number): number => Math.max(w.ground.height(x, z), w.solids.floor(x, z, y));
+  for (const hours of [8.4, 12, 18.4]) {
+    for (const [x, z] of [[472, 443.5], [505, 439.3], [505, 441.5], [505, 443], [542, 444], [542, 446]] as const) {
+      w.hours = hours;
+      Object.assign(lock.state, { windlass: true, upperGate: 1, lowerGate: x > 500 ? 1 : 0, level: x > 500 ? w.sea : LOCK.pool.level, barge: x < 500 ? 469 : x - 2, mended: false });
+      p.put(x, floor(x, z, 99), z);
+      w.wait(0.5);
+      w.swam = 0;
+      const top = p.y;
+      let held = true;
+      for (let i = 0; i < 2400; i++) {
+        const deed = w.story.deeds().find((d) => d.id === 'haul');
+        held &&= !!deed && Math.hypot(deed.x - p.x, deed.z - p.z) < deed.near;
+        const before = lock.float().x;
+        if (held) deed!.act(DT);
+        w.tick();
+        if (held && lock.state.barge < ADRIFT) walkAlong(p, lock.float().x - before, floor, (a, b, c, r) => w.solids.push(a, b, c, r), w.sea);
+      }
+      assert.equal(w.swam, 0, `from ${x},${z} at ${hours} to ${p.x.toFixed(1)},${p.z.toFixed(1)}`);
+      assert.ok(p.y > top - 3, `fell from ${x},${z}`);
+      if (x < 500) assert.ok(p.x > 490, 'and goes a good way with it');
+    }
+  }
 });
 
 test('you can sail to Merrow Rock, set the dial by the staff, and sail home', () => {

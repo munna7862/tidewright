@@ -156,7 +156,7 @@ async function main(): Promise<void> {
     }
     const { player, story } = game;
     chart.draw(player.x, player.z, player.yaw, story.places, story.boat.state);
-    $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
+    $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours, !story.dial.state.mended)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
     $('aim').replaceChildren(...story.aims.map((line) => Object.assign(document.createElement('p'), { textContent: line })));
     const load = [
       ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(', ')} teeth`] : []),
@@ -329,13 +329,16 @@ function tideTimes(hours: number): string {
   return `Next low water ${clockText(low)}, high water ${clockText(high)}. `;
 }
 
-function tideText(hours: number): string {
+function tideText(hours: number, rough: boolean): string {
   const now = heavens(hours).sea;
   const soon = heavens(hours + 0.1).sea;
   const way = soon > now ? 'coming in' : 'going out';
-  if (now > 0.65) return 'High water.';
   if (now < -0.65) return 'Low water. The causeway is dry.';
-  return `The tide is ${way}.${now < -0.25 ? ' The causeway is dry.' : ''}`;
+  // A rough idea for everyone; the dial on Merrow Rock gives the hour.
+  const { low } = nextTides(hours);
+  const h = low % 24;
+  const part = h < 5 ? 'in the night' : h < 11 ? 'in the morning' : h < 14 ? 'about noon' : h < 18 ? 'in the afternoon' : h < 22 ? 'in the evening' : 'late at night';
+  return `${now > 0.65 ? 'High water.' : `The tide is ${way}.`}${now < -0.25 ? ' The causeway is dry.' : ''}${rough ? ` Low water comes ${part}.` : ''}`;
 }
 
 main().catch((reason: unknown) => {

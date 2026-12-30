@@ -19,7 +19,7 @@ import { DAY_SECONDS, heavens } from './clock.ts';
 import { Flock } from './flock.ts';
 import { Input } from './input.ts';
 import { SEAT, type Waters } from './boat.ts';
-import { aboard, canalWater, lockSolids } from './lock.ts';
+import { aboard, ADRIFT, canalWater, lockSolids, walkAlong } from './lock.ts';
 import { lightSolids } from './light.ts';
 import { goRound, millSolids } from './mill.ts';
 import { Player } from './player.ts';
@@ -216,6 +216,10 @@ export class Game {
         p.x = now.x + rx * Math.cos(swing) - rz * Math.sin(swing);
         p.z = now.z + rx * Math.sin(swing) + rz * Math.cos(swing);
         p.yaw -= swing;
+      } else if (this.grip === 'haul' && lock.state.barge < ADRIFT) {
+        // Whoever hauls it walks along with it.
+        walkAlong(p, lock.float().x - before.x, (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
+          (x, z, y, r) => this.solids.push(x, z, y, r), G.uSeaLevel.value);
       }
       if (this.story.lift) {
         p.put(this.story.lift.x, this.story.lift.y, this.story.lift.z);
@@ -342,6 +346,7 @@ export class Game {
     if (input.took('KeyQ')) story.hand++;
     if (!input.held('KeyE')) this.grip = null;
     const deed = this.reach();
+    if (deed?.id !== this.grip) this.grip = null;
     this.watcher?.offer(deed?.label ?? null);
     if (deed && (deed.hold ? input.held('KeyE') : input.took('KeyE'))) {
       if (deed.hold) this.grip = deed.id;

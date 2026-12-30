@@ -104,7 +104,8 @@ export class Kit {
     const len = dir.length();
     dir.normalize();
     const side = Math.abs(dir.y) > 0.98 ? new V(1, 0, 0) : new V(0, 1, 0).cross(dir).normalize();
-    const up = dir.clone().cross(side);
+    // Right-handed, or the timber is drawn inside out.
+    const up = side.clone().cross(dir);
     const m = new THREE.Matrix4().makeBasis(side, dir, up).setPosition(a.add(b).multiplyScalar(0.5));
     return this.at(m, () => this.box(0, 0, 0, w, len, h, f));
   }
