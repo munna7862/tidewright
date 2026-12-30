@@ -1,7 +1,7 @@
 import { clamp, wrapAngle } from '../core/math.ts';
 import { BERTHS, JETTY, LIGHT, LOCK, MERROW, PADS, MILL, QUAY, PLACES, THING_SPOTS, WHEEL_SPOTS } from '../world/layout.ts';
 import { insideMill, Mill, NUT_ROOM, SPINDLE, TAIL, WORKING } from './mill.ts';
-import { Light, NOTCHES, TOWER } from './light.ts';
+import { CHARTED, Light, NOTCHES, TOWER } from './light.ts';
 import { Dial, mark } from './dial.ts';
 import { Boat } from './boat.ts';
 import { ADRIFT, BARGE, EQUAL, Lock, QUAY_LADDER } from './lock.ts';
@@ -67,6 +67,9 @@ export class Story {
   private sailed = false;
   /** Seconds until a new player hears where to begin. */
   private greet: number;
+  /** Seconds until the last words, once all three machines run. */
+  private last: number;
+  private tide = 0;
   /** Set for one step when a place is entered for the first time. */
   arrived: string | null = null;
   /** Where the wind came from last, and how long the sails have been too weak. */
@@ -81,6 +84,7 @@ export class Story {
     this.boat = new Boat(save?.boat);
     this.dial = new Dial(save?.dial);
     this.beam = save?.beam ?? false;
+    this.last = this.awake ? 0 : 7;
     this.greet = save?.places.some((p) => p !== 'landing') ? 0 : 5;
     this.found = save?.found ?? [];
     this.bag = save?.bag ?? [];
@@ -123,12 +127,20 @@ export class Story {
       this.arrived = p.name;
     }
     this.dial.step(dt, sea);
+    if (this.last > 0 && this.awake && (this.last -= dt) <= 0) {
+      this.say('Sails, light and water. All of Skerrow is awake, and you woke it. Go where you like.', true, true);
+    }
+    // On the lighthouse rock it matters when the causeway goes under.
+    if (!this.boat.state.aboard && !this.awake && this.tide <= -0.34 && sea > -0.34 && Math.hypot(x - LIGHT.x, z - LIGHT.z) < 80) {
+      this.say('The tide is coming in, and will soon cover the causeway. After that you will have to wade, or wait.');
+    }
+    this.tide = sea;
     // The sea moves on, so an old reading is no help.
     if ((this.staffFor -= dt) < 0) this.staff = '';
     this.from = from;
     this.wind = wind;
     this.nudge(dt);
-    if (this.light.step(dt)) this.say('One flash every ten seconds. Every ship out there knows where Skerrow is tonight.', true, true);
+    if (this.light.step(dt)) this.say('One flash every ten seconds. Every ship out there will know where Skerrow is.', true, true);
     const event = this.mill.step(dt, wind, from);
     if (event === 'too-fast' || event === 'too-slow') this.geared = `${this.mill.state.wallower}/${this.mill.state.nut}`;
     if (event === 'too-fast') this.say('The stone screams and the brake drops. It is geared too high.');
@@ -138,6 +150,11 @@ export class Story {
 
   /** The pair of wheels that the stone last refused. */
   private geared = '';
+
+  /** All three machines run. */
+  private get awake(): boolean {
+    return this.mill.state.mended && this.light.state.mended && this.lock.state.mended;
+  }
 
   /** Wheels, cloths and brake are as they should be. */
   private get rigged(): boolean {
@@ -172,7 +189,7 @@ export class Story {
     const s = this.light.state;
     if (s.mended) list.push('The Skerry Light is keeping time: one flash every ten seconds.');
     else if (!this.places.has('light')) {
-      if (this.mill.state.mended || this.places.has('harbour')) list.push('Out past the quay a lighthouse stands dark on its rock. The causeway to it is dry only at low water, and cairns lead round the rock from its far end. Oil for its lamp was always landed at the end of the quay\'s pier.');
+      if (this.mill.state.mended || this.places.has('harbour')) list.push('Out past the quay a lighthouse stands dark on its rock. The causeway to it is dry only at low water, and cairns lead round the rock from its far end. ' + (this.found.includes('oil') ? 'You have the oil for its lamp.' : 'Oil for its lamp was always landed at the end of the quay\'s pier.'));
     } else {
       const wants = [
         !s.panel && !this.bag.includes('panel') && 'One of the four glass panels is gone from its lens. A chalk note on the lamp room wall says that it went up to Lantern Tarn, to be washed in soft water.',
@@ -183,7 +200,8 @@ export class Story {
         list.push(!s.panel || !s.oil ? 'You have what the lamp room needs. It is a long way up.'
           : !s.lit ? 'The lamp has oil and glass. It wants lighting.'
             : s.wound === 0 ? 'The lens stands still until its weight is wound up.'
-              : 'The light turns. The brass plate says how often it should flash; the governor sets the speed.');
+              : s.panel && this.light.period === CHARTED ? 'The light keeps the time on the plate. Give it a moment.'
+                : 'The light turns. The brass plate says how often it should flash; the governor sets the speed.');
       }
     }
     list.push(this.boat.state.known ? 'The bells at the landing stage and the quay call your boat in, wherever you left her.'
@@ -193,7 +211,7 @@ export class Story {
     else if (this.boat.state.known) list.push('A rock stands alone in the sea to the south-east, with a great dial on it.');
     const lock = this.lockAim;
     if (lock) list.push(lock);
-    if (this.mill.state.mended && s.mended && this.lock.state.mended) list.push('Sails, light and water: all of Skerrow is awake. Go where you like.');
+    if (this.awake) list.push('Sails, light and water: all of Skerrow is awake. Go where you like.');
     return list;
   }
 
@@ -530,7 +548,7 @@ export class Story {
           if (!has) return this.say('Three great panels of ringed glass, and an empty frame where the fourth should be.');
           s.panel = true;
           this.bag = this.bag.filter((t) => t !== 'panel');
-          this.say('It slides home behind its brass catches. The lens is whole.', true);
+          this.say(`It slides home behind its brass catches. The lens is whole.${s.oil ? '' : ' The lamp behind it is still dry.'}`, true);
         },
       });
     }
@@ -556,16 +574,21 @@ export class Story {
         act: (dt) => this.light.wind(dt),
       });
     }
-    list.push({
-      id: 'governor', ...spot(3, 1.0), near: 1.9,
-      label: s.mended ? 'The governor is set just right' : `Move the governor  (set to ${s.notch + 1} of ${NOTCHES.length})`,
-      act: () => {
-        if (s.mended) return;
-        s.notch = (s.notch + 1) % NOTCHES.length;
-        this.say(s.wound > 0 ? `The hum of the clockwork changes. Now a panel passes every ${this.light.period} seconds.`
-          : 'The brass balls sit further out, but nothing turns. The weight is down.');
-      },
-    });
+    // Once it agrees with the plate, one more press should not undo it.
+    const right = s.lit && s.panel && s.wound > 0 && this.light.period === CHARTED;
+    if (!s.mended) {
+      list.push({
+        id: 'governor', ...spot(3, 1.0), near: 1.9,
+        label: right ? 'It keeps the time on the plate. Let it settle' : `Move the governor  (set to ${s.notch + 1} of ${NOTCHES.length})`,
+        act: () => {
+          if (right) return;
+          s.notch = (s.notch + 1) % NOTCHES.length;
+          const { period } = this.light;
+          this.say(s.wound <= 0 ? 'The brass balls sit further out, but nothing turns. The weight is down.'
+            : `The hum of the clockwork changes. Now a panel passes every ${period} seconds${period !== CHARTED ? '' : s.lit && s.panel ? ', as the plate says. Give it one full turn' : `, as the plate says. Now it wants ${!s.panel ? 'its fourth panel' : 'its lamp lit'}`}.`);
+        },
+      });
+    }
     const plate = LAMP_WORKS + 1.5 * WORKS_APART;
     list.push({
       id: 'plate', x: LIGHT.x + Math.cos(plate) * 0.8, y: deck + 0.85, z: LIGHT.z + Math.sin(plate) * 0.8, near: 1.6, label: 'Read the brass plate',
