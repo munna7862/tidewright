@@ -1,6 +1,6 @@
 import { clamp, wrapAngle } from '../core/math.ts';
 import { LIGHT } from '../world/layout.ts';
-import { HAS, HOUSE, outward, PIECES, within, type HomeState } from './homes.ts';
+import { HAS, HOUSE, inward, outward, PIECES, within, type HomeState } from './homes.ts';
 import { VINES_A_ROPE, type Homestead } from './homestead.ts';
 import { insideMill } from './mill.ts';
 import { Player, type Footing } from './player.ts';
@@ -25,8 +25,10 @@ export interface CrewState {
   x: number | null;
   z: number | null;
   y: number | null;
+  /** Logs on that one's shoulder. */
+  logs: number;
 }
-export const newCrew = (): CrewState => ({ lead: 'tam', order: 'along', met: false, x: null, z: null, y: null });
+export const newCrew = (): CrewState => ({ lead: 'tam', order: 'along', met: false, x: null, z: null, y: null, logs: 0 });
 
 export interface Person {
   readonly who: Who;
@@ -57,6 +59,7 @@ export interface Around {
 
 /** How far from the two of you work is looked for, and from the house. */
 const FIND = 110;
+const FAR_FIND = 210;
 const SITE = 95;
 /** A companion works a little slower than you do. */
 const PACE = 0.75;
@@ -75,8 +78,8 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     stay: ['I will be here.', 'Take your time. I like the view.'],
     boat: ['Room for two. I will watch the bow.'],
     morning: ['Morning. The kettle is on.'],
-    far: ['There you are. You walk fast.'],
-    rain: ['Rain. A roof would be a fine thing.'],
+    first: ['You lay the first beam. Then I know you mean it.'],
+    bare: ['I see nothing we need near here. Shall we look further off together?'],
   },
   tam: {
     hello: ['Morning. Tam. I can lift things.'],
@@ -91,8 +94,8 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     stay: ['I will keep an eye on things.'],
     boat: ['I will sit still, I promise.'],
     morning: ['Morning. Slept like a log pile.'],
-    far: ['Wait for me next time.'],
-    rain: ['Wet again.'],
+    first: ['First beam is yours. Say when.'],
+    bare: ['Nothing left to cut round here. We need to look further.'],
   },
 };
 
@@ -121,7 +124,9 @@ export class Crew {
   sailing = false;
   private lost = 0;
   /** Trees that could not be reached, for a while. */
-  private readonly shunned = new Map<number, number>();
+  private readonly shunned = new Map<number | Pile, number>();
+  /** Seconds in deep water or on a way that leads nowhere. */
+  private bother = 0;
   private clock = 0;
 
   constructor(world: Footing, stead: Homestead, at: { x: number; z: number; yaw: number; y?: number }, state: CrewState) {
@@ -135,6 +140,7 @@ export class Crew {
     const them = state.x !== null && state.z !== null ? new Player(world, state.x, state.z, 0, state.y ?? undefined) : new Player(world, beside.x, beside.z, 0);
     const person = (who: Who): Person => ({ who, body: who === state.lead ? you : them, act: 'none', phase: 0, logs: 0 });
     this.people = { juno: person('juno'), tam: person('tam') };
+    this.mate.logs = state.logs;
     them.yaw = Math.atan2(-(you.x - them.x), -(you.z - them.z));
   }
 
@@ -148,7 +154,7 @@ export class Crew {
 
   get state(): CrewState {
     const { x, y, z } = this.mate.body;
-    return { lead: this.lead, order: this.order, met: this.met, x, y, z };
+    return { lead: this.lead, order: this.order, met: this.met, x, y, z, logs: this.mate.logs };
   }
 
   /** Dry, open ground a few steps in front of somebody, or as near to that as there is. */
@@ -180,6 +186,7 @@ export class Crew {
     you.logs = 0;
     this.forget();
     this.met = true;
+    this.tell.length = 0;
     this.tell.push({ text: `You are ${NAMES[this.lead]} now. ${NAMES[mate.who]} carries on beside you.` });
     this.quiet = 5;
   }
@@ -187,7 +194,7 @@ export class Crew {
   private forget(): void {
     this.job = null;
     this.spent = 0;
-    this.way.to = '';
+    this.way = { to: '', best: Infinity, since: 0, round: 0, tries: 0, bend: 0, look: 0 };
   }
 
   private say(what: string, wait = 14): void {
@@ -214,7 +221,7 @@ export class Crew {
     const name = NAMES[mate.who];
     return [{
       id: 'mate', x: b.x, y: b.y + 1.3, z: b.z, near: 2.6, faint: true,
-      label: !this.met ? `Say hello to ${name}` : this.order === 'along' ? `Ask ${name} to wait here` : `Ask ${name} to come along`,
+      label: !this.met ? `Say hello to ${name}` : this.order === 'along' ? (this.site ? `Ask ${name} to stay and work here` : `Ask ${name} to wait here`) : `Ask ${name} to come along`,
       act: () => {
         if (!this.met) return this.greet();
         this.order = this.order === 'along' ? 'stay' : 'along';
@@ -234,7 +241,7 @@ export class Crew {
   }
 
   /** The house that is being worked on, if it is near enough to matter. */
-  private get site(): HomeState | null {
+  get site(): HomeState | null {
     const h = this.stead.current;
     if (!h) return null;
     const { you, mate } = this;
@@ -261,18 +268,25 @@ export class Crew {
       mate.logs = 0;
     }
     if (!h) return null;
-    if (!stead.lacks(h)) return { kind: 'build', home: h };
+    // The first beam is yours to lay: until then the pegs can still be moved.
+    if (!stead.lacks(h)) {
+      if (h.built > 0) return { kind: 'build', home: h };
+      this.say('first');
+    }
     const next = PIECES[h.built]!;
     const wants = this.wants(h);
-    const tree = (fit: (t: Tree) => boolean): Tree | null => {
+    const { x: yx, z: yz } = this.you.body;
+    const tree = (fit: (t: Tree) => boolean, reach = FIND): Tree | null => {
       let best: Tree | null = null;
       let far = Infinity;
-      woods.near(h.x, h.z, FIND, (t, d) => {
+      woods.near(h.x, h.z, reach, (t, d) => {
+        // The one you are cutting is yours.
+        if (woods.wear.has(t.id) && t.id !== this.measured && Math.hypot(t.x - yx, t.z - yz) < 4) return;
         // Not too far from the site, and not too far to walk from here.
         const cost = d + 0.6 * Math.hypot(t.x - mate.body.x, t.z - mate.body.z);
         if (cost < far && fit(t) && (this.shunned.get(t.id) ?? 0) < this.clock && !this.wet(t.x, t.z)) [best, far] = [t, cost];
       });
-      return best;
+      return best ?? (reach === FIND ? tree(fit, FAR_FIND) : null);
     };
     const lashing = (): Job | null => {
       if (stores.vine >= VINES_A_ROPE) return { kind: 'rope', home: h };
@@ -280,7 +294,7 @@ export class Crew {
       return t && { kind: 'vine', tree: t };
     };
     const timber = (): Job | null => {
-      const pile = woods.piles.filter((p) => Math.hypot(p.x - h.x, p.z - h.z) < FIND && !this.wet(p.x, p.z))
+      const pile = woods.piles.filter((p) => Math.hypot(p.x - h.x, p.z - h.z) < FAR_FIND && !this.wet(p.x, p.z) && (this.shunned.get(p) ?? 0) < this.clock)
         .sort((a, b) => Math.hypot(a.x - mate.body.x, a.z - mate.body.z) - Math.hypot(b.x - mate.body.x, b.z - mate.body.z))[0];
       if (pile) return { kind: 'haul', pile };
       if (wants.wood <= 0) return null;
@@ -288,7 +302,9 @@ export class Crew {
       return t && { kind: 'fell', tree: t };
     };
     const short = stores.rope < next.rope && wants.rope > 0;
-    return (short ? lashing() ?? timber() : timber() ?? (wants.rope > 0 ? lashing() : null));
+    const job = short ? lashing() ?? timber() : timber() ?? (wants.rope > 0 ? lashing() : null);
+    if (!job && h.built > 0) this.say('bare');
+    return job;
   }
 
   private wet(x: number, z: number): boolean {
@@ -339,12 +355,32 @@ export class Crew {
       this.sinceThought = 0;
       this.job = this.plan();
       this.spent = 0;
-      this.way.to = '';
+      if (this.job) this.way.to = '';
     }
     // When you go off somewhere, the work is left for later.
     if (this.job && this.order === 'along' && !this.site) this.forget();
+    const at = this.site ?? you.body;
+    const m = mate.body;
+    const strayed = this.job !== null && Math.hypot(m.x - at.x, m.z - at.z) > FAR_FIND + 25;
+    this.bother = m.swimming || strayed || this.way.tries > 7 ? this.bother + dt : Math.max(0, this.bother - dt * 0.2);
+    if (this.bother > 6 && this.rescue()) return;
     if (this.job) this.work(this.job, dt, around.hours);
     else this.follow(dt);
+  }
+
+  /** Out of the water, or out of a corner: back to the house, or to you. Best while you look elsewhere. */
+  private rescue(): boolean {
+    const { you, mate } = this;
+    const b = mate.body;
+    if (this.bother < 12 && this.seen(b.x, b.z)) return false;
+    const h = this.site;
+    const to = h ? { ...outward(h, 0.8, 6.5), y: h.y } : you.body;
+    if (!h && (you.body.swimming || !you.body.grounded)) return false;
+    const p = this.near(to.x, to.z, 0, this.world.height(to.x, to.z, to.y + 0.5));
+    b.put(p.x, this.world.height(p.x, p.z, to.y + 1), p.z);
+    this.bother = 0;
+    this.forget();
+    return true;
   }
 
   /** Before you have met: a wave when you come near, and hello when you are close. */
@@ -391,6 +427,23 @@ export class Crew {
     return cost;
   }
 
+  /** Houses are entered and left by the door. Gives the next spot on the way, or null if no wall lies between. */
+  private door(x: number, z: number): { x: number; z: number } | null {
+    const b = this.mate.body;
+    for (const h of this.stead.homes) {
+      if (h.built < HAS.back || Math.hypot(h.x - b.x, h.z - b.z) > 14) continue;
+      const [here, there] = [within(h, b.x, b.z, 0.1), within(h, x, z, 0)];
+      if (here === there) continue;
+      const p = inward(h, b.x, b.z);
+      const inLine = Math.abs(p.x - HOUSE.door.x) < 0.3;
+      const [inner, outer] = [outward(h, HOUSE.door.x, HOUSE.d - 0.75), outward(h, HOUSE.door.x, HOUSE.d + 3.3)];
+      if (here) return inLine ? outer : inner;
+      // Outside: to the foot of the steps first, then up.
+      return inLine && p.z > HOUSE.d ? inner : outer;
+    }
+    return null;
+  }
+
   /** Walks towards a spot, round whatever is in the way. True once it is near enough. */
   private go(name: string, x: number, z: number, near: number, dt: number, run = false): boolean {
     const { mate, way } = this;
@@ -403,8 +456,15 @@ export class Crew {
     }
     this.moving = true;
     mate.act = 'none';
+    const y = this.you.body;
     if (far < way.best - 0.4) [way.best, way.since] = [far, 0];
     else way.since += dt;
+    // Somebody who walks away from you is not a wall: only your own steps count then.
+    const { mark } = this;
+    if (name === 'you' && Math.hypot(y.x - mark.yx, y.z - mark.yz) > 1 && way.since > 1.3) {
+      if (Math.hypot(b.x - mark.x, b.z - mark.z) > 1.2) [way.best, way.since] = [far, 0];
+    }
+    if (way.since === 0) this.mark = { x: b.x, z: b.z, yx: y.x, yz: y.z };
     if (way.since > 2.6) {
       // No nearer for a while: walk along whatever it is, one way and then the other.
       way.tries++;
@@ -413,7 +473,9 @@ export class Crew {
       way.best = far + 1.5;
     }
     way.look -= dt;
-    if (way.look <= 0) {
+    const door = this.door(x, z);
+    if (door) this.aim = Math.atan2(-(door.x - b.x), -(door.z - b.z));
+    else if (way.look <= 0) {
       way.look = 0.12;
       const straight = Math.atan2(-(x - b.x), -(z - b.z));
       if (way.round && way.since > 1.1 + 0.35 * way.tries) way.round = 0;
@@ -434,6 +496,7 @@ export class Crew {
     return false;
   }
   private aim = 0;
+  private mark = { x: 0, z: 0, yx: 0, yz: 0 };
   private chosen = 0;
 
   /** Whether you could see this spot now. */
@@ -529,8 +592,7 @@ export class Crew {
     }
     if (job.kind === 'haul') {
       if (lostWay) {
-        // Out of reach: nobody gets these.
-        woods.take(job.pile);
+        this.shunned.set(job.pile, this.clock + 120);
         return this.forget();
       }
       if (!this.go(`logs ${job.pile.x}`, job.pile.x, job.pile.z, 1.15, dt, true)) return;
@@ -552,8 +614,7 @@ export class Crew {
     }
     if (job.kind === 'rope') {
       const p = outward(h, HOUSE.post.x, HOUSE.post.z);
-      if (lostWay) return this.forget();
-      if (!this.go('post', p.x, p.z, 0.95, dt)) return;
+      if (!lostWay && !this.go('post', p.x, p.z, 0.95, dt)) return;
       if (!this.face(p.x, p.z, dt)) return;
       if (!start('twist', 1.8)) return;
       stores.vine -= VINES_A_ROPE;

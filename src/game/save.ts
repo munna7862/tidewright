@@ -78,6 +78,7 @@ function readCrew(v: unknown): CrewState {
   return {
     ...newCrew(), lead: c.lead === 'juno' ? 'juno' : 'tam', order: c.order === 'stay' && !lost ? 'stay' : 'along', met: c.met === true,
     x: lost ? null : x, z: lost ? null : z, y: lost || typeof c.y !== 'number' || !(Math.abs(c.y) < 500) ? null : c.y,
+    logs: Math.floor(number(c.logs, 0, 9, 0)),
   };
 }
 

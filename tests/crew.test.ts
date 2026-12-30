@@ -79,9 +79,9 @@ const plot = (x: number, z: number, turn: number, built = 0): HomesteadState['ho
 };
 
 test('left with a pegged-out plot, Juno gathers everything and builds the whole house', (t) => {
-  for (const [x, z, turn] of [[70, 622, 0.35], [330, 60, 2.2]] as const) {
+  for (const [x, z, turn] of [[70, 622, 0.35], [-150, 480, 1.2], [230, 560, 2.8]] as const) {
     if (survey(open, x, z, turn, []).why) continue;
-    const isle = new Isle(x + 9, z + 9, { ...newHomestead(), axe: true, homes: plot(x, z, turn) });
+    const isle = new Isle(x + 9, z + 9, { ...newHomestead(), axe: true, homes: plot(x, z, turn, 1) });
     let minutes = 0;
     for (; minutes < 30 && isle.stead.homes[0]!.built < DONE; minutes += DT / 60) isle.tick();
     t.diagnostic(`${x},${z}: ${isle.stead.homes[0]!.built} pieces in ${minutes.toFixed(1)} min; ${isle.heard.length} lines`);
@@ -118,6 +118,41 @@ test('she keeps up with you along every path, and stays dry', (t) => {
   }
 });
 
+test('she finds her own way out of a house, and into nobody\'s way', () => {
+  const homes = plot(70, 622, 0.35, 13);
+  const h = homes[0]!;
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2;
+    const isle = new Isle(h.x + Math.cos(a) * 11, h.z + Math.sin(a) * 11, { ...newHomestead(), homes: [{ ...h, built: DONE }] });
+    isle.crew.mate.body.put(h.x + 0.6, h.y, h.z);
+    for (let s = 0; s < 25; s += DT) isle.tick();
+    assert.ok(isle.apart < 6, `from ${k}: ${isle.apart.toFixed(1)} m away`);
+  }
+});
+
+test('one walk that fails spoils nothing, and no logs are ever lost', () => {
+  const isle = new Isle(79, 631, { ...newHomestead(), axe: true, homes: plot(70, 622, 0.35, 5) });
+  for (let i = 0; i < 4; i++) isle.stead.woods.piles.push({ x: 84 + i * 3, z: 618, turn: 0, logs: 4 });
+  (isle.crew as unknown as { way: { tries: number } }).way.tries = 9;
+  let most = 0;
+  for (let s = 0; s < 150; s += DT) {
+    isle.tick();
+    const { stores, woods } = isle.stead;
+    most = Math.max(most, stores.wood + isle.crew.mate.logs + woods.piles.reduce((n, p) => n + p.logs, 0));
+  }
+  assert.ok(isle.stead.homes[0]!.built >= 7, `${isle.stead.homes[0]!.built}`);
+  assert.ok(most >= 16);
+});
+
+test('she climbs out of the water by herself, and leaves the first beam to you', () => {
+  const isle = new Isle(79, 631, { ...newHomestead(), axe: true, stores: { wood: 30, vine: 0, rope: 9 }, homes: plot(70, 622, 0.35) });
+  for (let s = 0; s < 40; s += DT) isle.tick();
+  assert.equal(isle.stead.homes[0]!.built, 0);
+  isle.crew.mate.body.put(485, 4, 433.6);
+  for (let s = 0; s < 45; s += DT) isle.tick();
+  assert.ok(!isle.crew.mate.body.swimming && isle.apart < 60, `${isle.apart}`);
+});
+
 test('she says hello once, waits when asked, and comes when asked', () => {
   const isle = new Isle(40, 672, newHomestead(), newCrew());
   assert.ok(isle.apart > 2 && isle.apart < 12);
@@ -140,7 +175,7 @@ test('she says hello once, waits when asked, and comes when asked', () => {
 });
 
 test('you can be either of them, and the other one goes on with the work', () => {
-  const isle = new Isle(79, 631, { ...newHomestead(), axe: true, homes: plot(70, 622, 0.35) });
+  const isle = new Isle(79, 631, { ...newHomestead(), axe: true, homes: plot(70, 622, 0.35, 1) });
   for (let s = 0; s < 60; s += DT) isle.tick();
   const her = isle.crew.mate.body;
   const him = isle.crew.you.body;

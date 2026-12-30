@@ -173,7 +173,7 @@ async function main(): Promise<void> {
     $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours, !story.dial.state.mended)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
     const { crew } = game;
     const mate = NAMES[crew.mate.who];
-    const beside = !crew.met ? `${mate} is waving at you, close by.` : crew.order === 'stay' ? `${mate} waits where you asked.` : `${mate} comes along with you, and works on any house you have begun.`;
+    const beside = !crew.met ? `${mate} is waving at you, close by.` : crew.order === 'stay' ? (crew.site ? `${mate} stays and works on the house.` : `${mate} waits where you asked.`) : `${mate} comes along with you, and works on any house you have begun.`;
     $('aim').replaceChildren(...[...story.aims, ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: line })));
     const load = [
       ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(' and ')} teeth`] : []),
