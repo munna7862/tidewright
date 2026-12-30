@@ -35,7 +35,7 @@ export const MOORED = ADRIFT + HOME_LENGTH;
 /** The leaves of a gate sweep this far upstream as they open. */
 const SWEEP = 3.1;
 /** A ladder on the face of the quay, beside the barge's berth. */
-export const QUAY_LADDER = { x: QUAY.edge.x1, z: 456 } as const;
+export const QUAY_LADDER = { x: QUAY.edge.x1, z: 465.8 } as const;
 /** Metres of difference that a person's back can still push a gate against. */
 export const EQUAL = 0.07;
 
