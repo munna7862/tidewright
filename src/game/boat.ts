@@ -22,6 +22,7 @@ export const SEAT = { back: 1.55, eye: 1.5 } as const;
 /** She will not go out further than this. */
 const LIMIT = HALF - 60;
 const ROW = 1.9;
+const KEEL = 0.65;
 
 /** What she needs to know about the world. */
 export interface Waters {
@@ -54,8 +55,9 @@ export class Boat {
   /** How full the sail is, 0 to 1, and whether the oars are out. */
   fill = 0;
   rowing = false;
-  /** Set for one step when she hits something, to how hard. */
+  /** Set for one step when she first hits something, to how hard. Scraping along is quiet. */
   bump = 0;
+  private scrape = 0;
 
   constructor(state: BoatState = newBoat()) {
     this.state = state;
@@ -69,7 +71,8 @@ export class Boat {
       const px = x + along * c - across * s;
       const pz = z + along * s + across * c;
       least = Math.min(least, w.sea - w.ground(px, pz) - HULL.draught);
-      const [qx, qz] = w.push(px, pz, w.sea + 0.15, 0.12);
+      // Feet can step over a low thing, and a hull cannot: so she asks from below the water.
+      const [qx, qz] = w.push(px, pz, w.sea - KEEL, 0.12);
       const pushed = Math.hypot(qx - px, qz - pz);
       if (pushed > 0.001) least = Math.min(least, -1 - pushed);
       // Her mast is taller than the bridge over the canal.
@@ -81,6 +84,7 @@ export class Boat {
   step(dt: number, steer: Steer, w: Waters): void {
     const n = Math.max(1, Math.ceil(dt / 0.034));
     this.bump = 0;
+    this.scrape = Math.max(0, this.scrape - dt);
     for (let i = 0; i < n; i++) this.tick(dt / n, steer, w);
     this.ride(dt, w);
   }
@@ -116,7 +120,8 @@ export class Boat {
       return;
     }
     // Slide along whatever is in the way, or stop.
-    this.bump = Math.max(this.bump, Math.abs(this.speed));
+    if (this.scrape === 0) this.bump = Math.abs(this.speed);
+    this.scrape = 0.7;
     for (const [ax, az] of [[mx, 0], [0, mz]] as const) {
       if (this.room(w, s.x + ax, s.z + az, s.turn) < Math.min(0, here)) continue;
       s.x += ax;
@@ -144,6 +149,12 @@ export class Boat {
     const side = Math.sin(off) >= 0 ? 1 : -1;
     const out = 0.22 + 1.05 * smoothstep(0.6, 2.9, Math.abs(off));
     this.boom = damp(this.boom, side * out, 2.2, dt);
+  }
+
+  /** You get out and hold her where she is. */
+  leave(): void {
+    this.state.aboard = false;
+    this.speed = 0;
   }
 
   /** Where your body is when you sit at the tiller. */

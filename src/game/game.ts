@@ -191,6 +191,9 @@ export class Game {
         this.player.step(dt, this.input.steer());
         this.drift(dt);
       }
+    } else if (this.story.boat.y === 0) {
+      // A loaded game shows her on the tide before you go on.
+      this.story.boat.ride(0, this.seas());
     }
     this.placeCamera();
     const from = Math.atan2(-wind.y, -wind.x);
@@ -280,7 +283,7 @@ export class Game {
     return {
       id: 'leave', x: 0, y: 0, z: 0, near: 0, label: spot ? 'Step ashore' : 'Slip over the side',
       act: () => {
-        boat.state.aboard = false;
+        boat.leave();
         const { x, z, turn } = boat.state;
         // Over the side means clear of the hull, on whichever side there is water.
         const over = [1, -1].map((s) => ({ x: x - Math.sin(turn) * 1.7 * s, z: z + Math.cos(turn) * 1.7 * s }))

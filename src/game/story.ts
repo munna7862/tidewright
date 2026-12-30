@@ -298,7 +298,7 @@ export class Story {
       },
     });
     for (const b of BERTHS) {
-      if (Math.hypot(x - b.x, z - b.z) < 14) continue;
+      if (Math.hypot(x - b.x, z - b.z) < 4) continue;
       list.push({
         id: `bell-${b.id}`, x: b.bell.x + 0.3, y: (b.id === 'landing' ? JETTY.y : QUAY.y) + 1.4, z: b.bell.z, near: 2.4, label: 'Ring for the boat',
         act: () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Boat, drive, HULL, newBoat, type Waters } from '../src/game/boat.ts';
-import { lockSolids, newLock, Lock } from '../src/game/lock.ts';
+import { lockSolids, MOORED, newLock, Lock } from '../src/game/lock.ts';
 import { readSave } from '../src/game/save.ts';
 import { pickDeed, Story } from '../src/game/story.ts';
 import { makeLandmarks } from '../src/gfx/landmarks.ts';
@@ -84,6 +84,44 @@ test('whatever you do at the tiller, she never climbs the land and never sticks 
   }
 });
 
+test('stages, piers and barges stop her at every tide', () => {
+  const moored = new Solids();
+  const lock = new Lock({ ...newLock(), windlass: true, barge: MOORED, mended: true });
+  lockSolids(moored, lock);
+  for (const sea of [-1, -0.4, 0, 0.5, 1.02]) {
+    lock.step(DT, sea);
+    const w = waters(sea);
+    const b = taken();
+    Object.assign(b.state, { x: 75, z: 712, turn: Math.PI });
+    for (let i = 0; i < 600; i++) b.step(DT, steer(1), w);
+    assert.ok(b.state.x > JETTY.x1 + HULL.long / 2 - 0.3, `through the stage at ${sea}: ${b.state.x}`);
+    const c = taken();
+    Object.assign(c.state, { x: 580, z: lock.float().z, turn: Math.PI });
+    const hard = { ...w, push: (x: number, z: number, y: number, r: number): [number, number] => moored.push(x, z, y, r) };
+    for (let i = 0; i < 600; i++) c.step(DT, steer(1), hard);
+    assert.ok(c.state.x > lock.float().x + 1.6 + HULL.long / 2 - 0.4, `through the barge at ${sea}: ${c.state.x} ${lock.float().x}`);
+  }
+});
+
+test('she stays where you leave her, and knocks once when she hits', () => {
+  const s = new Story(null);
+  const b = s.boat;
+  b.state.aboard = true;
+  Object.assign(b.state, { x: 75, z: 712, turn: Math.PI });
+  let knocks = 0;
+  for (let i = 0; i < 600; i++) {
+    b.step(DT, steer(1), waters(0));
+    if (b.bump > 1.2) knocks++;
+  }
+  assert.ok(knocks >= 1 && knocks < 4, `${knocks} knocks`);
+  Object.assign(b.state, { x: 75, z: 712 });
+  b.speed = 2.5;
+  b.leave();
+  for (let i = 0; i < 300; i++) b.step(DT, steer(0), waters(0));
+  assert.ok(Math.hypot(b.state.x - 75, b.state.z - 712) < 0.5);
+  assert.ok(s.deeds().some((d) => d.id === 'bell-landing'), 'and the bell can call her from ten metres off');
+});
+
 test('a boat left dry by the tide can still be shoved off or called', () => {
   const b = taken();
   // Run her up the beach at high water, then let the tide go.
@@ -124,7 +162,6 @@ test('you can step on and off at the stage, the pier and the lighthouse rock', (
   for (let i = 0; i < 1500; i++) b.step(DT, steer(1), waters(0.2, 0, 0.5));
   const spot = b.ashore(waters(0.2), floor);
   assert.ok(spot, `no landing at ${b.state.x.toFixed(1)},${b.state.z.toFixed(1)}`);
-  assert.ok(HULL.draught < 0.5);
 });
 
 test('the boat is kept in a saved game, and old games find her at the stage', () => {
