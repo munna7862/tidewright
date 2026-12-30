@@ -330,13 +330,12 @@ export class Story {
     const pole = { x: mx - Math.cos(s.cap) * TAIL.out, z: mz - Math.sin(s.cap) * TAIL.out };
     if (!s.mended) {
       const square = this.mill.facing(this.from);
-      const how = square > 0.97 ? 'almost full into the wind' : square > 0.75 ? 'nearly into the wind' : 'away from the wind';
+      const how = square > 0.75 ? 'nearly into the wind' : 'away from the wind';
       list.push({
         id: 'tail', x: pole.x, y: my + TAIL.y, z: pole.z, near: 2.8, hold: true,
-        label: square > 0.985 ? 'The sails face full into the wind. Leave the winch there' : `Hold to winch the cap round. The sails face ${how}`,
+        label: square > 0.97 ? 'The sails face full into the wind. Leave the winch there' : `Hold to winch the cap round. The sails face ${how}`,
         act: (dt) => {
           // The winch goes whichever way is shorter.
-          if (square > 0.985) return;
           const by = clamp(wrapAngle(this.from - s.cap), -0.22 * dt, 0.22 * dt);
           s.cap = wrapAngle(s.cap + by);
           this.swing += by;
