@@ -47,6 +47,8 @@ export interface Shot {
   falling?: readonly [number, number, number];
   /** The axe is in your hands, this far through a stroke. */
   chopping?: number;
+  /** A house: where, its turn, and how many pieces stand. With `pegs` it is only being thought of. */
+  house?: { x: number; z: number; turn: number; built: number; pegs?: boolean };
 }
 
 const SETTINGS = 'tidewright.settings';
@@ -115,7 +117,7 @@ async function main(): Promise<void> {
 
   const touched = byTouch();
   const keys = touched ? 'Your left thumb walks, and runs if it slides far. Your right thumb looks around. Tap the words that appear to do things.'
-    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, Tab opens your map and journal.';
+    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out a house, Tab opens your map and journal.';
   note.textContent = keys;
   if (save) {
     begin.textContent = 'Go on';
@@ -161,7 +163,7 @@ async function main(): Promise<void> {
       return;
     }
     const { player, story } = game;
-    chart.draw(player.x, player.z, player.yaw, story.places, story.boat.state);
+    chart.draw(player.x, player.z, player.yaw, story.places, story.boat.state, game.homestead.homes);
     $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours, !story.dial.state.mended)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
     $('aim').replaceChildren(...[...story.aims, ...game.homestead.aims].map((line) => Object.assign(document.createElement('p'), { textContent: line })));
     const load = [
@@ -206,7 +208,14 @@ async function main(): Promise<void> {
       const far = Math.max(1, Math.hypot(at.dx, at.dy) / THUMB);
       (ring.firstElementChild as HTMLElement).style.transform = `translate(${at.dx / far}px, ${at.dy / far}px)`;
     };
-    setInterval(() => ($('t-wheel').hidden = game.story.carried.length < 2), 500);
+    game.input.asKey($('t-build'), 'KeyB');
+    setInterval(() => {
+      const { pegging, axe } = game.homestead;
+      $('t-build').hidden = !axe;
+      $('t-build').textContent = pegging ? 'Put away' : 'Build';
+      $('t-wheel').hidden = !pegging && game.story.carried.length < 2;
+      $('t-wheel').textContent = pegging ? 'Turn' : 'Other wheel';
+    }, 250);
   }
   let sure = false;
   $('fresh').addEventListener('click', () => {
@@ -318,6 +327,19 @@ async function main(): Promise<void> {
         for (let i = 0; i < 20; i++) woods.chop(t, 0.5, { x: t.x + 1, z: t.z - 1 }, s.hours);
         woods.step(9, s.hours, []);
       });
+    }
+    if (s.house) {
+      const { x, z, turn, built, pegs } = s.house;
+      const h = game.homestead;
+      h.homes.length = 0;
+      h.pegging = { spin: 0 };
+      h.aimPegs(x + Math.sin(turn) * 6.2, z + Math.cos(turn) * 6.2, turn);
+      if (h.site!.why) console.warn(h.site!.why);
+      if (!pegs) {
+        h.homes.push({ x, z, y: h.site!.y, turn, built });
+        h.stores.wood = 20;
+        h.pegging = h.site = null;
+      }
     }
     if (s.falling) {
       const [x, z, t] = s.falling;

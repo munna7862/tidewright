@@ -1,4 +1,5 @@
 import { BLOCK } from '../world/layout.ts';
+import { DONE, HAS, homeSolids, HOUSE, outward, PIECES, survey, TOIL, within, type HomeState, type Plot, type Site } from './homes.ts';
 import type { Scatter, Solids } from '../world/scatter.ts';
 import type { Deed, Told } from './story.ts';
 import { newWoods, TIMBER, VINES, Woods, type Tree, type WoodsState } from './woods.ts';
@@ -11,15 +12,19 @@ export interface HomesteadState {
   axe: boolean;
   stores: Stores;
   woods: WoodsState;
+  homes: HomeState[];
 }
 
-export const newHomestead = (): HomesteadState => ({ axe: false, stores: { wood: 0, vine: 0, rope: 0 }, woods: newWoods() });
+export const newHomestead = (): HomesteadState => ({ axe: false, stores: { wood: 0, vine: 0, rope: 0 }, woods: newWoods(), homes: [] });
+
+/** How many houses one island can carry. */
+export const MOST_HOMES = 12;
 
 /** Lengths of vine in a rope, and seconds to twist one. */
 export const VINES_A_ROPE = 2;
 const TWIST = 1.3;
 const STRIP = 1.0;
-const ROPE_WORDS = 'Tough, bendy lengths of vine. Two of them twist into a rope at the post by the chopping block on the beach.';
+const ROPE_WORDS = 'Tough, bendy lengths of vine. Two of them twist into a rope at the post by the chopping block on the beach, or at the post of a house you have pegged out.';
 
 /** The chopping block and the rope post stop your feet. */
 export function blockSolids(solids: Solids, ground: (x: number, z: number) => number): void {
@@ -33,23 +38,120 @@ export class Homestead {
   readonly stores: Stores;
   readonly woods: Woods;
   readonly tell: Told[] = [];
+  readonly homes: HomeState[] = [];
+  /** You are looking for a place for a house: which way it is turned from facing you. */
+  pegging: { spin: number } | null = null;
+  site: Site | null = null;
+  /** Set when somebody lies down: the hour to wake at. */
+  wake: number | null = null;
+  /** Work done on the next piece of each house, in seconds. Everybody's counts. */
+  readonly toil = new Map<HomeState, number>();
+  /** The land, for judging where a house can stand. */
+  private plot: Plot | null = null;
   /** Seconds since the stores last changed. */
   quiet = 1e6;
   /** What your hands are doing, for the picture: the tool, and how far through a stroke they are. */
-  busy: { with: 'axe' | 'hands'; phase: number } | null = null;
+  busy: { with: 'axe' | 'hands' | 'hammer'; phase: number } | null = null;
   private hours = 0;
   /** Work done on whatever is held, which is forgotten when you let go. */
   private work = { id: '', done: 0, fresh: false };
   private told = new Set<string>();
+  private readonly solids: Solids;
 
   constructor(plants: Scatter, solids: Solids, state: HomesteadState = newHomestead()) {
+    this.solids = solids;
     this.axe = state.axe;
     this.stores = { ...state.stores };
     this.woods = new Woods(plants, solids, state.woods);
+    this.woods.taken = (x, z) => this.homes.some((h) => within(h, x, z, 3.2));
+    for (const h of state.homes) this.found({ ...h });
   }
 
   get state(): HomesteadState {
-    return { axe: this.axe, stores: { ...this.stores }, woods: this.woods.state };
+    return { axe: this.axe, stores: { ...this.stores }, woods: this.woods.state, homes: this.homes.map((h) => ({ ...h })) };
+  }
+
+  /** Tells it about the land. Until then no house can be begun. */
+  survey(height: Plot['height'], path: Plot['path']): void {
+    this.woods.ground = height;
+    const { rocks } = this.woods;
+    this.plot = {
+      height, path,
+      blocked: (x, z, room) => {
+        let tree = false;
+        this.woods.near(x, z, 1.2 + room, (t, d) => {
+          if (this.woods.stands(t) && d < 0.5 * t.size + room) tree = true;
+        });
+        if (tree) return 'A tree is in the way. It could be felled';
+        // Rocks and thorn trees come after the timber in the list of round things.
+        for (let i = 0; i < rocks.length; i += 3) if (Math.hypot(rocks[i]! - x, rocks[i + 1]! - z) < rocks[i + 2]! + room) return 'A rock is in the way';
+        return null;
+      },
+    };
+  }
+
+  private found(h: HomeState): void {
+    this.homes.push(h);
+    homeSolids(this.solids, h);
+    this.woods.changes++;
+  }
+
+  /** The house that is being built: the last one begun, or none. */
+  get current(): HomeState | null {
+    return this.homes.findLast((h) => h.built < DONE) ?? null;
+  }
+
+  /** Takes out the pegs and string, or puts them away again. */
+  peg(): void {
+    if (this.pegging) this.pegging = null;
+    else if (this.current && this.current.built > 0) this.say('One house is waiting to be finished. Your map shows where.');
+    else if (this.homes.length >= MOST_HOMES) this.say('Skerrow has as many houses as it can carry.');
+    else {
+      this.pegging = { spin: 0 };
+      this.once('peg', 'Look for level ground. Walk about to move the pegs, and turn them until the door looks the way you like.');
+    }
+  }
+
+  /** Carries the pegs along in front of you. */
+  aimPegs(x: number, z: number, yaw: number): void {
+    if (!this.pegging || !this.plot) {
+      this.site = null;
+      return;
+    }
+    const out = 6.2;
+    const others = this.homes.filter((h) => h.built > 0);
+    this.site = survey(this.plot, x - Math.sin(yaw) * out, z - Math.cos(yaw) * out, yaw + this.pegging.spin, others);
+  }
+
+  /** What the next piece needs and you lack, in words, or null if it can go up now. */
+  lacks(h: HomeState): string | null {
+    const p = PIECES[h.built];
+    if (!p) return null;
+    const { wood, rope } = this.stores;
+    if (wood >= p.wood && rope >= p.rope) return null;
+    const list = [wood < p.wood && `${p.wood} wood`, rope < p.rope && `${p.rope} rope`].filter(Boolean).join(' and ');
+    return `${p.name[0]!.toUpperCase()}${p.name.slice(1)}: ${list} needed, you have ${wood < p.wood ? wood : ''}${wood < p.wood && rope < p.rope ? ' and ' : ''}${rope < p.rope ? rope : ''}`;
+  }
+
+  /** Works on a house for a while. True when a piece goes up. */
+  build(h: HomeState, dt: number): boolean {
+    const piece = PIECES[h.built];
+    if (!piece || this.lacks(h)) return false;
+    const before = this.toil.get(h) ?? 0;
+    const now = before + dt;
+    this.toil.set(h, now);
+    const spot = outward(h, piece.at[0], piece.at[2]);
+    if (Math.floor(now / 0.43) > Math.floor(before / 0.43)) this.woods.noises.push({ noise: 'knock', ...spot });
+    if (now < TOIL) return false;
+    this.toil.set(h, 0);
+    this.stores.wood -= piece.wood;
+    this.stores.rope -= piece.rope;
+    this.quiet = 0;
+    h.built++;
+    if (h.built === DONE) this.tell.push({ text: 'The fire takes, and smoke goes up over Skerrow. This house is yours. Press B to peg out another, wherever you like.', good: true, mended: true });
+    else if (h.built === 1) this.say('The first beams lie level. The floor comes next.');
+    else if (h.built === HAS.roof) this.say('It has a roof. Rain can come now.', true);
+    return true;
   }
 
   private say(text: string, good = false): void {
@@ -91,9 +193,61 @@ export class Homestead {
     return true;
   }
 
+  /** While you hold the pegs, setting them down is all that your hands can do. */
+  get pegDeed(): Deed | null {
+    const { site } = this;
+    if (!this.pegging || !site) return null;
+    return {
+      id: 'peg', x: site.x, y: site.y, z: site.z, near: 9,
+      label: site.why ? `${site.why}  (Q turns, B puts the pegs away)` : 'Peg out a house here  (Q turns, B puts the pegs away)',
+      act: () => {
+        if (site.why) return;
+        // Pegs that were only pegs move here.
+        const old = this.current;
+        const h: HomeState = { x: site.x, z: site.z, y: site.y, turn: site.turn, built: 0 };
+        if (old) Object.assign(old, h);
+        else this.found(h);
+        this.pegging = this.site = null;
+        this.woods.changes++;
+        this.woods.noises.push({ noise: 'knock', x: h.x, z: h.z });
+        this.say(this.stores.wood >= PIECES[0]!.wood ? 'Pegged out. The ground beams go down first.' : 'Pegged out. The ground beams take three logs. Rope can be twisted at the post here.');
+      },
+    };
+  }
+
+  private homeDeeds(list: Deed[], h: HomeState): void {
+    if (h.built < DONE) {
+      const piece = PIECES[h.built]!;
+      const lack = this.lacks(h);
+      const cost = [piece.wood && `${piece.wood} wood`, piece.rope && `${piece.rope} rope`].filter(Boolean).join(', ');
+      list.push({
+        id: 'build', ...outward(h, piece.at[0], piece.at[2]), y: h.y + piece.at[1], near: 6.4, tall: 6, hold: !lack,
+        label: lack ?? `Hold to put up the ${piece.name}  (${cost})`,
+        act: (dt) => {
+          if (lack) return this.say(piece.wood > this.stores.wood ? 'More logs are needed. Fell a tree, and pick up what it leaves.' : 'The frame is lashed with rope. Pull down flowering vines, and twist them at the post.');
+          this.build(h, dt);
+          this.busy = { with: 'hammer', phase: ((this.toil.get(h) ?? 0) / 0.43) % 1 };
+          this.work.fresh = true;
+        },
+      });
+      const post = outward(h, HOUSE.post.x, HOUSE.post.z);
+      this.ropePost(list, 'site', post.x, h.y + 0.9, post.z);
+      return;
+    }
+    const night = this.hours % 24 > 17 || this.hours % 24 < 6;
+    list.push({
+      id: 'bed', ...outward(h, HOUSE.bed.x, HOUSE.bed.z), y: h.y + 0.6, near: 2.4, label: night ? 'Sleep until morning' : 'Rest until the evening',
+      act: () => {
+        const day = Math.floor(this.hours / 24) * 24;
+        this.wake = night ? (this.hours % 24 > 17 ? day + 24 : day) + 6.5 : day + 18.5;
+      },
+    });
+  }
+
   /** What can be done from here. */
   deeds(x: number, z: number): Deed[] {
     const list: Deed[] = [];
+    for (const h of this.homes) if (Math.hypot(h.x - x, h.z - z) < 11) this.homeDeeds(list, h);
     const { woods, stores } = this;
     if (!this.axe) {
       list.push({
@@ -160,7 +314,7 @@ export class Homestead {
     const { stores } = this;
     const enough = stores.vine >= VINES_A_ROPE;
     list.push({
-      id: `rope-${id}`, x, y, z, near: 2.3, hold: enough, label: enough ? `Hold to twist rope  (${stores.vine} vine)` : 'Look at the rope post',
+      id: `rope-${id}`, x, y, z, near: 2.3, hold: enough, label: enough ? `Hold to twist rope  (${stores.vine} vine${stores.rope ? `, ${stores.rope} rope` : ''})` : 'Look at the rope post',
       act: (dt) => {
         if (!enough) {
           this.say(`Rope is twisted here, from two lengths of vine. ${stores.vine === 1 ? 'You have one.' : 'Vines with yellow flowers climb many of the oaks and some of the pines.'}`);
@@ -170,18 +324,26 @@ export class Homestead {
         this.stores.vine -= VINES_A_ROPE;
         this.gain('rope', 1);
         this.woods.noises.push({ noise: 'twist', x, z });
-        this.once('rope', 'A rope, and a strong one. Lashings of it will hold a house frame together.');
+        this.once('rope', 'A rope, and a strong one. Lashings of it hold a house frame together.');
       },
     });
   }
 
   /** Lines for the journal. */
   get aims(): string[] {
-    if (!this.axe) return ['An axe stands in a chopping block on the beach at Landing Bay.'];
-    const { wood, vine, rope } = this.stores;
-    if (wood + vine + rope === 0) return ['You have an axe. Any oak, pine or birch gives logs, and vines with yellow flowers can be pulled down and twisted into rope at the post by the chopping block.'];
-    if (rope === 0) return ['Vines with yellow flowers climb many of the oaks and some of the pines. Two lengths twist into a rope at the post by the chopping block.'];
-    return [];
+    if (!this.axe) return ['An axe stands in a chopping block on the beach at Landing Bay. With wood and rope you could build a house of your own on Skerrow, wherever you like.'];
+    const { vine, rope } = this.stores;
+    const h = this.current;
+    const list: string[] = [];
+    if (h) {
+      const p = PIECES[h.built]!;
+      const left = PIECES.slice(h.built).reduce((sum, q) => ({ wood: sum.wood + q.wood, rope: sum.rope + q.rope }), { wood: 0, rope: 0 });
+      list.push(`Your house: the ${p.name} come${/s$| and /.test(p.name) ? '' : 's'} next. All that is left to build takes ${left.wood} wood${left.rope ? ` and ${left.rope} rope` : ''}.`);
+      if (left.rope > rope && vine < VINES_A_ROPE) list.push('Vines with yellow flowers climb many of the oaks and some of the pines. Two lengths twist into a rope at the post by the house or by the chopping block.');
+    } else if (this.homes.length === 0) {
+      list.push('You have an axe. Press B to peg out a house on level ground. Oaks, pines and birches give logs, and vines with yellow flowers twist into rope. The nearest trees stand in the little wood north-east of the bay.');
+    } else list.push('Your house stands, and the bed in it lets you sleep through a night or a storm. Press B to peg out another.');
+    return list;
   }
 
   /** The stores in a few words, or nothing. */

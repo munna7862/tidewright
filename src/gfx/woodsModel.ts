@@ -31,7 +31,7 @@ function stump(): Kit {
 }
 
 /** Four logs in a heap, as long as a tall person's stride. */
-function heap(): Kit {
+export function heap(): Kit {
   const k = new Kit();
   const rng = makeRng(17);
   for (const [z, y] of [[-0.3, 0.13], [0, 0.13], [0.3, 0.13], [-0.14, 0.36], [0.16, 0.35]] as const) {

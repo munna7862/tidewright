@@ -66,7 +66,8 @@ export class Chart {
   }
 
   /** Draws the chart with the places you know and an arrow where you stand. */
-  draw(x: number, z: number, yaw: number, known: ReadonlySet<string>, boat: { x: number; z: number; aboard: boolean }): void {
+  draw(x: number, z: number, yaw: number, known: ReadonlySet<string>, boat: { x: number; z: number; aboard: boolean },
+    homes: readonly { x: number; z: number; built: number }[] = []): void {
     this.chart ??= drawChart(this.ground);
     const c = this.canvas.getContext('2d')!;
     c.drawImage(this.chart, 0, 0);
@@ -96,6 +97,23 @@ export class Chart {
     c.moveTo(at(QUAY.edge.x1), at(BERTHS[1].z) - 1);
     c.lineTo(at(BERTHS[1].x + 8), at(BERTHS[1].z) - 1);
     c.stroke();
+    for (const h of homes) {
+      const [hx, hz] = [at(h.x), at(h.z)];
+      c.fillStyle = h.built > 0 ? '#8c3b22' : 'rgba(0,0,0,0)';
+      c.strokeStyle = h.built > 0 ? '#f4ead2' : '#8c3b22';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(hx - 6, hz + 5);
+      c.lineTo(hx - 6, hz - 1);
+      c.lineTo(hx - 8, hz - 1);
+      c.lineTo(hx, hz - 8);
+      c.lineTo(hx + 8, hz - 1);
+      c.lineTo(hx + 6, hz - 1);
+      c.lineTo(hx + 6, hz + 5);
+      c.closePath();
+      c.fill();
+      c.stroke();
+    }
     if (!boat.aboard) {
       const [bx, bz] = [at(boat.x) + 5, at(boat.z)];
       c.fillStyle = '#b4532a';

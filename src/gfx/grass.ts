@@ -22,7 +22,7 @@ const BLADE_VERTEX = /* glsl */ `${LIGHTING}
 uniform float uWide,uTall; out vec3 vPos; out vec3 vNormal; out vec3 vColour; out float vLight; out float vUp; ${SPOT}
 void main(){ vec2 cell; vec2 xz=spotAt(gl_InstanceID,cell); vec3 h=hash32(mod(cell,4096.)+11.); float d=distance(xz,uCamPos.xz); /* Rings hand over by dropping blades at random, so no line shows. */
   vec2 luck=hash22(mod(cell,4096.)+71.); float nearFade=uRing.z>0.?step(luck.x,smoothstep(uRing.z*.5,uRing.z,d)):1.; float farFade=step(luck.y,smoothstep(uRing.w,uRing.w*.6,d))*smoothstep(uRing.w,uRing.w*.85,d);
-  gl_Position=vec4(2.,2.,2.,1.); vPos=vec3(0.); vNormal=vec3(0.,1.,0.); vColour=vec3(0.); vLight=0.; vUp=0.; if(nearFade*farFade<=.01||max(abs(xz.x),abs(xz.y))>HALFW-4.) return;
+  gl_Position=vec4(2.,2.,2.,1.); vPos=vec3(0.); vNormal=vec3(0.,1.,0.); vColour=vec3(0.); vLight=0.; vUp=0.; if(nearFade*farFade<=.01||max(abs(xz.x),abs(xz.y))>HALFW-4.||built(xz)) return;
   vec2 uv=groundUv(xz); float y=textureLod(uHeightMap,uv,0.).r; if(y<1.2) return; vec4 c0=viewMatrix*vec4(xz.x,y+.2,xz.y,1.); if(c0.z>1.||(c0.z<-3.&&abs(c0.x)*projectionMatrix[0][0]>-c0.z*1.12+1.)) return;
   vec2 grad=textureLod(uNormalMap,uv,0.).rg; vec4 mask=textureLod(uMaskMap,uv,0.); if(mask.b>.45) return; float moor; float grow=growth(xz,y,mask,length(grad),moor); if(grow<.05+h.y*.6) return;
   float clump=vfbm(xz*.42+7.),patchy=vfbm(xz*.075+2.); float tall=uTall*(.45+.75*h.x)*(.42+1.15*clump*clump+.55*smoothstep(.5,.75,patchy))*mix(1.,.72,moor)*smoothstep(.05,.7,grow)*nearFade*farFade; float t=position.y;
@@ -43,7 +43,7 @@ void main(){ Surface s; s.albedo=vColour; s.normal=normalize(vNormal); s.rough=.
 const FLOWER_VERTEX = /* glsl */ `${LIGHTING}
 out vec3 vPos; out vec3 vNormal; out vec3 vColour; out float vLight; out float vPetal; ${SPOT}
 void main(){ vec2 cell; vec2 xz=spotAt(gl_InstanceID,cell); vec3 h=hash32(mod(cell,4096.)+37.); float d=distance(xz,uCamPos.xz); gl_Position=vec4(2.,2.,2.,1.); vPos=vec3(0.); vNormal=vec3(0.,1.,0.); vColour=vec3(0.); vLight=0.; vPetal=0.;
-  float fade=smoothstep(uRing.w,uRing.w*.7,d); if(fade<=.01||max(abs(xz.x),abs(xz.y))>HALFW-4.) return; float bed=vfbm(xz*.055+60.),kind=vfbm(xz*.031+90.); if(h.x>smoothstep(.42,.66,bed)*.95+.05) return;
+  float fade=smoothstep(uRing.w,uRing.w*.7,d); if(fade<=.01||max(abs(xz.x),abs(xz.y))>HALFW-4.||built(xz)) return; float bed=vfbm(xz*.055+60.),kind=vfbm(xz*.031+90.); if(h.x>smoothstep(.42,.66,bed)*.95+.05) return;
   vec2 uv=groundUv(xz); float y=textureLod(uHeightMap,uv,0.).r; if(y<1.6) return; vec2 grad=textureLod(uNormalMap,uv,0.).rg; vec4 mask=textureLod(uMaskMap,uv,0.); if(mask.b>.45) return; float moor; float grow=growth(xz,y,mask,length(grad),moor); if(grow<.5) return;
   float pick=kind+(h.y-.5)*.12; vec3 col=pick<.42?vec3(.86,.84,.78):pick<.50?vec3(.88,.62,.05):pick<.58?vec3(.40,.22,.62):vec3(.74,.27,.46); if(moor>.5) col=h.z<.6?vec3(.52,.24,.46):vec3(.85,.66,.10);
   float tall=(.20+.26*h.z)*fade; vec3 w=windAt(xz); float t=position.y; float a=h.y*6.2831853; float s=sin(a),c=cos(a); bool head=position.z>.5; vec3 p=vec3(xz.x,y,xz.y); vec2 lean=(w.xy*.5+vec2(c,s)*.18+sin(uTime*3.2+h.x*30.)*.03)*tall;

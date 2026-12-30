@@ -3,7 +3,8 @@ import { newLight, NOTCHES, type LightState } from './light.ts';
 import { newDial, REACH, type DialState } from './dial.ts';
 import { newBoat, type BoatState } from './boat.ts';
 import { MOORED, newLock, type LockState } from './lock.ts';
-import { newHomestead, type HomesteadState } from './homestead.ts';
+import { DONE } from './homes.ts';
+import { MOST_HOMES, type HomesteadState } from './homestead.ts';
 import { newMill, type MillState } from './mill.ts';
 
 /** Everything that is remembered between visits. */
@@ -59,8 +60,11 @@ function readHomestead(v: unknown): HomesteadState {
   const piles = array(w.piles, 9000).map(record)
     .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), turn: number(p.turn, -10, 10, 0), logs: Math.floor(number(p.logs, 1, 9, 0)) }))
     .filter((p) => p.logs > 0 && !Number.isNaN(p.x + p.z));
+  const homes = array(h.homes, MOST_HOMES).map(record)
+    .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), y: number(p.y, 0, 500, NaN), turn: number(p.turn, -100, 100, 0), built: Math.floor(number(p.built, 0, DONE, 0)) }))
+    .filter((p) => !Number.isNaN(p.x + p.z + p.y));
   return {
-    ...newHomestead(), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope) },
+    homes, axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope) },
     woods: { felled: marks(w.felled), bare: marks(w.bare), piles },
   };
 }

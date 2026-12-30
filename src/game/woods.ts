@@ -78,6 +78,8 @@ export class Woods {
   readonly wear = new Map<number, number>();
   readonly falling: Falling[] = [];
   readonly noises: Heard[] = [];
+  /** The round things that are no timber, rocks and thorns: x, z and radius of each. */
+  readonly rocks: Float32Array;
   /** Counts changes, so that pictures know when to look again. */
   changes = 1;
   /** Ground where nothing may grow back, like the floor of a house. */
@@ -107,6 +109,10 @@ export class Woods {
         else this.cells.set(key, [tree]);
       }
     }
+    const timber = new Set([...this.trees.values()].map((t) => t.solid));
+    const rest: number[] = [];
+    for (let i = 0; i < plants.solids.length; i += 4) if (!timber.has(i / 4)) rest.push(plants.solids[i]!, plants.solids[i + 1]!, plants.solids[i + 2]!);
+    this.rocks = new Float32Array(rest);
     this.felled = new Map(state.felled.filter(([id]) => this.trees.has(id)));
     this.bare = new Map(state.bare.filter(([id]) => this.trees.get(id)?.vine));
     this.piles = state.piles.map((p) => ({ ...p }));
