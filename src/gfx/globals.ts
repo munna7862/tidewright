@@ -124,7 +124,7 @@ float gGloss=1.;
 /* Indoors, daylight has bounced off walls and lost its blue. */
 float gIndoor=0.;
 /* Firelight stays between the inner faces of the walls, over the floor and under the roof. */
-bool inRoom(vec3 p){ vec2 q=p.xz-uRoom.xy; q=vec2(q.x*uRoom.z-q.y*uRoom.w,q.x*uRoom.w+q.y*uRoom.z); float y=p.y-uRoomFloor; return abs(q.x)<3.13&&abs(q.y)<2.33&&y>-.012&&y<4.17-.708*abs(q.y); }
+bool inRoom(vec3 p){ vec2 q=p.xz-uRoom.xy; q=vec2(q.x*uRoom.z-q.y*uRoom.w,q.x*uRoom.w+q.y*uRoom.z); float y=p.y-uRoomFloor; return abs(q.x)<3.13&&abs(q.y)<(abs(q.x+1.2)<.58&&y<2.?2.375:2.33)&&y>-.012&&y<4.17-.708*abs(q.y); }
 struct Surface{ vec3 albedo; vec3 normal; float rough; float metal; float ao; float thin; vec3 glow; };
 float ggx(float nh,float a){ float a2=a*a,d=nh*nh*(a2-1.)+1.; return a2/(PI*d*d); }
 float smith(float nv,float nl,float a){ float k=a*a; return .5/(nl*sqrt(nv*nv*(1.-k)+k)+nv*sqrt(nl*nl*(1.-k)+k)+1e-5); }

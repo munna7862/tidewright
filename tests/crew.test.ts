@@ -180,6 +180,20 @@ test('she finds the door from behind the house too', () => {
   }
 });
 
+test('she never swings a hammer away from the house', () => {
+  for (const turn of [0, 0.8, 2.2, 3.4, 5.1]) {
+    const h = { ...plot(70, 622, 0.35, 1)[0]!, turn };
+    const isle = new Isle(79, 631, { ...newHomestead(), axe: true, stores: { wood: 99, vine: 0, rope: 99 }, homes: [h] });
+    let s = 0;
+    for (; s < 240 && isle.stead.homes[0]!.built < DONE - 1; s += DT) {
+      isle.tick();
+      const { act, body } = isle.crew.mate;
+      if (act === 'hammer') assert.ok(Math.hypot(body.x - h.x, body.z - h.z) < 5.2, `turn ${turn}`);
+    }
+    assert.ok(s < 200, `turn ${turn}: ${s.toFixed(0)} s`);
+  }
+});
+
 test('one walk that fails spoils nothing, and no logs are ever lost', () => {
   const isle = new Isle(79, 631, { ...newHomestead(), axe: true, homes: plot(70, 622, 0.35, 5) });
   for (let i = 0; i < 4; i++) isle.stead.woods.piles.push({ x: 84 + i * 3, z: 618, turn: 0, logs: 4 });
