@@ -24,6 +24,8 @@ export interface Deed {
   below?: number;
   /** Gives way to anything else that is in reach. */
   faint?: boolean;
+  /** How nearly it has to be looked at, as a cosine. */
+  aim?: number;
   /** Works for as long as the key is held. */
   hold?: boolean;
   act(dt: number): void;
@@ -629,7 +631,7 @@ export function pickDeed(
     const len = Math.hypot(dx, dy, dz) || 1;
     const facing = (dx * look.x + dy * look.y + dz * look.z) / len;
     // What you look at comes first. Something right at your feet counts even if you look over it.
-    if (flat > 1.3 && facing < 0.5) continue;
+    if (flat > 1.3 && facing < (d.aim ?? 0.5)) continue;
     const s = facing + 0.2 * (1 - flat / d.near);
     if (d.faint) {
       if (s > 0.72) second = d;

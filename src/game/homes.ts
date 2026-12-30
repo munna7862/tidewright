@@ -9,9 +9,11 @@ export const HOUSE = {
   door: { x: -1.2, half: 0.56, tall: 1.98 },
   window: { x: 1.35, half: 0.5, y0: 0.95, y1: 1.75 },
   /** The flight in front of the door: its width, and how far it reaches out as it goes down. */
-  steps: { half: 0.62, run: 0.32, rise: 0.21, count: 9 },
+  steps: { half: 0.95, run: 0.32, rise: 0.21, count: 9 },
   hearth: { x: 2.45, z: -0.35 },
   bed: { x: -2.35, z: -1.0 },
+  /** A stool by the fire. */
+  stool: { x: 1.2, z: 0.75, tall: 0.47 },
   /** Outside, beside the door: where rope is twisted, and where wood is stacked. */
   post: { x: -3.4, z: 3.7 }, stack: { x: 3.0, z: 4.0 },
 } as const;
@@ -52,7 +54,7 @@ export const HAS = {
 export const DONE = PIECES.length;
 
 /** Seconds of work in one piece, for one pair of hands. */
-export const TOIL = 2.6;
+export const TOIL = 5;
 
 export interface HomeState {
   x: number;
@@ -162,14 +164,16 @@ interface Box {
 
 const { w: W, d: D, wall: T } = HOUSE;
 const post = (x: number, z: number, from: number): Box => ({ x0: x - 0.1, x1: x + 0.1, z0: z - 0.1, z1: z + 0.1, from, y0: 0, y1: HOUSE.tall });
+/** Door posts give way a little, so that nobody has to aim for the middle of the door. */
+const GAP = HOUSE.door.half + 0.12;
 /** What stops your feet once so many pieces stand. */
 const BOXES: readonly Box[] = [
   post(-W + 0.1, -D + 0.1, HAS.backPosts), post(W - 0.1, -D + 0.1, HAS.backPosts), post(-W + 0.1, D - 0.1, HAS.frontPosts), post(W - 0.1, D - 0.1, HAS.frontPosts),
   { x0: -W, x1: W, z0: -D, z1: -D + T, from: HAS.back, y0: 0, y1: HOUSE.tall },
   { x0: -W, x1: -W + T, z0: -D, z1: D, from: HAS.left, y0: 0, y1: HOUSE.tall },
   { x0: W - T, x1: W, z0: -D, z1: D, from: HAS.right, y0: 0, y1: HOUSE.tall },
-  { x0: -W, x1: HOUSE.door.x - HOUSE.door.half, z0: D - T, z1: D, from: HAS.front, y0: 0, y1: HOUSE.tall },
-  { x0: HOUSE.door.x + HOUSE.door.half, x1: W, z0: D - T, z1: D, from: HAS.front, y0: 0, y1: HOUSE.tall },
+  { x0: -W, x1: HOUSE.door.x - GAP, z0: D - T, z1: D, from: HAS.front, y0: 0, y1: HOUSE.tall },
+  { x0: HOUSE.door.x + GAP, x1: W, z0: D - T, z1: D, from: HAS.front, y0: 0, y1: HOUSE.tall },
   // Both reach far out behind the wall, so that nobody is pushed out through it.
   { x0: HOUSE.hearth.x - 0.42, x1: W + 4, z0: HOUSE.hearth.z - 0.8, z1: HOUSE.hearth.z + 0.8, from: HAS.inside, y0: 0, y1: HOUSE.tall, inner: true },
   { x0: -W - 4, x1: HOUSE.bed.x + 0.34, z0: -D - 4, z1: HOUSE.bed.z + 0.7, from: HAS.inside, y0: 0, y1: HOUSE.tall, inner: true },

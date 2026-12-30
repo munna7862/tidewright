@@ -83,8 +83,9 @@ export class Chart {
       c.lineWidth = 4;
       c.strokeStyle = 'rgba(232,218,180,0.85)';
       const side = Math.min(SIZE - 58, Math.max(58, at(p.x)));
+      // The bay has houses and a stage to show, so its name goes out to sea.
       // The lock and the quay lie close together, so one name goes below its mark.
-      const up = at(p.z) + (p.id === 'harbour' ? 21 : -9);
+      const up = at(p.z) + (p.id === 'harbour' ? 21 : p.id === 'landing' ? 42 : -9);
       c.strokeText(p.name, side, up);
       c.fillText(p.name, side, up);
     }

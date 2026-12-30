@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Crew, newCrew, type CrewState } from '../src/game/crew.ts';
 import { DAY_SECONDS, heavens } from '../src/game/clock.ts';
-import { DONE, survey, type Plot } from '../src/game/homes.ts';
+import { DONE, outward, survey, within, type Plot } from '../src/game/homes.ts';
 import { blockSolids, Homestead, newHomestead, type HomesteadState } from '../src/game/homestead.ts';
 import { lightSolids } from '../src/game/light.ts';
 import { lockSolids, Lock, canalWater } from '../src/game/lock.ts';
@@ -83,12 +83,17 @@ test('left with a pegged-out plot, Juno gathers everything and builds the whole 
     if (survey(open, x, z, turn, []).why) continue;
     const isle = new Isle(x + 9, z + 9, { ...newHomestead(), axe: true, homes: plot(x, z, turn, 1) });
     let minutes = 0;
-    for (; minutes < 30 && isle.stead.homes[0]!.built < DONE; minutes += DT / 60) isle.tick();
+    for (; minutes < 30 && isle.stead.homes[0]!.built < DONE - 1; minutes += DT / 60) isle.tick();
     t.diagnostic(`${x},${z}: ${isle.stead.homes[0]!.built} pieces in ${minutes.toFixed(1)} min; ${isle.heard.length} lines`);
-    assert.equal(isle.stead.homes[0]!.built, DONE, JSON.stringify([isle.stead.stores, isle.crew.job]));
+    assert.equal(isle.stead.homes[0]!.built, DONE - 1, JSON.stringify([isle.stead.stores, isle.crew.job]));
+    // The last piece is yours, however long you take over it.
+    for (let s = 0; s < 90; s += DT) isle.tick();
+    const h = isle.stead.homes[0]!;
+    assert.equal(h.built, DONE - 1);
+    assert.equal(isle.stead.lacks(h), null, 'she has gathered enough for it');
+    while (h.built < DONE) isle.stead.build(h, DT);
     assert.ok(minutes > 5, 'nothing left for you to do');
     assert.equal(isle.swam, 0);
-    assert.ok(isle.heard.some((l) => l.startsWith('Juno: “Look at that')));
   }
 });
 
@@ -128,6 +133,28 @@ test('she finds her own way out of a house, and into nobody\'s way', () => {
     for (let s = 0; s < 25; s += DT) isle.tick();
     assert.ok(isle.apart < 6, `from ${k}: ${isle.apart.toFixed(1)} m away`);
   }
+});
+
+test('she comes in and sits by the fire with you, and follows you out again', () => {
+  const homes = plot(70, 622, 0.35, 14);
+  const h = homes[0]!;
+  const isle = new Isle(79, 631, { ...newHomestead(), homes });
+  const you = isle.crew.you.body;
+  const inside = outward(h, -0.6, 0.8);
+  you.put(inside.x, h.y, inside.z);
+  for (let s = 0; s < 40; s += DT) isle.tick();
+  assert.ok(within(h, isle.crew.mate.body.x, isle.crew.mate.body.z));
+  assert.equal(isle.crew.mate.act, 'sit');
+  you.put(79, 1e6, 631);
+  you.put(79, height(79, 631), 631);
+  // Nobody can be spoken to through a wall.
+  assert.deepEqual(isle.crew.deeds(), []);
+  for (let s = 0; s < 30; s += DT) isle.tick();
+  assert.ok(isle.apart < 6, `${isle.apart}`);
+  isle.heard.length = 0;
+  isle.crew.deeds()[0]!.act(0);
+  isle.tick();
+  assert.match(isle.heard.join(), /Juno: /, 'she answers when asked');
 });
 
 test('one walk that fails spoils nothing, and no logs are ever lost', () => {
