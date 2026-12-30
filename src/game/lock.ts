@@ -61,6 +61,11 @@ export class Lock {
 
   constructor(state: LockState = newLock()) {
     this.state = state;
+    // A game saved while a gate swung: it swings open.
+    for (const which of ['upper', 'lower'] as const) {
+      const at = which === 'upper' ? state.upperGate : state.lowerGate;
+      if (at > 0 && at < 1) this.swinging = { which, open: true };
+    }
   }
 
   get level(): number {
@@ -207,10 +212,32 @@ export function canalWater(lock: Lock, x: number, z: number): number {
   return x >= LOCK.upperGate && x < LOCK.lowerGate && d < LOCK.half + 0.3 ? lock.level : -Infinity;
 }
 
+/** Someone on foot, and the ground they walk on. */
+interface Hauler {
+  x: number;
+  y: number;
+  z: number;
+  grounded: boolean;
+  swimming: boolean;
+}
+
+/** Whoever hauls the barge walks along with it, but not into the water, off a wall or through one. */
+export function walkAlong(
+  p: Hauler, by: number, floor: (x: number, z: number, y: number) => number, push: (x: number, z: number, y: number, r: number) => [number, number], sea: number,
+): void {
+  if (!p.grounded || p.swimming) return;
+  // Looks a pace ahead, not only at the next inch.
+  const ahead = floor(p.x + by + Math.sign(by) * 0.6, p.z, p.y);
+  if (ahead < p.y - 0.8 || ahead < sea + 0.1) return;
+  [p.x, p.z] = push(p.x + by, p.z, p.y, 0.32);
+}
+
 /** The walls, the bridge, the gates and the barge, to walk on and bump into. */
 export function lockSolids(solids: Solids, lock: Lock): void {
   const { z, half, wall, top, bridge } = LOCK;
   const { x0, x1 } = LOCK.walls;
+  // The keeper's hut.
+  solids.block(503.65, z + 8.15, 506.35, z + 10.25, top + 2.4);
   for (const side of [-1, 1]) {
     // The walls with the paving behind them, and the ends where they turn into the banks.
     for (const [ax, bx, near, far] of [[x0, x1, half, half + wall + 1.9], [x0 - 0.6, x0 + 0.2, half + 0.4, half + 8.6], [x1 - 0.2, x1 + 0.6, half + 0.4, half + 8.6]] as const) {
