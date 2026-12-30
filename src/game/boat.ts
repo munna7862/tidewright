@@ -142,7 +142,7 @@ export class Boat {
       this.shove(dt, s.aboard ? 1.1 : 0.5, w);
       return;
     }
-    const helm = s.aboard ? steer.side * (this.speed < -0.1 ? -1 : 1) * (0.42 + 0.35 * clamp(Math.abs(this.speed) / 5)) : 0;
+    const helm = s.aboard ? steer.side * (this.speed < -0.1 ? -1 : 1) * (0.34 + 0.26 * clamp(Math.abs(this.speed) / 5)) : 0;
     if (helm !== 0) {
       const turn = wrapAngle(s.turn + helm * dt);
       const room = this.room(w, s.x, s.z, turn);

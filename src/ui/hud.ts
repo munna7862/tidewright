@@ -26,7 +26,7 @@ export class Hud {
   }
 
   say(text: string, good = false): void {
-    this.said.textContent = text;
+    this.said.textContent = document.documentElement.classList.contains('by-touch') ? text.replace(/ +\(Tab\)/, '') : text;
     this.said.classList.toggle('good', good);
     this.said.classList.add('on');
     clearTimeout(this.sayTimer);
