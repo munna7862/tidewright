@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../core/noise.ts';
 import { BOAT, QUAY, STONES } from '../world/layout.ts';
+import { CAIRNS } from '../world/waymarks.ts';
 import type { Solids } from '../world/scatter.ts';
 import type { Ground } from '../world/terrain.ts';
 import { Part } from './craft.ts';
@@ -207,6 +208,26 @@ export function makeLandmarks(ground: Ground, solids: Solids): { group: THREE.Gr
   add(new Part(ring, 'standing stones'), new THREE.Matrix4().makeTranslation(STONES.x, 0, STONES.z));
 
   add(new Part(quay(solids), 'quay'), new THREE.Matrix4());
+
+  // Cairns along the two paths that are easy to lose: up the mountain, and round the lighthouse rock.
+  const marks = new Kit();
+  for (const { x, z } of CAIRNS) {
+    const y = ground.height(x, z);
+    marks.move(x, y, z, () => {
+      for (let row = 0; row < 5; row++) {
+        const r = 0.42 - row * 0.075;
+        for (let i = 0; i < 5 - Math.floor(row / 2); i++) {
+          const a = (i / (5 - Math.floor(row / 2))) * Math.PI * 2 + row * 1.1;
+          marks.move(Math.cos(a) * r * 0.6, 0.06 + row * 0.2, Math.sin(a) * r * 0.6, () => marks.turn('y', -a + rng() - 0.5, () =>
+            marks.box(0, 0, 0, r * 0.9 + rng() * 0.08, 0.2, r * 0.95 + rng() * 0.08, { stuff: 'stone', tone: 0.3 + rng() * 0.4 })));
+        }
+      }
+      // A white stone on top shows from far off, and at dusk.
+      marks.move(0, 1.12, 0, () => marks.turn('y', rng() * 3, () => marks.box(0, 0, 0, 0.26, 0.24, 0.22, { stuff: 'paint', tone: 0.9 })));
+    });
+    solids.add(x, z, 0.4, y + 1.1);
+  }
+  add(new Part(marks, 'cairns'), new THREE.Matrix4());
 
   const [gx, gz] = ground.gradient(BOAT.x, BOAT.z, 2);
   const up = new THREE.Vector3(-gx, 1, -gz).normalize();

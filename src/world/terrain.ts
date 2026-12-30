@@ -338,15 +338,17 @@ function carve(h: Float32Array, n: number, mask: Uint8Array): River {
     }
     // Where the hill is steeper than legs like, cut and bank until the climb is fair.
     const climb = 1.5;
-    for (let pass = 0; pass < 400; pass++) {
+    for (let pass = 0; pass < 1500; pass++) {
       let moved = 0;
       for (let i = 1; i < ys.length; i++) {
         const rise = ys[i]! - ys[i - 1]!;
         const over = Math.abs(rise) - climb;
         if (over <= 0) continue;
-        const shift = (Math.sign(rise) * over) / 2;
-        ys[i] = ys[i]! - shift;
-        ys[i - 1] = ys[i - 1]! + shift;
+        // The ends stay where they are: they join other paths, or lead to the top of something.
+        const last = i === ys.length - 1;
+        const share = i === 1 ? 1 : last ? 0 : 0.5;
+        ys[i] = ys[i]! - Math.sign(rise) * over * share;
+        ys[i - 1] = ys[i - 1]! + Math.sign(rise) * over * (1 - share);
         moved = Math.max(moved, over);
       }
       if (moved < 0.02) break;

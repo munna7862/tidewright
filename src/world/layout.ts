@@ -75,11 +75,11 @@ export const PATHS: readonly (readonly Pt[])[] = [
   // Mill over the moor to the stones
   [[-404, 366], [-448, 262], [-470, 150], [-436, 40], [-470, -80], [-512, -190], [-490, -276]],
   // Tarn to the summit
-  [[92, -60], [40, -120], [-40, -150], [-104, -214], [-74, -262], [-60, -312], [-34, -336]],
+  [[92, -60], [40, -120], [-40, -150], [-104, -214], [-74, -262], [-60, -312], [-36, -335], [-24, -327], [-8, -325], [-3, -333], [-13, -340], [-24, -346], [-24, -357], [-14, -362], [-6, -359]],
   // Quay to the causeway head
   [[492, 478], [570, 520], [640, 566], [716, 606], [764, 640]],
-  // From the causeway up to the light
-  [[880, 702], [872, 728], [888, 748], [912, 742], [908, 724]],
+  // From the causeway round the seaward side and up to the light
+  [[864, 690], [854, 700], [852, 714], [853, 728], [859, 742], [872, 752], [888, 750], [904, 747], [912, 737], [908, 724]],
   // Tarn through Hollin Wood to the east shore
   [[208, 130], [296, 40], [372, -60], [440, -170], [486, -270], [590, -330], [700, -340]],
 ];
@@ -87,7 +87,7 @@ export const PATH_HALF_WIDTH = 1.5;
 
 /** Dry-shod only at low water: the crest sits just under the mean sea level. */
 export const CAUSEWAY: { points: readonly Pt[]; y: number; halfWidth: number } = {
-  points: [[764, 640], [800, 664], [842, 676], [880, 702]],
+  points: [[764, 640], [800, 664], [842, 676], [864, 690]],
   y: -0.12,
   halfWidth: 2.6,
 };
