@@ -33,6 +33,8 @@ const GRID = Math.ceil((HALF * 2) / CELL);
 
 /** Works out what can be heard, from the land and the weather. */
 export class Ears {
+  /** Whether a spot is inside a house that somebody built. */
+  indoors: (x: number, y: number, z: number) => boolean = () => false;
   private readonly trees = new Float32Array(GRID * GRID);
   private readonly ground: Ground;
 
@@ -91,7 +93,7 @@ export class Ears {
     const wood = this.wooded(x, z);
     const day = smoothstep(-0.05, 0.12, sunUp);
     const dry = 1 - smoothstep(0.02, 0.25, air.rain);
-    const walls = insideMill(x, z) || insideTower(x, y - 1.6, z) ? 1 : 0;
+    const walls = insideMill(x, z) || insideTower(x, y - 1.6, z) || this.indoors(x, y - 1.6, z) ? 1 : 0;
     const height = smoothstep(15, 190, y);
     const toMill = Math.hypot(x - MILL.x, z - MILL.z, y - MILL.y);
     return {
@@ -114,7 +116,7 @@ export class Ears {
 
   underfoot(x: number, y: number, z: number, water: number): Underfoot {
     if (water > y + 0.04) return 'water';
-    if (insideMill(x, z)) return 'floor';
+    if (insideMill(x, z) || this.indoors(x, y, z)) return 'floor';
     const { pier } = QUAY;
     if (y > 2 && x > pier.x0 && x < pier.x1 && z > pier.z0 && z < pier.z1) return 'floor';
     if (y > this.ground.height(x, z) + 0.15) return 'rock';

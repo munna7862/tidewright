@@ -373,6 +373,18 @@ export class Forest {
     this.set(kind, k.field, x, z, how === false ? 0 : null, typeof how === 'object' ? Forest.lean(how) : null);
   }
 
+  /** Takes gorse and small stones off some ground, and puts back what was taken off before. */
+  clear(covered: (x: number, z: number) => boolean): void {
+    const fields: [string, Field][] = [['gorse', this.kinds[SPECIES.indexOf('gorse')]!.field], ...this.rocks.map((r, i): [string, Field] => [`rock ${i}`, r.field])];
+    for (const [name, field] of fields) {
+      for (let at = 0; at < field.list.length; at += STRIDE) {
+        const [x, z] = [field.list[at]!, field.list[at + 2]!];
+        const gone = covered(x, z);
+        if (gone || field.list[at + 3] === 0) this.set(name, field, x, z, gone ? 0 : null, null);
+      }
+    }
+  }
+
   /** Hangs a vine on a tree, or takes it off. */
   drape(of: 'oak' | 'pine', x: number, z: number, size: number, how: { tip: number; towards: number } | boolean): void {
     const { field } = this.vines.find((v) => v.of === of)!;

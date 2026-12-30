@@ -41,6 +41,7 @@ class Walker {
     this.mood = new Mood(this.hours);
     this.player = new Player({
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
+      made: (x, z, y) => this.solids.floor(x, z, y) > this.ground.height(x, z),
       water: (x, z) => {
         const canal = canalWater(this.story.lock, x, z);
         if (canal > -Infinity) return canal;

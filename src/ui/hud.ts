@@ -11,6 +11,7 @@ export class Hud {
   private readonly said = $('said');
   private readonly arrival = $('arrival');
   private readonly stores = $('stores');
+  private readonly lids = $('lids');
   private readonly speed = $('speed');
   private sayTimer = 0;
   private placeTimer = 0;
@@ -22,7 +23,7 @@ export class Hud {
     this.shown = text;
     this.prompt.classList.toggle('on', text !== '');
     // A touch screen has a button for the other wheel.
-    const plain = document.documentElement.classList.contains('by-touch') ? text.replace(/ +\(Q: .*\)/, '') : text;
+    const plain = document.documentElement.classList.contains('by-touch') ? text.replace(/ +\((Q: |Q turns).*\)/, '') : text;
     if (text) this.promptText.textContent = plain;
   }
 
@@ -44,6 +45,10 @@ export class Hud {
   tally(text: string | null): void {
     this.stores.classList.toggle('on', !!text);
     if (text) this.stores.textContent = text;
+  }
+
+  blink(shut: boolean): void {
+    this.lids.classList.toggle('on', shut);
   }
 
   measure(text: string | null): void {

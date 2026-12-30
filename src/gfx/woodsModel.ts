@@ -31,7 +31,7 @@ function stump(): Kit {
 }
 
 /** Four logs in a heap, as long as a tall person's stride. */
-function heap(): Kit {
+export function heap(): Kit {
   const k = new Kit();
   const rng = makeRng(17);
   for (const [z, y] of [[-0.3, 0.13], [0, 0.13], [0.3, 0.13], [-0.14, 0.36], [0.16, 0.35]] as const) {
@@ -151,7 +151,7 @@ export class WoodsModel {
     const near = <T extends { x: number; z: number }>(list: Iterable<T>, room: number): T[] =>
       [...list].map((t) => ({ t, d: Math.hypot(t.x - this.eye.x, t.z - this.eye.z) }))
         .filter((e) => e.d < 220).sort((a, b) => a.d - b.d).slice(0, room).map((e) => e.t);
-    const down = [...woods.felled.keys()].map((id) => woods.trees.get(id)!);
+    const down = [...woods.felled.keys()].map((id) => woods.trees.get(id)!).filter((t) => !woods.covered(t.x, t.z));
     this.stumps.place(near(down, 400).map((t) => {
       const s = t.size * (t.kind === 'oak' ? 1.12 : t.kind === 'pine' ? 0.68 : 0.46);
       return new THREE.Matrix4().makeRotationY(t.x).scale(new THREE.Vector3(s, 0.75 + s * 0.3, s)).setPosition(t.x, t.y + 0.08, t.z);

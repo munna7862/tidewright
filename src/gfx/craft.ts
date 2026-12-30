@@ -74,8 +74,8 @@ export class Part {
   readonly shadow: THREE.Mesh;
   readonly material: THREE.ShaderMaterial;
 
-  constructor(kit: Kit, name: string, options: { twoSided?: boolean; billow?: number } = {}) {
-    const geometry = kit.build();
+  constructor(kit: Kit | THREE.BufferGeometry, name: string, options: { twoSided?: boolean; billow?: number } = {}) {
+    const geometry = kit instanceof THREE.BufferGeometry ? kit : kit.build();
     this.material = makeMaterial({
       name, vertex: VERTEX, fragment: FRAGMENT,
       uniforms: { uLit: { value: 0 }, uOpen: { value: 1 }, uBillow: { value: options.billow ?? 0 } },
@@ -94,6 +94,11 @@ export class Part {
       o.matrix.copy(m);
       o.matrixWorldNeedsUpdate = true;
     }
+  }
+
+  /** Shows another shape in the same place. */
+  reshape(geometry: THREE.BufferGeometry): void {
+    this.mesh.geometry = this.shadow.geometry = geometry;
   }
 
   /** How much of the sky reaches it, when it can be carried under a roof. */

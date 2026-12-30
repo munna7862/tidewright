@@ -6,6 +6,7 @@ import { Life } from '../gfx/life.ts';
 import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
 import { makeLandmarks } from '../gfx/landmarks.ts';
+import { HomeModel } from '../gfx/homeModel.ts';
 import { LightModel } from '../gfx/lightModel.ts';
 import { BoatModel } from '../gfx/boatModel.ts';
 import { DialModel } from '../gfx/dialModel.ts';
@@ -17,6 +18,7 @@ import { Solids } from '../world/scatter.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
+import { roofed } from './homes.ts';
 import { blockSolids, Homestead } from './homestead.ts';
 import { Flock } from './flock.ts';
 import { Input } from './input.ts';
@@ -40,6 +42,8 @@ export interface Watcher {
   arrive(name: string): void;
   /** What you have gathered, while that matters. */
   tally(text: string | null): void;
+  /** The eyes close, or open again. */
+  blink(shut: boolean): void;
 }
 
 const STILL = { forward: 0, side: 0, run: false, jump: false } as const;
@@ -53,6 +57,9 @@ export class Game {
   readonly story: Story;
   readonly homestead: Homestead;
   readonly woodsModel: WoodsModel;
+  readonly homeModel: HomeModel;
+  /** Seconds into a sleep. */
+  private nap: number | null = null;
   readonly millModel: MillModel;
   readonly lightModel: LightModel;
   readonly lockModel: LockModel;
@@ -66,7 +73,7 @@ export class Game {
   private press: string | null = null;
   readonly flocks: Flock[];
   readonly life: Life;
-  readonly mood: Mood;
+  mood: Mood;
   readonly ears: Ears;
   /** Null until the player has pressed something, as browsers ask. */
   sound: Sound | null = null;
@@ -98,9 +105,10 @@ export class Game {
     this.solids = new Solids(this.engine.plants.solids);
     this.story = new Story(save);
     this.homestead = new Homestead(this.engine.plants, this.solids, save?.homestead);
-    this.homestead.woods.ground = (x, z) => this.ground.height(x, z);
+    this.homestead.survey((x, z) => this.ground.height(x, z), (x, z) => this.ground.mask(x, z, 0));
     blockSolids(this.solids, (x, z) => this.ground.height(x, z));
     this.woodsModel = new WoodsModel(this.ground, this.engine.forest);
+    this.homeModel = new HomeModel(this.ground);
     this.millModel = new MillModel(this.ground);
     this.lightModel = new LightModel(this.ground);
     const marks = makeLandmarks(this.ground, this.solids);
@@ -124,7 +132,9 @@ export class Game {
     this.life = new Life(this.flocks, Math.min(1.5, quality.grass + 0.2));
     this.engine.built.add(this.life.group, this.woodsModel.group);
     this.engine.builtShadows.add(this.life.shadows, this.woodsModel.shadows);
-    this.engine.water.scene.add(this.life.sparks);
+    this.engine.built.add(this.homeModel.group);
+    this.engine.builtShadows.add(this.homeModel.shadows);
+    this.engine.water.scene.add(this.life.sparks, this.homeModel.airs);
     this.engine.post.beams = this.lightModel.beams;
 
     const start = place('landing');
@@ -132,6 +142,7 @@ export class Game {
     this.story.lock.sea = heavens(save?.hours ?? this.hours).sea;
     this.player = new Player({
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
+      made: (x, z, y) => this.solids.floor(x, z, y) > this.ground.height(x, z),
       water: (x, z) => this.waterAt(x, z),
       push: (x, z, y, radius) => this.solids.push(x, z, y, radius),
     }, save?.x ?? start.x, save?.z ?? start.z, save?.yaw ?? 0.62, save?.y ?? undefined);
@@ -145,6 +156,7 @@ export class Game {
       wind: { angle: 0, force: 0 },
     };
     this.ears = new Ears(this.ground, this.engine.plants);
+    this.ears.indoors = (x, y, z) => this.homestead.homes.some((h) => roofed(h, x, y, z));
     this.fit();
     addEventListener('resize', () => this.fit());
   }
@@ -247,6 +259,7 @@ export class Game {
     this.life.update(this.flocks, this.engine.post.exposure);
     this.dialModel.update(this.story.dial);
     this.woodsModel.update(dt, this.homestead, this.engine.camera);
+    this.homeModel.update(dt, this.homestead, this.engine, [this.player]);
     this.boatModel.update(this.story.boat, this.time);
     this.lockModel.update(this.story.lock, this.story.found, this.time);
     this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);
@@ -353,13 +366,22 @@ export class Game {
     }
     const eye = this.engine.camera.position;
     const look = new THREE.Vector3(0, 0, -1).applyQuaternion(this.engine.camera.quaternion);
+    if (this.homestead.pegging) return this.homestead.pegDeed;
     const { x, z } = this.player;
     return pickDeed([...this.story.deeds(), ...this.homestead.deeds(x, z)], eye, look, (x, z) => this.ground.height(x, z), this.grip);
   }
 
   private meddle(dt: number): void {
     const { story, input } = this;
-    if (input.took('KeyQ')) story.hand++;
+    const { homestead } = this;
+    if (input.took('KeyB') && !story.boat.state.aboard) homestead.peg();
+    if (story.boat.state.aboard) homestead.pegging = null;
+    if (input.took('KeyQ')) {
+      if (homestead.pegging) homestead.pegging.spin += Math.PI / 8;
+      else story.hand++;
+    }
+    homestead.aimPegs(this.player.x, this.player.z, this.player.yaw);
+    this.sleep(dt);
     if (!input.held('KeyE')) this.grip = this.press = null;
     const deed = this.reach();
     if (deed?.id !== this.grip) this.grip = null;
@@ -385,6 +407,23 @@ export class Game {
       this.watcher?.arrive(story.arrived);
       this.sound?.chime(false);
     }
+  }
+
+  /** You lie down, the eyes close, and it is another hour when they open. */
+  private sleep(dt: number): void {
+    const { homestead } = this;
+    if (homestead.wake === null) return;
+    if (this.nap === null) this.watcher?.blink(true);
+    const before = this.nap ?? 0;
+    this.nap = before + dt;
+    if (before < 1.3 && this.nap >= 1.3) {
+      this.hours = Math.max(this.hours, homestead.wake);
+      this.mood = new Mood(this.hours);
+      this.store();
+    }
+    if (this.nap < 1.9) return;
+    this.nap = homestead.wake = null;
+    this.watcher?.blink(false);
   }
 
   private listen(dt: number): void {

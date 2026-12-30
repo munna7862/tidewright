@@ -90,4 +90,13 @@ export const VIEWS: Record<string, Shot> = {
   'falling': { x: 116.5, z: 599.2, at: [122, 13.5, 591], hours: 10, falling: [121.4, 590.2, 1.55] },
   'chopping': { x: 122.4, z: 591.6, at: [121.4, 11.6, 590.2], hours: 10, chopping: 0.66 },
   'chopping-hit': { x: 122.4, z: 591.6, at: [121.4, 11.4, 590.2], hours: 10, chopping: 0.99 },
+  'house-pegs': { x: 74, z: 634, at: [70, 5, 622], up: 1.9, hours: 9.5, house: { x: 70, z: 622, turn: 0.35, built: 0, pegs: true } },
+  'house-frame': { x: 77, z: 632, at: [70, 5.6, 622], up: 2, hours: 9.5, house: { x: 70, z: 622, turn: 0.35, built: 5 } },
+  'house-walls': { x: 62, z: 632, at: [70, 5.8, 622], up: 2, hours: 16, house: { x: 70, z: 622, turn: 0.35, built: 10 } },
+  'house': { x: 78, z: 634, at: [70, 6.4, 622], up: 2, hours: 9.5, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
+  'house-back': { x: 60, z: 611, at: [70, 6.4, 622], up: 2.4, hours: 11, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
+  'house-night': { x: 77, z: 633, at: [70, 6.2, 622], up: 1.9, hours: 21.4, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
+  'house-inside': { x: 68.4, z: 623.4, at: [72, 5, 621], up: 2, hours: 10, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
+  'house-bed': { x: 71.4, z: 621.4, at: [67, 4.8, 622], up: 2, hours: 22, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
+  'house-smoke': { x: 76, z: 628, at: [71.6, 9.6, 621], up: 1.7, hours: 9.5, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
 };

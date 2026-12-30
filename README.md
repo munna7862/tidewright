@@ -39,6 +39,8 @@ A small sailing boat lies at the landing stage in the bay. Look at her and press
 
 An axe stands in a chopping block on the beach. With it you can fell any oak, pine or birch: look at the trunk and hold E, then pick up the logs. Vines with yellow flowers climb many of the trees. Pull them down, and twist them into rope at the post by the block. Trees and vines grow back in a few island days, once you are out of sight.
 
+Press B to peg out a house on level ground; Q turns it and E sets the pegs. It goes up in fourteen pieces, from the ground beams to the bed and hearth, and takes 36 logs and 7 ropes. Stand near it and hold E to put up the next piece. In a finished house you can sleep through a night or a storm. When it is done you can build another somewhere else.
+
 A day lasts 24 minutes, and the weather changes every four or so: fair skies, grey ones, rain, fog, and now and then a storm. The journal tells you what is coming.
 
 ## Working on it
