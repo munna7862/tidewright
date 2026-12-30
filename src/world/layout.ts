@@ -142,3 +142,11 @@ export const PASTURES = [{ x: -20, z: 524, count: 9 }, { x: -505, z: 284, count:
 /** The Reckoners: nine standing stones around a flat one. */
 export const STONES = { x: -486, z: -300, radius: 11.5, count: 9 } as const;
 export const BOAT = { x: 50, z: 666, turn: 0.55 } as const;
+
+/** The landing stage: planks on piles, out to where a boat floats at any tide. */
+export const JETTY = { y: 1.55, x0: 60.9, z0: 684, x1: 63.1, z1: 724 } as const;
+/** Where a boat can lie, which way she points (0 is east, a quarter turn is south), and the bell that calls her. */
+export const BERTHS = [
+  { id: 'landing', x: 64.7, z: 719, turn: Math.PI / 2, bell: { x: 61.3, z: 714 } },
+  { id: 'quay', x: 592, z: 474.4, turn: 0, bell: { x: 586, z: 471.9 } },
+] as const;
