@@ -48,6 +48,8 @@ export const G = {
   uHomes: u([0, 1, 2, 3, 4, 5].map(() => new THREE.Vector4(1e6, 1e6, 1, 0))),
   /** The nearest house with a roof, which keeps the rain out. */
   uRoof: u(new THREE.Vector4(1e6, 1e6, 1, 0)),
+  /** The room with the fire that lamp 3 stands for: its place and turn, and the height of its floor. */
+  uRoom: u(new THREE.Vector4(1e6, 1e6, 1, 0)), uRoomFloor: u(0),
   uSkyLut: u<THREE.Texture | null>(null),
   uPano: u<THREE.Texture | null>(null),
   uIrradiance: u<THREE.Texture | null>(null),
@@ -81,7 +83,7 @@ uniform vec2 uResolution,uRun,uCloudMove;
 uniform sampler2D uSkyLut,uPano,uIrradiance,uHeightMap,uNormalMap,uMaskMap,uCoastMap,uGroundShadow,uCloudShadow;
 uniform sampler2DShadow uCsm0,uCsm1,uCsm2;
 uniform mat4 uCsmMatrix[3];
-uniform vec4 uHomes[6],uRoof;
+uniform vec4 uHomes[6],uRoof,uRoom; uniform float uRoomFloor;
 uniform vec4 uLampPos[4]; uniform vec3 uLampColor[4];
 ${AIR}
 ${NOISE}
@@ -121,6 +123,8 @@ float keyShade(vec3 p,vec3 n,vec2 frag){ float g=groundShade(p+n*.4)*cloudShade(
 float gGloss=1.;
 /* Indoors, daylight has bounced off walls and lost its blue. */
 float gIndoor=0.;
+/* Firelight stays between the inner faces of the walls, over the floor and under the roof. */
+bool inRoom(vec3 p){ vec2 q=p.xz-uRoom.xy; q=vec2(q.x*uRoom.z-q.y*uRoom.w,q.x*uRoom.w+q.y*uRoom.z); float y=p.y-uRoomFloor; return abs(q.x)<3.13&&abs(q.y)<(abs(q.x+1.2)<.58&&y<2.?2.375:2.33)&&y>-.012&&y<4.17-.708*abs(q.y); }
 struct Surface{ vec3 albedo; vec3 normal; float rough; float metal; float ao; float thin; vec3 glow; };
 float ggx(float nh,float a){ float a2=a*a,d=nh*nh*(a2-1.)+1.; return a2/(PI*d*d); }
 float smith(float nv,float nl,float a){ float k=a*a; return .5/(nl*sqrt(nv*nv*(1.-k)+k)+nv*sqrt(nl*nl*(1.-k)+k)+1e-5); }
@@ -142,7 +146,7 @@ vec3 shade(Surface s,vec3 p,vec3 v,float shadow){
   amb=mix(amb,dot(amb,vec3(.3,.5,.2))*vec3(1.12,1.,.80),gIndoor);
   vec3 r=reflect(-v,s.normal); float occ=clamp(pow(nv+sky,exp2(-16.*s.rough-1.))-1.+sky,0.,1.);
   c+=amb/PI*1.+skyMirror(r,s.rough)*envBrdf(f0,s.rough,nv)*occ*gGloss*(1.-.7*gIndoor);
-  for(int i=0;i<4;i++){ vec3 d=uLampPos[i].xyz-p; float l2=dot(d,d),w=uLampPos[i].w; if(l2<w*w){ float f=1.-l2/(w*w); c+=lobe(s,v,d/sqrt(l2),f0)*uLampColor[i]*f*f/(l2+.25); } }
+  for(int i=0;i<4;i++){ vec3 d=uLampPos[i].xyz-p; float l2=dot(d,d),w=uLampPos[i].w; if(l2<w*w&&(i<3||inRoom(p))){ float f=1.-l2/(w*w); c+=lobe(s,v,d/sqrt(l2),f0)*uLampColor[i]*f*f/(l2+.25); } }
   return c+s.glow; }
 void soak(inout Surface s,float w){ float open=smoothstep(.0,.7,s.normal.y); w*=mix(.55,1.,open); s.albedo*=mix(1.,.55,w); s.rough=mix(s.rough,.22,w*.85); }
 `;

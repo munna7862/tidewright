@@ -77,7 +77,8 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     along: ['Coming.', 'Lead on.'],
     stay: ['I will be here.', 'Take your time. I like the view.'],
     boat: ['Room for two. I will watch the bow.'],
-    morning: ['Morning. The kettle is on.', 'You slept through the best of the sunrise.'],
+    morning: ['Morning. The kettle is on.', 'Morning. I let you sleep.'],
+    evening: ['There you are. I kept the fire in.'],
     inside: ['Boots off. We have a floor now.', 'I will sit by the fire a while.'],
     last: ['The bed and the hearth are yours to put in. You lit this idea, you light the fire.'],
     first: ['You lay the first beam. Then I know you mean it.'],
@@ -96,12 +97,48 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     stay: ['I will keep an eye on things.'],
     boat: ['I will sit still, I promise.'],
     morning: ['Morning. Slept like a log pile.'],
+    evening: ['Evening. You did not miss much.'],
     inside: ['Dry feet. I like it here.'],
     last: ['Hearth and bed left. That part is yours.'],
     first: ['First beam is yours. Say when.'],
     bare: ['Nothing left to cut round here. We need to look further.'],
   },
 };
+
+type Spot = { x: number; z: number };
+/** Outside every corner of a house, in its own metres. The one by the steps lies further out. */
+const CORNERS: readonly Spot[] = [
+  { x: -HOUSE.w - 1.3, z: -HOUSE.d - 1.3 }, { x: HOUSE.w + 1.3, z: -HOUSE.d - 1.3 }, { x: HOUSE.w + 1.3, z: HOUSE.d + 1.3 }, { x: -HOUSE.w - 1.3, z: HOUSE.d + 3.3 },
+];
+
+/** Whether the straight way between two spots goes through the house. */
+function through(a: Spot, b: Spot): boolean {
+  let [from, to] = [0, 1];
+  for (const [p, d, half] of [[a.x, b.x - a.x, HOUSE.w + 0.25], [a.z, b.z - a.z, HOUSE.d + 0.25]] as const) {
+    if (Math.abs(d) < 1e-9) {
+      if (Math.abs(p) >= half) return false;
+      continue;
+    }
+    const [u, v] = [(-half - p) / d, (half - p) / d];
+    from = Math.max(from, Math.min(u, v));
+    to = Math.min(to, Math.max(u, v));
+  }
+  return from < to;
+}
+
+/** The corner to walk to first on the way round a house, or null if nothing is in the way. */
+export function around(a: Spot, b: Spot): Spot | null {
+  if (!through(a, b)) return null;
+  const far = (p: Spot, q: Spot): number => Math.hypot(p.x - q.x, p.z - q.z);
+  let best: Spot | null = null;
+  let least = Infinity;
+  for (const c of CORNERS) {
+    if (far(a, c) < 0.7 || through(a, c)) continue;
+    const rest = through(c, b) ? Math.min(...CORNERS.filter((d) => d !== c && !through(c, d) && !through(d, b)).map((d) => far(c, d) + far(d, b))) : far(c, b);
+    if (far(a, c) + rest < least) [best, least] = [c, far(a, c) + rest];
+  }
+  return best;
+}
 
 /** Two people on one island: the one you are, and the one who works beside you. */
 export class Crew {
@@ -195,7 +232,7 @@ export class Crew {
     this.forget();
     this.met = true;
     this.tell.length = 0;
-    this.tell.push({ text: `You are ${NAMES[this.lead]} now. ${NAMES[mate.who]} carries on beside you.` });
+    this.tell.push({ text: `You are ${NAMES[this.lead]} now. ${NAMES[mate.who]} carries on beside you.`, now: true });
     this.quiet = 5;
   }
 
@@ -228,7 +265,7 @@ export class Crew {
     if (this.sailing || this.walled(b.x, b.z)) return [];
     const name = NAMES[mate.who];
     return [{
-      id: 'mate', x: b.x, y: b.y + 1.3, z: b.z, near: 2.6, faint: true,
+      id: 'mate', x: b.x, y: b.y + 1.3, z: b.z, near: 2.6, faint: true, aim: 0.8,
       label: !this.met ? `Say hello to ${name}` : this.order === 'along' ? (this.site ? `Ask ${name} to stay and work here` : `Ask ${name} to wait here`) : `Ask ${name} to come along`,
       act: () => {
         if (!this.met) return this.greet();
@@ -236,7 +273,12 @@ export class Crew {
         this.forget();
         this.quiet = 0;
         this.said.delete(this.order);
+        // An answer comes at once, and no chatter from before is said after it.
+        const kept = this.tell.filter((t) => t.keep);
+        this.tell.length = 0;
         this.say(this.order, 8);
+        if (this.tell[0]) this.tell[0].now = true;
+        this.tell.push(...kept);
         this.waving = 0;
       },
     }];
@@ -251,7 +293,7 @@ export class Crew {
   private greet(): void {
     this.met = true;
     this.say('hello', 12);
-    this.tell.push({ text: `${NAMES[this.mate.who]} comes along and works on whatever you build. Press C to see the island through ${this.mate.who === 'juno' ? 'her' : 'his'} eyes.` });
+    this.tell.push({ text: `${NAMES[this.mate.who]} comes along and works on whatever you build. Press C to see the island through ${this.mate.who === 'juno' ? 'her' : 'his'} eyes.`, keep: true });
   }
 
   /** The house that is being worked on, if it is near enough to matter. */
@@ -450,10 +492,15 @@ export class Crew {
   private door(x: number, z: number): { x: number; z: number } | null {
     const b = this.mate.body;
     for (const h of this.stead.homes) {
-      if (h.built < HAS.back || Math.hypot(h.x - b.x, h.z - b.z) > 14) continue;
+      if (h.built < 1 || Math.hypot(h.x - b.x, h.z - b.z) > 14) continue;
       const [here, there] = [within(h, b.x, b.z, 0.1), within(h, x, z, 0)];
-      if (here === there) continue;
       const p = inward(h, b.x, b.z);
+      if (!here && !there) {
+        const c = around(p, inward(h, x, z));
+        if (c) return outward(h, c.x, c.z);
+        continue;
+      }
+      if (here === there || h.built < HAS.back) continue;
       const inLine = Math.abs(p.x - HOUSE.door.x) < 0.3;
       const [inner, outer] = [outward(h, HOUSE.door.x, HOUSE.d - 0.75), outward(h, HOUSE.door.x, HOUSE.d + 3.3)];
       if (here) return inLine ? outer : inner;
@@ -517,7 +564,8 @@ export class Crew {
     }
     const off = wrapAngle(this.aim - b.yaw);
     b.yaw = wrapAngle(b.yaw + clamp(off, -6 * dt, 6 * dt));
-    const slow = Math.abs(off) > 1.2 ? 0.25 : 1;
+    // Close to a spot, short steps: nobody walks in circles round where they want to stand.
+    const slow = Math.abs(off) > 1.2 ? 0.25 : far < 1.3 && Math.abs(off) > 0.35 ? 0.45 : 1;
     b.step(dt, { forward: slow, side: 0, run: run && far > 5 && slow === 1, jump: false });
     return false;
   }
@@ -664,7 +712,7 @@ export class Crew {
       stead.gain('wood', mate.logs);
       if (!this.shared) {
         this.shared = true;
-        this.tell.push({ text: `${NAMES[mate.who]} has stacked ${mate.logs} logs by the house. What either of you gathers is for both.` });
+        this.tell.push({ text: `${NAMES[mate.who]} has stacked ${mate.logs} logs by the house. What either of you gathers is for both.`, keep: true });
       }
       woods.noises.push({ noise: 'knock', x: b.x, z: b.z });
       mate.logs = 0;
@@ -684,9 +732,14 @@ export class Crew {
     // Building: a place outside the wall, or in front of the steps for what goes up inside.
     const piece = PIECES[h.built]!;
     const [px, , pz] = piece.at;
-    const stand = Math.abs(px) > 2.6 ? { x: Math.sign(px) * 4.1, z: 0.6 } : pz < -1 ? { x: 1.1, z: -3.4 } : { x: 1.5, z: 3.5 };
+    const stand = Math.abs(px) > 2.6 ? { x: Math.sign(px) * 3.85, z: 0.6 } : pz < -1 ? { x: 1.1, z: -3.05 } : { x: 1.5, z: 3.05 };
     const at = outward(h, stand.x, stand.z);
-    if (!lostWay && !this.go(`build ${stand.x},${stand.z}`, at.x, at.z, 0.8, dt, true)) return;
+    if (lostWay && Math.hypot(at.x - b.x, at.z - b.z) > 2) {
+      // Better a fresh start, or a lift when nobody looks, than a hammer swung in the wood.
+      this.bother += 7;
+      return this.forget();
+    }
+    if (!lostWay && !this.go(`build ${stand.x},${stand.z}`, at.x, at.z, 0.45, dt, true)) return;
     const look = outward(h, px * 0.7, Math.sign(stand.z) * 1.5);
     if (!this.face(look.x, look.z, dt)) return;
     mate.act = 'hammer';
@@ -698,16 +751,17 @@ export class Crew {
     this.forget();
   }
 
-  /** After a night: the companion is up before you, by the fire. */
-  wake(h: HomeState | null): void {
+  /** After a night or a rest: the companion is up before you, by the fire. */
+  wake(h: HomeState | null, morning = true): void {
     const { mate } = this;
     this.forget();
     if (!h || this.order === 'stay') return;
     const p = outward(h, HOUSE.stool.x, HOUSE.stool.z);
     mate.body.put(p.x, h.y, p.z);
     this.quiet = 0;
-    this.said.delete('morning');
-    this.say('morning');
+    const word = morning ? 'morning' : 'evening';
+    this.said.delete(word);
+    this.say(word);
   }
 
   /** The finished house you stand in, if any. */

@@ -145,6 +145,13 @@ test('she comes in and sits by the fire with you, and follows you out again', ()
   for (let s = 0; s < 40; s += DT) isle.tick();
   assert.ok(within(h, isle.crew.mate.body.x, isle.crew.mate.body.z));
   assert.equal(isle.crew.mate.act, 'sit');
+  for (const [morning, word] of [[true, /Morning/], [false, /kept the fire/]] as const) {
+    isle.heard.length = 0;
+    isle.crew.wake(isle.crew.home(), morning);
+    isle.tick();
+    assert.match(isle.heard.join(), word);
+  }
+  for (let s = 0; s < 2; s += DT) isle.tick();
   you.put(79, 1e6, 631);
   you.put(79, height(79, 631), 631);
   // Nobody can be spoken to through a wall.
@@ -170,6 +177,20 @@ test('she finds the door from behind the house too', () => {
       for (; s < 60 && (isle.crew.mate.act as string) !== 'sit'; s += DT) isle.tick();
       assert.ok(s < 25, `turn ${turn}, from ${x}: ${s.toFixed(0)} s`);
     }
+  }
+});
+
+test('she never swings a hammer away from the house', () => {
+  for (const turn of [0, 0.8, 2.2, 3.4, 5.1]) {
+    const h = { ...plot(70, 622, 0.35, 1)[0]!, turn };
+    const isle = new Isle(79, 631, { ...newHomestead(), axe: true, stores: { wood: 99, vine: 0, rope: 99 }, homes: [h] });
+    let s = 0;
+    for (; s < 240 && isle.stead.homes[0]!.built < DONE - 1; s += DT) {
+      isle.tick();
+      const { act, body } = isle.crew.mate;
+      if (act === 'hammer') assert.ok(Math.hypot(body.x - h.x, body.z - h.z) < 5.2, `turn ${turn}`);
+    }
+    assert.ok(s < 200, `turn ${turn}: ${s.toFixed(0)} s`);
   }
 });
 

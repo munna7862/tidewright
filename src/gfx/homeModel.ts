@@ -213,7 +213,7 @@ function piece(k: Kit, id: string, sky: number): void {
       const s = Math.sign(z);
       // The glass shows only from outside. From the room you look straight through it.
       const glass = [[-half, y0], [half, y0], [half, y1], [-half, y1]].map(([a, b]) => new THREE.Vector3(x + a!, b!, z));
-      k.face(s > 0 ? glass : glass.reverse(), { stuff: 'glass', glow: 2.2 });
+      k.face(s > 0 ? glass : glass.reverse(), { stuff: 'glass', tone: 1, glow: 2.2 });
       k.box(x, mid, z + s * 0.02, 0.04, y1 - y0, 0.03, { stuff: 'paint', tone: 0.9 });
       k.box(x, mid, z + s * 0.02, half * 2, 0.04, 0.03, { stuff: 'paint', tone: 0.9 });
       // Shutters, folded back against the wall.
@@ -441,6 +441,8 @@ export class HomeModel {
       this.flame.position.set(p.x, fire.y + 0.12, p.z);
       const flicker = 0.88 + 0.12 * Math.sin(G.uTime.value * 9) * Math.sin(G.uTime.value * 5.3 + 1);
       const glow = outward(fire, HEARTH.x - 0.55, HEARTH.z);
+      G.uRoom.value.set(fire.x, fire.z, Math.cos(fire.turn), Math.sin(fire.turn));
+      G.uRoomFloor.value = fire.y;
       engine.lamp(3, glow.x, fire.y + 0.75, glow.z, 9.5, (6 + 5 * G.uNight.value) * flicker);
       (this.flame.material as THREE.ShaderMaterial).uniforms.uBright!.value = 2.4 * (0.8 / engine.post.exposure) ** 0.8;
     } else engine.lamp(3, 0, -999, 0, 0.001, 0);

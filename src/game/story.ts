@@ -34,6 +34,10 @@ export interface Deed {
 }
 
 export interface Told {
+  /** An answer, which waits for nobody. */
+  now?: boolean;
+  /** Said once in a game, so it is never dropped. */
+  keep?: boolean;
   text: string;
   /** Good news is shown more warmly. */
   good?: boolean;

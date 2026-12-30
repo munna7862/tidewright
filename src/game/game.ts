@@ -423,7 +423,7 @@ export class Game {
     const told = [...story.tell.splice(0), ...this.homestead.tell.splice(0)];
     this.reading -= dt;
     // A companion waits until other words have been read.
-    for (const t of told.length ? told : this.reading > 0 ? [] : this.crew.tell.splice(0, 1)) {
+    for (const t of told.length ? told : this.reading > 0 && !this.crew.tell[0]?.now ? [] : this.crew.tell.splice(0, 1)) {
       this.reading = 2 + t.text.length * 0.05;
       this.watcher?.say(t.text, t.good);
       if (t.mended) this.sound?.chime(true);
@@ -457,7 +457,7 @@ export class Game {
     if (before < 1.3 && this.nap >= 1.3) {
       this.hours = Math.max(this.hours, homestead.wake);
       this.mood = new Mood(this.hours);
-      this.crew.wake(this.crew.home());
+      this.crew.wake(this.crew.home(), this.hours % 24 < 12);
       this.store();
     }
     if (this.nap < 1.9) return;
