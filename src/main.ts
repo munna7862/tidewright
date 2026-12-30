@@ -2,6 +2,7 @@ import { Sound } from './audio/sound.ts';
 import { clockText, heavens } from './game/clock.ts';
 import { THUMB } from './game/input.ts';
 import { Game } from './game/game.ts';
+import { newBoat } from './game/boat.ts';
 import { newLock, type LockState } from './game/lock.ts';
 import { newLight } from './game/light.ts';
 import { isQuality, QUALITY, type QualityName } from './game/quality.ts';
@@ -35,6 +36,8 @@ export interface Shot {
   beam?: number;
   /** Sets up the lock: anything in its saved state. */
   lock?: Partial<LockState>;
+  /** Puts you in the boat, sailing. */
+  boat?: { x: number; z: number; turn: number; speed: number };
   /** How hard the water runs through its sluices. */
   rush?: number;
   weather?: WeatherName;
@@ -297,6 +300,17 @@ async function main(): Promise<void> {
     game.mood.wet = s.weather === 'rain' || s.weather === 'storm' ? 1 : 0;
     game.story.lock.sea = heavens(s.hours).sea;
     game.story.lock.rush = s.rush ?? 0;
+    game.step(0);
+    const { boat } = game.story;
+    boat.state = newBoat();
+    boat.y = 0;
+    if (s.boat) {
+      Object.assign(boat.state, { x: s.boat.x, z: s.boat.z, turn: s.boat.turn, aboard: true });
+      Object.assign(boat, { speed: s.boat.speed, fill: 1 });
+    }
+    // Lets her settle on the waves of this moment.
+    for (let i = 0; i < 40; i++) game.settle(1 / 30);
+    boat.speed = s.boat?.speed ?? 0;
     game.step(0);
     const y = Math.max(game.ground.height(s.x, s.z), 0) + (s.up ?? 1.68);
     cam.position.set(s.x, y, s.z);

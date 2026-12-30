@@ -1,5 +1,6 @@
 import { HALF, place } from '../world/layout.ts';
 import { newLight, NOTCHES, type LightState } from './light.ts';
+import { newBoat, type BoatState } from './boat.ts';
 import { MOORED, newLock, type LockState } from './lock.ts';
 import { newMill, type MillState } from './mill.ts';
 
@@ -22,6 +23,7 @@ export interface Save {
   bag: Thing[];
   light: LightState;
   lock: LockState;
+  boat: BoatState;
   mill: MillState;
 }
 
@@ -65,6 +67,8 @@ export function readSave(text: string | null): Save | null {
   const k = (typeof raw.lock === 'object' && raw.lock !== null ? raw.lock : newLock()) as Partial<LockState>;
   const placed = { oil: l.oil === true, panel: l.panel === true };
   const windlass = k.windlass === true;
+  const b = (typeof raw.boat === 'object' && raw.boat !== null ? raw.boat : newBoat()) as Partial<BoatState>;
+  const afloat = [b.x, b.z, b.turn].every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < HALF);
   const has = (list: unknown, t: Thing): boolean => Array.isArray(list) && list.includes(t);
   const used = { ...placed, windlass };
   const bag = THINGS.filter((t) => has(raw.bag, t) && !used[t]);
@@ -78,6 +82,7 @@ export function readSave(text: string | null): Save | null {
     found: THINGS.filter((t) => used[t] || bag.includes(t)),
     bag,
     light,
+    boat: afloat ? { x: b.x!, z: b.z!, turn: b.turn!, aboard: b.aboard === true, known: b.known === true } : newBoat(),
     lock: {
       windlass, upper: windlass && k.upper === true, lower: windlass && k.lower === true,
       upperGate: number(k.upperGate, 0, 1, 0), lowerGate: number(k.lowerGate, 0, 1, 0),

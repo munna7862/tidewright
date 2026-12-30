@@ -1,7 +1,7 @@
 import { clamp, smoothstep, wrapAngle } from '../core/math.ts';
 import { fbm2, hash2, noise2 } from '../core/noise.ts';
 import { nearestOnLine } from '../core/spline.ts';
-import { HALF, LOCK, THING_SPOTS, MILL, PADS, PLACES, TARN } from './layout.ts';
+import { HALF, JETTY, LOCK, THING_SPOTS, MILL, PADS, PLACES, TARN } from './layout.ts';
 import type { Ground, Terrain } from './terrain.ts';
 
 export const SPECIES = ['pine', 'oak', 'birch', 'thorn', 'gorse'] as const;
@@ -25,6 +25,7 @@ function kept(ground: Ground, x: number, z: number, room: number): boolean {
   for (const p of PADS) if (Math.hypot(x - p.x, z - p.z) < p.inner + 5 + room) return true;
   if (Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius + 7) return true;
   if (Math.hypot(x - THING_SPOTS.windlass.x, z - THING_SPOTS.windlass.z) < 5 + room) return true;
+  if (x > JETTY.x0 - 7 && x < JETTY.x1 + 7 && z > JETTY.z0 - 6 && z < JETTY.z1 + 14) return true;
   if (Math.abs(z - LOCK.z) < 14 + room && x > LOCK.pool.x0 - 10 && x < LOCK.cut.x1 + 8) return true;
   for (let a = 0; a < 6; a++) {
     if (ground.mask(x + Math.cos(a * 1.047) * (1.6 + room), z + Math.sin(a * 1.047) * (1.6 + room), 0) > 0.1) return true;

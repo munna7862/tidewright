@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { smoothstep } from '../core/math.ts';
+import { smoothstep, wrapAngle } from '../core/math.ts';
 import { Ears, type Heard } from '../audio/ears.ts';
 import type { Sound } from '../audio/sound.ts';
 import { Life } from '../gfx/life.ts';
@@ -7,6 +7,7 @@ import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
 import { makeLandmarks } from '../gfx/landmarks.ts';
 import { LightModel } from '../gfx/lightModel.ts';
+import { BoatModel } from '../gfx/boatModel.ts';
 import { LockModel } from '../gfx/lockModel.ts';
 import { LANTERN, MillModel } from '../gfx/millModel.ts';
 import { LOCK, MILL, PASTURES, place } from '../world/layout.ts';
@@ -16,6 +17,7 @@ import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
 import { Flock } from './flock.ts';
 import { Input } from './input.ts';
+import { SEAT, type Waters } from './boat.ts';
 import { aboard, canalWater, lockSolids } from './lock.ts';
 import { lightSolids } from './light.ts';
 import { millSolids } from './mill.ts';
@@ -35,6 +37,8 @@ export interface Watcher {
   arrive(name: string): void;
 }
 
+const STILL = { forward: 0, side: 0, run: false, jump: false } as const;
+
 export class Game {
   readonly engine: Engine;
   readonly ground: Ground;
@@ -45,6 +49,9 @@ export class Game {
   readonly millModel: MillModel;
   readonly lightModel: LightModel;
   readonly lockModel: LockModel;
+  readonly boatModel = new BoatModel();
+  private waters!: Waters;
+  private seated = false;
   readonly flocks: Flock[];
   readonly life: Life;
   readonly mood: Mood;
@@ -87,8 +94,8 @@ export class Game {
     lightSolids(this.solids);
     lockSolids(this.solids, this.story.lock);
     this.lockModel = new LockModel((x, z) => this.ground.height(x, z));
-    this.engine.built.add(this.lockModel.group);
-    this.engine.builtShadows.add(this.lockModel.shadows);
+    this.engine.built.add(this.lockModel.group, this.boatModel.group);
+    this.engine.builtShadows.add(this.lockModel.shadows, this.boatModel.shadows);
     this.engine.water.addSheet(this.lockModel.water);
     // Beams are light in the air, so they come after everything else.
     const land = {
@@ -113,6 +120,13 @@ export class Game {
     }, save?.x ?? start.x, save?.z ?? start.z, save?.yaw ?? 0.62, save?.y ?? undefined);
     if (save) this.hours = save.hours;
     this.mood = new Mood(this.hours);
+    this.waters = {
+      sea: this.story.lock.sea,
+      water: (x, z) => this.waterAt(x, z),
+      ground: (x, z) => this.ground.height(x, z),
+      push: (x, z, y, r) => this.solids.push(x, z, y, r),
+      wind: { angle: 0, force: 0 },
+    };
     this.ears = new Ears(this.ground, this.engine.plants);
     this.fit();
     addEventListener('resize', () => this.fit());
@@ -139,7 +153,7 @@ export class Game {
       version: 1, hours: this.hours, x: this.player.x, y: this.player.y, z: this.player.z, yaw: this.player.yaw,
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
       found: this.story.found, bag: this.story.bag, light: this.story.light.state,
-      lock: this.story.lock.state,
+      lock: this.story.lock.state, boat: this.story.boat.state,
     };
   }
 
@@ -172,7 +186,14 @@ export class Game {
     const [dx, dy] = this.input.takeTurn();
     if (!this.paused) {
       this.player.look(dx, dy);
-      this.player.step(dt, this.input.steer());
+      if (this.story.boat.state.aboard) this.sail(dt);
+      else {
+        this.player.step(dt, this.input.steer());
+        this.drift(dt);
+      }
+    } else if (this.story.boat.y === 0) {
+      // A loaded game shows her on the tide before you go on.
+      this.story.boat.ride(0, this.seas());
     }
     this.placeCamera();
     const from = Math.atan2(-wind.y, -wind.x);
@@ -201,6 +222,7 @@ export class Game {
     }
     this.millModel.update(this.story.mill, this.story.taken, G.uNight.value);
     this.life.update(this.flocks, this.engine.post.exposure);
+    this.boatModel.update(this.story.boat, this.time);
     this.lockModel.update(this.story.lock, this.story.found, this.time);
     this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);
     this.light();
@@ -210,6 +232,66 @@ export class Game {
       this.sinceSave = 0;
       this.store();
     }
+  }
+
+  /** What the boat has to reckon with just now. */
+  private seas(): Waters {
+    const w = this.waters;
+    w.sea = G.uSeaLevel.value;
+    w.wind.angle = this.mood.angle;
+    w.wind.force = this.mood.air.wind;
+    return w;
+  }
+
+  /** Lets the boat find her level for a picture. */
+  settle(dt: number): void {
+    this.story.boat.fill = this.story.boat.state.aboard ? 1 : 0;
+    this.story.boat.ride(dt, this.seas());
+  }
+
+  private drift(dt: number): void {
+    this.seated = false;
+    this.story.boat.step(dt, STILL, this.seas());
+  }
+
+  /** You sit at the tiller, and the boat carries you. */
+  private sail(dt: number): void {
+    const { boat } = this.story;
+    const p = this.player;
+    if (!this.seated) {
+      // You sit down facing the bow.
+      this.seated = true;
+      p.yaw = wrapAngle(-boat.state.turn - Math.PI / 2);
+      p.pitch = -0.04;
+    }
+    const before = boat.state.turn;
+    boat.step(dt, this.input.steer(), this.seas());
+    if (boat.bump > 1.2) this.sound?.knock();
+    p.yaw = wrapAngle(p.yaw - wrapAngle(boat.state.turn - before));
+    const seat = boat.seat();
+    [p.x, p.y, p.z] = [seat.x, seat.y, seat.z];
+    p.vx = p.vy = p.vz = 0;
+    p.eye = seat.y + SEAT.eye;
+    p.grounded = p.swimming = false;
+  }
+
+  /** The way out of the boat, if there is one just here. */
+  private leave(): Deed {
+    const { boat } = this.story;
+    const w = this.seas();
+    const spot = boat.ashore(w, (x, z) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, 99)));
+    return {
+      id: 'leave', x: 0, y: 0, z: 0, near: 0, label: spot ? 'Step ashore' : 'Slip over the side',
+      act: () => {
+        boat.leave();
+        const { x, z, turn } = boat.state;
+        // Over the side means clear of the hull, on whichever side there is water.
+        const over = [1, -1].map((s) => ({ x: x - Math.sin(turn) * 1.7 * s, z: z + Math.cos(turn) * 1.7 * s }))
+          .sort((a, b) => this.ground.height(a.x, a.z) - this.ground.height(b.x, b.z))[0]!;
+        const to = spot ?? { ...over, y: Math.max(this.ground.height(over.x, over.z), w.sea - 1.2) };
+        this.player.put(to.x, to.y, to.z);
+      },
+    };
   }
 
   /** Hands the weather to everything that draws it. */
@@ -238,6 +320,11 @@ export class Game {
 
   /** The deed in reach, if any. */
   private reach(): Deed | null {
+    const { boat } = this.story;
+    if (boat.state.aboard) {
+      const deed = Math.abs(boat.speed) < 2.6 ? this.leave() : null;
+      return deed && (deed.label === 'Step ashore' || Math.abs(boat.speed) < 0.25) ? deed : null;
+    }
     const eye = this.engine.camera.position;
     const look = new THREE.Vector3(0, 0, -1).applyQuaternion(this.engine.camera.quaternion);
     return pickDeed(this.story.deeds(), eye, look, (x, z) => this.ground.height(x, z));
@@ -273,7 +360,9 @@ export class Game {
       // Water that rushes through the lock sounds like a small fall.
       const { rush } = this.story.lock;
       const near = 1 / (1 + (Math.hypot(p.x - LOCK.lowerGate + 10, p.z - LOCK.z) / 14) ** 2);
-      this.heard.river = Math.max(this.heard.river, rush * near);
+      const { boat } = this.story;
+      const wash = boat.state.aboard ? Math.min(0.6, Math.abs(boat.speed) / 12) : 0;
+      this.heard.river = Math.max(this.heard.river, rush * near, wash);
     }
     sound.update(dt, this.heard, mill.sails, mill.speed, mill.state.nut !== null && mill.state.wallower !== null);
     sound.tick(this.story.light.turn, this.heard.clock);
@@ -300,7 +389,13 @@ export class Game {
     // A wave may roll over your head, but the view stays above it.
     const eye = Math.max(p.eye, this.waterAt(p.x, p.z) + 0.2);
     cam.position.set(p.x, eye + Math.abs(Math.sin(beat)) * 0.045 * sway, p.z);
-    cam.rotation.set(p.pitch, p.yaw, Math.sin(beat) * 0.0022 * sway, 'YXZ');
+    // The boat leans further than your head does.
+    const { boat } = this.story;
+    const facing = Math.PI / 2 + p.yaw + boat.state.turn;
+    const lean = boat.state.aboard ? 0.45 : 0;
+    const nod = lean * (boat.pitch * Math.cos(facing) + boat.roll * Math.sin(facing));
+    const tilt = lean * (boat.pitch * Math.sin(facing) - boat.roll * Math.cos(facing));
+    cam.rotation.set(p.pitch + nod, p.yaw, Math.sin(beat) * 0.0022 * sway + tilt, 'YXZ');
     cam.updateMatrixWorld();
   }
 }

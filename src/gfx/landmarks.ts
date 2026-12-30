@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { makeRng } from '../core/noise.ts';
-import { BOAT, QUAY, STONES } from '../world/layout.ts';
+import { BERTHS, BOAT, JETTY, QUAY, STONES } from '../world/layout.ts';
 import { CAIRNS } from '../world/waymarks.ts';
 import type { Solids } from '../world/scatter.ts';
 import type { Ground } from '../world/terrain.ts';
+import { landing } from './boatModel.ts';
 import { Part } from './craft.ts';
 import { Kit, type Finish } from './kit.ts';
 
@@ -208,6 +209,10 @@ export function makeLandmarks(ground: Ground, solids: Solids): { group: THREE.Gr
   add(new Part(ring, 'standing stones'), new THREE.Matrix4().makeTranslation(STONES.x, 0, STONES.z));
 
   add(new Part(quay(solids), 'quay'), new THREE.Matrix4());
+
+  add(new Part(landing(), 'landing stage'), new THREE.Matrix4());
+  solids.block(JETTY.x0, JETTY.z0, JETTY.x1, JETTY.z1, JETTY.y);
+  for (const b of BERTHS) solids.add(b.bell.x, b.bell.z, 0.12, (b.id === 'landing' ? JETTY.y : QUAY.y) + 1.6);
 
   // Cairns along the two paths that are easy to lose: up the mountain, and round the lighthouse rock.
   const marks = new Kit();

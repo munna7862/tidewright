@@ -70,4 +70,9 @@ export const VIEWS: Record<string, Shot> = {
   'windlass': { x: -9.4, z: -352.6, at: [-6.4, 279.9, -354.6], up: 2.6, hours: 9 },
   'summit-path': { x: -52, z: -322, at: [-12, 262, -346], up: 3, hours: 10 },
   'light-path': { x: 845, z: 679, at: [880, 14, 726], up: 2.4, hours: 9.3 },
+  'jetty': { x: 52, z: 688, at: [64, 1.6, 718], up: 2.2, hours: 9.5 },
+  'boat-berth': { x: 69.5, z: 726, at: [64.6, 1.2, 719], up: 1.9, hours: 10 },
+  'sailing': { x: 90, z: 812, at: [82, 2.2, 800], up: 2.4, hours: 10.5, weather: 'breezy', boat: { x: 82, z: 800, turn: 0.4, speed: 5 } },
+  'sailing-far': { x: 70, z: 792, at: [84, 1.5, 801], up: 5, hours: 18.4, weather: 'breezy', boat: { x: 82, z: 800, turn: 0.4, speed: 6 } },
+  'tiller': { x: 80.6, z: 799.4, at: [100, 3.4, 807], up: 1.6, hours: 10.5, weather: 'breezy', boat: { x: 82, z: 800, turn: 0.4, speed: 5 } },
 };
