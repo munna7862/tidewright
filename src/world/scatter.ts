@@ -1,7 +1,7 @@
 import { clamp, smoothstep, wrapAngle } from '../core/math.ts';
 import { fbm2, hash2, noise2 } from '../core/noise.ts';
 import { nearestOnLine } from '../core/spline.ts';
-import { HALF, JETTY, LOCK, THING_SPOTS, MILL, PADS, PLACES, TARN } from './layout.ts';
+import { BLOCK, COPSE, HALF, JETTY, LOCK, THING_SPOTS, MILL, PADS, PLACES, TARN } from './layout.ts';
 import type { Ground, Terrain } from './terrain.ts';
 
 export const SPECIES = ['pine', 'oak', 'birch', 'thorn', 'gorse'] as const;
@@ -18,13 +18,14 @@ export interface Scatter {
 }
 
 const SEED = 9041;
-const SPACING = 4.6;
+export const SPACING = 4.6;
 
 /** Ground that nothing big may stand on. */
 function kept(ground: Ground, x: number, z: number, room: number): boolean {
   for (const p of PADS) if (Math.hypot(x - p.x, z - p.z) < p.inner + 5 + room) return true;
   if (Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius + 7) return true;
   if (Math.hypot(x - THING_SPOTS.windlass.x, z - THING_SPOTS.windlass.z) < 5 + room) return true;
+  if (Math.hypot(x - BLOCK.x, z - BLOCK.z) < 6 + room) return true;
   if (x > JETTY.x0 - 7 && x < JETTY.x1 + 7 && z > JETTY.z0 - 6 && z < JETTY.z1 + 14) return true;
   if (Math.abs(z - LOCK.z) < 14 + room && x > LOCK.pool.x0 - 10 && x < LOCK.cut.x1 + 8) return true;
   for (let a = 0; a < 6; a++) {
@@ -75,8 +76,9 @@ export function scatter(ground: Ground): Scatter {
           + 0.55 * smoothstep(0.12, 0.5, clump) * lee * smoothstep(20, 70, y) - 0.12,
       );
       const valley = Math.exp(-((stream / 70) ** 2));
-      const oak = shore * smoothstep(95, 50, y) * lee * clamp(0.62 * valley + 0.95 * smoothstep(0.16, 0.46, clump) * smoothstep(0.3, 0.6, moist) - 0.05);
-      const birch = shore * smoothstep(150, 90, y) * lee * clamp(0.3 * valley + 0.42 * smoothstep(0.05, 0.4, -clump) * smoothstep(0.35, 0.65, moist));
+      const copse = Math.exp(-((Math.hypot(x - COPSE.x, z - COPSE.z) / COPSE.radius) ** 4));
+      const oak = 0.75 * copse + shore * smoothstep(95, 50, y) * lee * clamp(0.62 * valley + 0.95 * smoothstep(0.16, 0.46, clump) * smoothstep(0.3, 0.6, moist) - 0.05);
+      const birch = 0.3 * copse + shore * smoothstep(150, 90, y) * lee * clamp(0.3 * valley + 0.42 * smoothstep(0.05, 0.4, -clump) * smoothstep(0.35, 0.65, moist));
       const thorn = shore * smoothstep(120, 60, y) * 0.022;
       const gorse = smoothstep(3, 7, y) * smoothstep(130, 70, y) * 0.34 * smoothstep(0.12, 0.5, noise2(x / 60, z / 60, SEED + 11)) * smoothstep(0.6, 0.35, moist);
 
@@ -197,6 +199,11 @@ export class Solids {
     for (let i = 0; i < list.length; i += 4) this.add(list[i]!, list[i + 1]!, list[i + 2]!, list[i + 3]!);
   }
 
+  /** Changes how tall a round thing is; -Infinity takes it away. `id` counts them in the order they were added. */
+  cut(id: number, top: number): void {
+    this.data[id * 4 + 3] = top;
+  }
+
   add(x: number, z: number, radius: number, top: number): void {
     const id = this.data.length;
     this.data.push(x, z, radius, top);
@@ -250,7 +257,7 @@ export class Solids {
     for (const id of list ?? []) {
       const top = this.data[id + 3]!;
       const d2 = (x - this.data[id]!) ** 2 + (z - this.data[id + 1]!) ** 2;
-      if (d2 < this.data[id + 2]! ** 2 && y > top - STEP) best = Math.max(best, top);
+      if (d2 < this.data[id + 2]! ** 2 && y > top - STEP && top > best) best = Math.max(best, top);
     }
     return best;
   }

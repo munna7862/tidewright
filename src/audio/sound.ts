@@ -387,6 +387,35 @@ export class Sound {
     }
   }
 
+  /** Axes, falling trees and rope: `loud` is 1 when it happens in your own hands. */
+  work(what: 'chop' | 'creak' | 'crash' | 'rip' | 'twist' | 'knock', loud: number, side: number): void {
+    if (loud < 0.02) return;
+    const now = this.ctx.currentTime;
+    const out = this.outside;
+    const v = this.between(0.92, 1.08);
+    if (what === 'chop') {
+      this.tone(now, [[0, 330 * v], [0.03, 190 * v], [0.13, 150 * v]], 0.3 * loud, side, out, 'triangle', 0.002);
+      this.burst(now, this.pink, 'bandpass', 1500 * v, 1.2, 0.75 * loud, 0.022, side, out);
+      this.burst(now + 0.012, this.pink, 'bandpass', 420 * v, 2, 0.5 * loud, 0.05, side, out);
+    } else if (what === 'creak') {
+      // Wood that gives way slips and catches, faster and faster.
+      for (let t = 0.05, gap = 0.17; t < 1.7; t += gap, gap = Math.max(0.03, gap * 0.9)) this.burst(now + t, this.pink, 'bandpass', this.between(500, 1100), 7, 0.5 * loud * (0.4 + t / 2), 0.012, side, out);
+    } else if (what === 'crash') {
+      this.burst(now, this.pink, 'lowpass', 170, 0.8, 1.6 * loud, 0.22, side, out);
+      this.burst(now, this.pink, 'bandpass', 2600, 0.7, 0.55 * loud, 0.3, side, out);
+      for (let i = 0; i < 7; i++) this.burst(now + this.between(0.02, 0.5), this.pink, 'bandpass', this.between(700, 1900), 4, 0.4 * loud, 0.014, side, out);
+    } else if (what === 'rip') {
+      for (let i = 0; i < 9; i++) this.burst(now + i * 0.035 + this.between(0, 0.02), this.pink, 'bandpass', this.between(1700, 3600), 2.2, 0.3 * loud, 0.014, side, out);
+    } else if (what === 'twist') {
+      for (let i = 0; i < 5; i++) this.burst(now + i * 0.06, this.pink, 'bandpass', 900 + i * 190, 6, 0.32 * loud, 0.022, side, out);
+    } else {
+      for (const t of [0, this.between(0.08, 0.12)]) {
+        this.tone(now + t, [[0, 240 * v], [0.05, 175 * v], [0.1, 165 * v]], 0.2 * loud, side, out, 'triangle', 0.002);
+        this.burst(now + t, this.pink, 'bandpass', 760 * v, 2, 0.35 * loud, 0.018, side, out);
+      }
+    }
+  }
+
   /** A few plucked notes: three for a new place, more for a machine that runs again. */
   chime(good: boolean): void {
     const now = this.ctx.currentTime + 0.05;

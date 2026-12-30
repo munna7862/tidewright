@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { makeMaterial } from './globals.ts';
 import type { Kit } from './kit.ts';
 
+/** Many of one thing share a mesh, and then each has a place of its own. */
+const WHERE = 'mat4 m=modelMatrix;\n#ifdef USE_INSTANCING\nm=modelMatrix*instanceMatrix;\n#endif\n';
+
 const VERTEX = /* glsl */ `
 in vec4 aMat; out vec3 vPos,vNormal,vLocal; out vec2 vUv; flat out vec4 vMat; uniform float uBillow,uOpen;
-void main(){ vec3 p=position; if(uBillow>0.&&aMat.x>2.5&&aMat.x<3.5) p.z+=uBillow*sin(uv.x*1.65)*(.75+.25*sin(uTime*3.+uv.y*2.)); vec4 w=modelMatrix*vec4(p,1.); vPos=w.xyz; vNormal=mat3(modelMatrix)*normal; vLocal=p; vUv=uv; vMat=aMat; vMat.z*=uOpen; gl_Position=projectionMatrix*viewMatrix*w; }`;
+void main(){ vec3 p=position; if(uBillow>0.&&aMat.x>2.5&&aMat.x<3.5) p.z+=uBillow*sin(uv.x*1.65)*(.75+.25*sin(uTime*3.+uv.y*2.)); ${WHERE} vec4 w=m*vec4(p,1.); vPos=w.xyz; vNormal=mat3(m)*normal; vLocal=p; vUv=uv; vMat=aMat; vMat.z*=uOpen; gl_Position=projectionMatrix*viewMatrix*w; }`;
 
 /** Everything people made: walls, timber, iron, cloth. */
 const FRAGMENT = /* glsl */ `
@@ -30,12 +33,40 @@ void main(){ int kind=int(vMat.x+.5); float tone=vMat.y; vec3 n=normalize(vNorma
   s.normal=amount>0.&&fine>0.?bump(n,h,amount*fine):n; s.ao*=vMat.z*vMat.z*mix(.5,1.,smoothstep(-.02,.5,vLocal.y+step(vMat.z,.6))); if(vMat.z>.6) soak(s,uWet*.8); if(kind==6&&vMat.z<.6){ s.glow=(skyLight(vec3(0.,1.,0.))*.22+uKeyColor*.02)*vec3(1.05,1.,.86); } gIndoor=smoothstep(.7,.55,vMat.z);
   float sh=keyShade(vPos,n,gl_FragCoord.xy); o=vec4(shade(s,vPos,v,sh),1.); }`;
 
-const SHADOW_VERTEX = 'void main(){ gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.); }';
+const SHADOW_VERTEX = `void main(){ ${WHERE} gl_Position=projectionMatrix*viewMatrix*m*vec4(position,1.); }`;
 const SHADOW_FRAGMENT = 'out vec4 o; void main(){ o=vec4(1.); }';
 
 const shadowMaterial = makeMaterial({
   name: 'craft shadow', vertex: SHADOW_VERTEX, fragment: SHADOW_FRAGMENT, params: { side: THREE.DoubleSide },
 });
+
+/** Many copies of one built thing, like stumps, of which only the near ones are drawn. */
+export class Copies {
+  readonly mesh: THREE.InstancedMesh;
+  readonly shadow: THREE.InstancedMesh;
+  private readonly room: number;
+
+  constructor(kit: Kit, name: string, room: number) {
+    this.room = room;
+    const geometry = kit.build();
+    const material = makeMaterial({
+      name, vertex: VERTEX, fragment: FRAGMENT, uniforms: { uLit: { value: 0 }, uOpen: { value: 1 }, uBillow: { value: 0 } },
+    });
+    this.mesh = new THREE.InstancedMesh(geometry, material, room);
+    this.shadow = new THREE.InstancedMesh(geometry, shadowMaterial, room);
+    this.shadow.instanceMatrix = this.mesh.instanceMatrix;
+    this.mesh.frustumCulled = this.shadow.frustumCulled = false;
+    this.place([]);
+  }
+
+  place(all: readonly THREE.Matrix4[]): void {
+    const n = Math.min(all.length, this.room);
+    for (let i = 0; i < n; i++) this.mesh.setMatrixAt(i, all[i]!);
+    this.mesh.count = this.shadow.count = n;
+    this.mesh.visible = this.shadow.visible = n > 0;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
 
 /** A built thing that moves as one, with its shadow. */
 export class Part {
