@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, damp } from '../core/math.ts';
 import { makeRng } from '../core/noise.ts';
-import { DONE, HAS, HOUSE, inward, outward, PIECES, roofed, type HomeState } from '../game/homes.ts';
+import { DONE, HAS, HOUSE, inward, outward, PIECES, roofed, within, type HomeState } from '../game/homes.ts';
 import type { Homestead } from '../game/homestead.ts';
 import type { Ground } from '../world/terrain.ts';
 import { Copies, Part } from './craft.ts';
@@ -292,6 +292,7 @@ export class HomeModel {
   private readonly smoke: THREE.Mesh[] = [];
   private readonly ground: Ground;
   private laid = '';
+  private cleared = '';
 
   constructor(ground: Ground) {
     this.ground = ground;
@@ -310,7 +311,7 @@ export class HomeModel {
     puffs.setIndex(quad.index);
     puffs.instanceCount = 14;
     const material = makeMaterial({ name: 'chimney smoke', vertex: SMOKE_VERTEX, fragment: SMOKE_FRAGMENT, params: air });
-    for (let i = 0; i < 3; i++) this.smoke.push(new THREE.Mesh(puffs, material));
+    for (let i = 0; i < 6; i++) this.smoke.push(new THREE.Mesh(puffs, material));
     for (const m of [this.flame, ...this.smoke]) {
       m.frustumCulled = false;
       m.visible = false;
@@ -352,6 +353,11 @@ export class HomeModel {
       else v.set(1e6, 1e6, 1, 0);
     };
     const floors = near.filter((h) => h.built > 0);
+    const lots = stead.homes.filter((h) => h.built > 0).map((h) => `${h.x},${h.z}`).join(' ');
+    if (lots !== this.cleared) {
+      this.cleared = lots;
+      engine.forest.clear((x, z) => stead.homes.some((h) => h.built > 0 && within(h, x, z, 0.5)));
+    }
     G.uHomes.value.forEach((v, i) => four(v, floors[i]));
     four(G.uRoof.value, near.find((h) => h.built >= HAS.roof));
     this.warm(near.filter((h) => h.built === DONE), engine);

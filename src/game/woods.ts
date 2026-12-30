@@ -84,6 +84,8 @@ export class Woods {
   changes = 1;
   /** Ground where nothing may grow back, like the floor of a house. */
   taken: (x: number, z: number) => boolean = () => false;
+  /** Ground that a floor covers. What was left of a tree there is gone. */
+  covered: (x: number, z: number) => boolean = () => false;
   /** How high the land lies, for trees to fall on. */
   ground: (x: number, z: number) => number = () => 0;
   private readonly solids: Solids;
@@ -153,6 +155,14 @@ export class Woods {
 
   private stump(tree: Tree): void {
     if (tree.solid >= 0) this.solids.cut(tree.solid, tree.y + 0.5);
+  }
+
+  /** Takes away the stumps that a house stands on. */
+  clear(x: number, z: number): void {
+    this.near(x, z, 6, (t) => {
+      if (!this.stands(t) && this.covered(t.x, t.z)) this.solids.cut(t.solid, -Infinity);
+    });
+    this.changes++;
   }
 
   private sound(noise: Noise, x: number, z: number): void {

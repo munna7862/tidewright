@@ -45,7 +45,7 @@ export const G = {
   uWake: u(0),
   uSeaLevel: u(0),
   /** The nearest houses: where, and the cosine and sine of their turn. Nothing grows under them. */
-  uHomes: u([0, 1, 2].map(() => new THREE.Vector4(1e6, 1e6, 1, 0))),
+  uHomes: u([0, 1, 2, 3, 4, 5].map(() => new THREE.Vector4(1e6, 1e6, 1, 0))),
   /** The nearest house with a roof, which keeps the rain out. */
   uRoof: u(new THREE.Vector4(1e6, 1e6, 1, 0)),
   uSkyLut: u<THREE.Texture | null>(null),
@@ -81,7 +81,7 @@ uniform vec2 uResolution,uRun,uCloudMove;
 uniform sampler2D uSkyLut,uPano,uIrradiance,uHeightMap,uNormalMap,uMaskMap,uCoastMap,uGroundShadow,uCloudShadow;
 uniform sampler2DShadow uCsm0,uCsm1,uCsm2;
 uniform mat4 uCsmMatrix[3];
-uniform vec4 uHomes[3],uRoof;
+uniform vec4 uHomes[6],uRoof;
 uniform vec4 uLampPos[4]; uniform vec3 uLampColor[4];
 ${AIR}
 ${NOISE}
@@ -91,7 +91,7 @@ float groundHeight(vec2 xz){ return textureLod(uHeightMap,groundUv(xz),0.).r; }
 vec3 groundNormal(vec2 xz){ vec2 g=textureLod(uNormalMap,groundUv(xz),0.).rg; return normalize(vec3(-g.x,1.,-g.y)); }
 /* Whether a spot lies under a house, give or take a margin. */
 bool under(vec2 p,vec4 h,float m){ vec2 d=p-h.xy; return abs(d.x*h.z-d.y*h.w)<${HOUSE.w.toFixed(2)}+m&&abs(d.x*h.w+d.y*h.z)<${HOUSE.d.toFixed(2)}+m; }
-bool built(vec2 p){ return under(p,uHomes[0],.08)||under(p,uHomes[1],.08)||under(p,uHomes[2],.08); }
+bool built(vec2 p){ for(int i=0;i<6;i++) if(under(p,uHomes[i],.08)) return true; return false; }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 /* Wind as a slow swell of gusts that travels across the land: x and z push, and strength. */
 vec3 windAt(vec2 p){ vec2 d=uWind.xy;

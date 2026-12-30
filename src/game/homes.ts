@@ -148,7 +148,17 @@ export function survey(plot: Plot, x: number, z: number, turn: number, others: r
   return { x, z, y, turn, why };
 }
 
-interface Box { x0: number; x1: number; z0: number; z1: number; from: number; y0: number; y1: number }
+interface Box {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  from: number;
+  y0: number;
+  y1: number;
+  /** Only there for people in the room. */
+  inner?: boolean;
+}
 
 const { w: W, d: D, wall: T } = HOUSE;
 const post = (x: number, z: number, from: number): Box => ({ x0: x - 0.1, x1: x + 0.1, z0: z - 0.1, z1: z + 0.1, from, y0: 0, y1: HOUSE.tall });
@@ -160,8 +170,9 @@ const BOXES: readonly Box[] = [
   { x0: W - T, x1: W, z0: -D, z1: D, from: HAS.right, y0: 0, y1: HOUSE.tall },
   { x0: -W, x1: HOUSE.door.x - HOUSE.door.half, z0: D - T, z1: D, from: HAS.front, y0: 0, y1: HOUSE.tall },
   { x0: HOUSE.door.x + HOUSE.door.half, x1: W, z0: D - T, z1: D, from: HAS.front, y0: 0, y1: HOUSE.tall },
-  { x0: HOUSE.hearth.x - 0.42, x1: W, z0: HOUSE.hearth.z - 0.8, z1: HOUSE.hearth.z + 0.8, from: HAS.inside, y0: 0, y1: HOUSE.tall },
-  { x0: -W, x1: HOUSE.bed.x + 0.5, z0: -D, z1: HOUSE.bed.z + 0.9, from: HAS.inside, y0: 0, y1: 0.42 },
+  // Both reach far out behind the wall, so that nobody is pushed out through it.
+  { x0: HOUSE.hearth.x - 0.42, x1: W + 4, z0: HOUSE.hearth.z - 0.8, z1: HOUSE.hearth.z + 0.8, from: HAS.inside, y0: 0, y1: HOUSE.tall, inner: true },
+  { x0: -W - 4, x1: HOUSE.bed.x + 0.34, z0: -D - 4, z1: HOUSE.bed.z + 0.7, from: HAS.inside, y0: 0, y1: HOUSE.tall, inner: true },
 ];
 
 /** Height of the steps in front of the door, or -Infinity beside them. */
@@ -221,7 +232,7 @@ export function homeShape(h: HomeState): Shape {
           }
         }
       }
-      for (const b of BOXES) if (h.built >= b.from && feet > b.y0 - 1.6 && feet < b.y1 - STEP) out(b);
+      for (const b of BOXES) if (h.built >= b.from && feet > b.y0 - 1.6 && feet < b.y1 - STEP && (!b.inner || (Math.abs(p.x) < W && Math.abs(p.z) < D))) out(b);
       return x === p.x && z === p.z ? [px, pz] : (({ x: a, z: b }) => [a, b])(outward(h, x, z));
     },
   };

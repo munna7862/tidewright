@@ -24,7 +24,7 @@ function stand(built: number, turn = 0.35, x = 70, z = 622): { home: HomeState; 
   const solids = new Solids();
   homeSolids(solids, home);
   const walk = (px: number, pz: number, y?: number): Player => new Player({
-    height: (a, b, h) => Math.max(height(a, b), solids.floor(a, b, h)), water: () => -Infinity, push: (a, b, h, r) => solids.push(a, b, h, r),
+    height: (a, b, h) => Math.max(height(a, b), solids.floor(a, b, h)), made: (a, b, h) => solids.floor(a, b, h) > height(a, b), water: () => -Infinity, push: (a, b, h, r) => solids.push(a, b, h, r),
   }, px, pz, 0, y);
   return { home, solids, walk };
 }
@@ -55,6 +55,33 @@ test('you can walk up the steps, through the door, about the room and out again,
     go(p, home, HOUSE.door.x, 0.6, 4);
     go(p, home, HOUSE.door.x, HOUSE.d + 5, 8);
     assert.ok(!inside(p, home) && Math.abs(p.y - height(p.x, p.z)) < 0.05);
+  }
+});
+
+test('the steps carry you when you walk along their edge, and let you stand still there', () => {
+  for (const [x, z, turn] of [[70, 622, 0.35], [-150, 480, 1.2], [230, 560, 2.8]] as const) {
+    for (const off of [-0.45, 0.45]) {
+      if (survey(open, x, z, turn, []).why) continue;
+      const { home, walk } = stand(DONE, turn, x, z);
+      const from = outward(home, HOUSE.door.x + off, HOUSE.d + 5);
+      const p = walk(from.x, from.z);
+      go(p, home, HOUSE.door.x + off, HOUSE.d + 0.4, 8);
+      const y = p.y;
+      for (let i = 0; i < 60; i++) p.step(1 / 30, still);
+      assert.ok(Math.abs(p.y - y) < 0.12, `slid ${y - p.y} at ${x}`);
+      go(p, home, HOUSE.door.x, 0.6, 8);
+      assert.ok(inside(p, home), `${x},${off}`);
+    }
+  }
+});
+
+test('the bed and the hearth are solid, and push nobody out through the wall', () => {
+  const { home, walk } = stand(DONE);
+  for (const [x, z] of [[HOUSE.bed.x - 0.3, HOUSE.bed.z], [2.75, -0.45]] as const) {
+    const to = outward(home, x, z);
+    const p = walk(to.x, to.z, home.y);
+    p.step(1 / 30, still);
+    assert.ok(inside(p, home) && Math.hypot(p.x - to.x, p.z - to.z) > 0.2);
   }
 });
 

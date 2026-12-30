@@ -142,6 +142,7 @@ export class Game {
     this.story.lock.sea = heavens(save?.hours ?? this.hours).sea;
     this.player = new Player({
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
+      made: (x, z, y) => this.solids.floor(x, z, y) > this.ground.height(x, z),
       water: (x, z) => this.waterAt(x, z),
       push: (x, z, y, radius) => this.solids.push(x, z, y, radius),
     }, save?.x ?? start.x, save?.z ?? start.z, save?.yaw ?? 0.62, save?.y ?? undefined);

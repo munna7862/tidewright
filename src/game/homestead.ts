@@ -64,6 +64,7 @@ export class Homestead {
     this.stores = { ...state.stores };
     this.woods = new Woods(plants, solids, state.woods);
     this.woods.taken = (x, z) => this.homes.some((h) => within(h, x, z, 3.2));
+    this.woods.covered = (x, z) => this.homes.some((h) => h.built > 0 && within(h, x, z, 0.35));
     for (const h of state.homes) this.found({ ...h });
   }
 
@@ -75,6 +76,9 @@ export class Homestead {
   survey(height: Plot['height'], path: Plot['path']): void {
     this.woods.ground = height;
     const { rocks } = this.woods;
+    // Only a few rocks are ever near enough to matter, so those are kept at hand.
+    const from = { x: Infinity, z: 0 };
+    const near: [number, number, number][] = [];
     this.plot = {
       height, path,
       blocked: (x, z, room) => {
@@ -84,8 +88,12 @@ export class Homestead {
         });
         if (tree) return 'A tree is in the way. It could be felled';
         // Rocks and thorn trees come after the timber in the list of round things.
-        for (let i = 0; i < rocks.length; i += 3) if (Math.hypot(rocks[i]! - x, rocks[i + 1]! - z) < rocks[i + 2]! + room) return 'A rock is in the way';
-        return null;
+        if (Math.hypot(x - from.x, z - from.z) > 6) {
+          [from.x, from.z] = [x, z];
+          near.length = 0;
+          for (let i = 0; i < rocks.length; i += 3) if (Math.hypot(rocks[i]! - x, rocks[i + 1]! - z) < rocks[i + 2]! + 8) near.push([rocks[i]!, rocks[i + 1]!, rocks[i + 2]!]);
+        }
+        return near.some(([a, b, r]) => Math.hypot(a - x, b - z) < r + room) ? 'A rock is in the way' : null;
       },
     };
   }
@@ -93,7 +101,7 @@ export class Homestead {
   private found(h: HomeState): void {
     this.homes.push(h);
     homeSolids(this.solids, h);
-    this.woods.changes++;
+    this.woods.clear(h.x, h.z);
   }
 
   /** The house that is being built: the last one begun, or none. */
@@ -105,7 +113,7 @@ export class Homestead {
   peg(): void {
     if (this.pegging) this.pegging = null;
     else if (this.current && this.current.built > 0) this.say('One house is waiting to be finished. Your map shows where.');
-    else if (this.homes.length >= MOST_HOMES) this.say('Skerrow has as many houses as it can carry.');
+    else if (this.homes.filter((h) => h.built > 0).length >= MOST_HOMES) this.say('Skerrow has as many houses as it can carry.');
     else {
       this.pegging = { spin: 0 };
       this.once('peg', 'Look for level ground. Walk about to move the pegs, and turn them until the door looks the way you like.');
@@ -148,6 +156,7 @@ export class Homestead {
     this.stores.rope -= piece.rope;
     this.quiet = 0;
     h.built++;
+    if (h.built === 1) this.woods.clear(h.x, h.z);
     if (h.built === DONE) this.tell.push({ text: 'The fire takes, and smoke goes up over Skerrow. This house is yours. Press B to peg out another, wherever you like.', good: true, mended: true });
     else if (h.built === 1) this.say('The first beams lie level. The floor comes next.');
     else if (h.built === HAS.roof) this.say('It has a roof. Rain can come now.', true);
@@ -215,7 +224,7 @@ export class Homestead {
     };
   }
 
-  private homeDeeds(list: Deed[], h: HomeState): void {
+  private homeDeeds(list: Deed[], h: HomeState, x: number, z: number): void {
     if (h.built < DONE) {
       const piece = PIECES[h.built]!;
       const lack = this.lacks(h);
@@ -231,9 +240,10 @@ export class Homestead {
         },
       });
       const post = outward(h, HOUSE.post.x, HOUSE.post.z);
-      this.ropePost(list, 'site', post.x, h.y + 0.9, post.z);
+      this.ropePost(list, 'site', post.x, NaN, post.z);
       return;
     }
+    if (!within(h, x, z, -0.1)) return;
     const night = this.hours % 24 > 17 || this.hours % 24 < 6;
     list.push({
       id: 'bed', ...outward(h, HOUSE.bed.x, HOUSE.bed.z), y: h.y + 0.6, near: 2.4, label: night ? 'Sleep until morning' : 'Rest until the evening',
@@ -247,7 +257,7 @@ export class Homestead {
   /** What can be done from here. */
   deeds(x: number, z: number): Deed[] {
     const list: Deed[] = [];
-    for (const h of this.homes) if (Math.hypot(h.x - x, h.z - z) < 11) this.homeDeeds(list, h);
+    for (const h of this.homes) if (Math.hypot(h.x - x, h.z - z) < 11) this.homeDeeds(list, h, x, z);
     const { woods, stores } = this;
     if (!this.axe) {
       list.push({

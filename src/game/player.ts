@@ -6,6 +6,8 @@ export interface Footing {
   height(x: number, z: number, y: number): number;
   /** Moves a body out of walls. Returns the corrected spot. */
   push?(x: number, z: number, y: number, radius: number): [number, number];
+  /** Whether this height is a floor that somebody made. Its edges are edges, not slopes to slide down. */
+  made?(x: number, z: number, y: number): boolean;
   /** Height of any water surface here, or -Infinity. */
   water(x: number, z: number): number;
 }
@@ -101,8 +103,13 @@ export class Player {
     // Climbing costs speed, and ground that is too steep turns you aside.
     const reach = 0.35;
     const here = this.world.height(this.x, this.z, this.y);
-    const gx = (this.world.height(this.x + reach, this.z, this.y) - this.world.height(this.x - reach, this.z, this.y)) / (2 * reach);
-    const gz = (this.world.height(this.x, this.z + reach, this.y) - this.world.height(this.x, this.z - reach, this.y)) / (2 * reach);
+    const made = this.world.made?.(this.x, this.z, this.y) ?? false;
+    const beside = (dx: number, dz: number): number => {
+      const h = this.world.height(this.x + dx, this.z + dz, this.y);
+      return made && h < here - 0.36 ? here : h;
+    };
+    const gx = (beside(reach, 0) - beside(-reach, 0)) / (2 * reach);
+    const gz = (beside(0, reach) - beside(0, -reach)) / (2 * reach);
     const steep = Math.hypot(gx, gz);
     let mx = this.vx;
     let mz = this.vz;
