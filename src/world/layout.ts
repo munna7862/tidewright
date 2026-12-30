@@ -100,8 +100,8 @@ export const MILL = { x: -418, z: 352, y: 53.1, inner: 3.35, outer: 4.12, door: 
 /** Where each wooden wheel lies until someone picks it up. The numbers are its teeth. */
 export const WHEEL_SPOTS: Readonly<Record<number, { x: number; z: number; lean: number; turn: number; lift: number }>> = {
   32: { x: 47.9, z: 667.9, lean: 1.12, turn: -0.95, lift: 0.46 },
-  28: { x: -420.6, z: 353.0, lean: 1.3, turn: 3.3, lift: 0.5 },
-  22: { x: -421.4, z: 356.6, lean: 1.2, turn: 2.2, lift: 0.36 },
+  28: { x: -420.6, z: 353.0, lean: 0.06, turn: 3.3, lift: 0.1 },
+  22: { x: -421.4, z: 356.6, lean: 0.1, turn: 2.2, lift: 0.1 },
   18: { x: -486, z: -300, lean: 0, turn: 0.4, lift: 0.74 },
 };
 

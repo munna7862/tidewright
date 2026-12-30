@@ -26,6 +26,8 @@ export interface Save {
   lock: LockState;
   boat: BoatState;
   dial: DialState;
+  /** You have read what is cut into the beam of the mill. */
+  beam: boolean;
   mill: MillState;
 }
 
@@ -85,6 +87,7 @@ export function readSave(text: string | null): Save | null {
     found: THINGS.filter((t) => used[t] || bag.includes(t)),
     bag,
     light,
+    beam: raw.beam === true,
     dial: { hand: number(d.hand, -REACH, REACH, newDial().hand), mended: d.mended === true },
     boat: afloat ? { x: b.x!, z: b.z!, turn: b.turn!, aboard: b.aboard === true, known: b.known === true } : newBoat(),
     lock: {

@@ -156,7 +156,7 @@ export class Game {
       version: 1, hours: this.hours, x: this.player.x, y: this.player.y, z: this.player.z, yaw: this.player.yaw,
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
       found: this.story.found, bag: this.story.bag, light: this.story.light.state,
-      lock: this.story.lock.state, boat: this.story.boat.state, dial: this.story.dial.state,
+      lock: this.story.lock.state, boat: this.story.boat.state, dial: this.story.dial.state, beam: this.story.beam,
     };
   }
 

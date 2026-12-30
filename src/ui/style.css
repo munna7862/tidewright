@@ -46,7 +46,7 @@ input[type='range'] { accent-color: var(--brass); width: 9rem; }
 kbd { font: inherit; font-size: 0.95em; color: var(--night); background: var(--ink); border-radius: 3px; padding: 0.05em 0.5em; margin-right: 0.35em; text-shadow: none; }
 #said { bottom: 25%; font-size: 1.25rem; line-height: 1.45; font-style: italic; }
 #said.good { color: #ffd98e; }
-#arrival { top: 21%; font-size: clamp(1.8rem, 5vw, 3.1rem); letter-spacing: 0.03em; transition-duration: 1.4s !important; }
+#arrival { top: 21%; text-shadow: 0 1px 2px rgb(6 18 26 / 0.8), 0 0 14px rgb(6 18 26 / 0.75), 0 0 44px rgb(6 18 26 / 0.6); font-size: clamp(1.8rem, 5vw, 3.1rem); letter-spacing: 0.03em; transition-duration: 1.4s !important; }
 #hud #speed { left: auto; right: 12px; top: 10px; transform: none; opacity: 1; font: 13px/1.5 ui-monospace, Consolas, monospace; text-align: right; white-space: pre; }
 
 /* Touch screens: the words of the prompt become a button, and a few more stand at the edges. */
@@ -82,5 +82,6 @@ kbd { font: inherit; font-size: 0.95em; color: var(--night); background: var(--i
 .notes h2 { font-weight: 400; font-size: 2rem; margin: 0; }
 .notes p { margin: 0 0 1.1rem; }
 .keys { font-size: 0.95rem; opacity: 0.75; }
+@media (max-height: 820px) { .notes { font-size: 1rem; line-height: 1.4; } .notes p { margin-bottom: 0.7rem; } .page { grid-template-columns: auto minmax(12rem, 22rem); } #chart { width: min(74vh, 50vw); } }
 @media (max-width: 760px) { .page { grid-template-columns: 1fr; } #chart { width: 84vw; } }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01s !important; } }

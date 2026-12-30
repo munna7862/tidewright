@@ -57,6 +57,11 @@ export class Story {
   /** Which carried wheel is in your hand. */
   hand = 0;
   readonly tell: Told[] = [];
+  /** You have read the beam, and what the tide staff last said. */
+  beam: boolean;
+  private staff = '';
+  /** Seconds until a new player hears where to begin. */
+  private greet: number;
   /** Set for one step when a place is entered for the first time. */
   arrived: string | null = null;
   /** Where the wind came from last, and how long the sails have been too weak. */
@@ -70,6 +75,8 @@ export class Story {
     this.lock = new Lock(save?.lock);
     this.boat = new Boat(save?.boat);
     this.dial = new Dial(save?.dial);
+    this.beam = save?.beam ?? false;
+    this.greet = save ? 0 : 5;
     this.found = save?.found ?? [];
     this.bag = save?.bag ?? [];
     this.carried = save?.carried ?? [];
@@ -92,6 +99,9 @@ export class Story {
 
   step(dt: number, x: number, z: number, wind: number, from: number, sea = 0): void {
     this.arrived = null;
+    if (this.greet > 0 && (this.greet -= dt) <= 0) {
+      this.say('A windmill stands still on the headland to the west, and a small boat lies at the landing stage behind you. Your journal keeps what you learn.  (Tab)');
+    }
     if (!this.lean.fresh) this.lean.gate = '';
     this.toldFor -= dt;
     if (this.toldFor < 0) this.told = '';
@@ -149,9 +159,10 @@ export class Story {
               : 'The light turns. The brass plate says how often it should flash; the governor sets the speed.');
       }
     }
-    if (!this.boat.state.known) list.push('A small boat lies at the landing stage in the bay. A bell on each stage calls her in, wherever you left her.');
+    list.push(this.boat.state.known ? 'The bells at the landing stage and the quay call your boat in, wherever you left her.'
+      : 'A small boat lies at the landing stage in the bay. The bell there calls her in, wherever you left her.');
     if (this.dial.state.mended) list.push('The dial on Merrow Rock keeps the tide.');
-    else if (this.places.has('merrow')) list.push('The great dial on Merrow Rock has lost the tide. The staff in the water at its northern shore shows where the sea stands. Set the hand to match, then let the clutch in.');
+    else if (this.places.has('merrow')) list.push('The great dial on Merrow Rock has lost the tide. The staff in the water at its northern shore shows where the sea stands. Set the hand to match, then let the clutch in.' + this.staff);
     else if (this.boat.state.known) list.push('A rock stands alone in the sea to the south-east, with a great dial on it.');
     const lock = this.lockAim;
     if (lock) list.push(lock);
@@ -185,7 +196,8 @@ export class Story {
       return s.nut
         ? 'The stone spindle has its wheel. The upright shaft still needs one at its head.'
         : 'Two wheels are missing from the mill: one on the stone spindle, one at the head of the shaft. Loose ones lie about the island.'
-          + (this.places.has('mill') && !this.taken.includes(18) ? ' The miller\'s children rolled the smallest away over the moor, as far as the standing stones.' : '');
+          + (this.places.has('mill') && !this.taken.includes(18) ? ' The miller\'s children rolled the smallest away north over the moor, as far as the standing stones.' : '')
+          + (this.beam ? ' The beam says: eight turns of the stone to one of the sails; brake wheel 64 teeth, great wheel 72.' : '');
     }
     if (this.short) return this.short;
     return 'Both wheels are in. Now the sails need cloth, the wind, and the brake off.';
@@ -208,7 +220,7 @@ export class Story {
           this.taken.push(teeth);
           this.carried.push(teeth);
           this.hand = this.carried.length - 1;
-          this.say(`An oak wheel with ${teeth} teeth. Some mill is missing this.`);
+          this.say(`An oak wheel with ${teeth} teeth. ${this.places.has('mill') ? 'The mill is missing two like it.' : 'It must belong in a mill.'}`);
         },
       });
     }
@@ -265,7 +277,10 @@ export class Story {
     list.push({
       id: 'beam', x: mx - Math.cos(MILL.door) * 2.2, y: my + 2.2, z: mz - Math.sin(MILL.door) * 2.2 + 1.1, near: 1.7, indoors: true,
       label: 'Read what is cut into the beam',
-      act: () => this.say('"Eight turns of the stone to one of the sails. The brake wheel has 64 teeth, the great wheel 72."'),
+      act: () => {
+        this.beam = true;
+        this.say('"Eight turns of the stone to one of the sails. The brake wheel has 64 teeth, the great wheel 72."');
+      },
     });
 
     const front = { x: mx + Math.cos(s.cap) * 5.2, z: mz + Math.sin(s.cap) * 5.2 };
@@ -302,7 +317,10 @@ export class Story {
     const foot = MERROW_FOOT;
     list.push({
       id: 'staff', x: staff.x, y: 1, z: staff.z, near: 14, tall: 6, label: 'Read the tide staff',
-      act: () => this.say(`The water stands at ${mark(lock.sea)} on the staff.`),
+      act: () => {
+        this.staff = ` The staff last read ${mark(lock.sea)}.`;
+        this.say(`The water stands at ${mark(lock.sea)} on the staff.`);
+      },
     });
     if (dial.state.mended) return;
     list.push({
@@ -323,12 +341,17 @@ export class Story {
     const { x, z, aboard } = boat.state;
     if (aboard) return;
     list.push({
-      id: 'board', x, y: boat.y + 0.4, z, near: 3.6, tall: 5, label: 'Climb into the boat',
+      id: 'board', x, y: boat.y + 0.4, z, near: 4.2, tall: 5, label: 'Climb into the boat',
       act: () => {
         boat.state.aboard = true;
         this.say(boat.state.known ? 'The sail goes up with a rattle.' : 'Forward fills the sail. Left and right steer, and back slows her. She will not sail straight into the wind, so then the oars come out.');
         boat.state.known = true;
       },
+    });
+    const rungs = (JETTY.x0 + JETTY.x1) / 2;
+    list.push({
+      id: 'stage', x: rungs, y: Math.max(this.lock.sea + 0.9, 0.9), z: JETTY.z1 - 9, near: 4.4, below: JETTY.y + 0.9, label: 'Climb onto the landing stage',
+      act: () => (this.lift = { x: rungs, y: JETTY.y, z: JETTY.z1 - 9 }),
     });
     for (const b of BERTHS) {
       if (Math.hypot(x - b.x, z - b.z) < 4) continue;

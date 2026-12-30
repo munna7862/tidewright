@@ -129,6 +129,11 @@ export function landing(): Kit {
     for (const x of [x0 + 0.12, x1 - 0.12]) k.move(x, 0, z, () => k.drum(0.12, -3.4, y + (rng() < 0.55 ? 0.6 : 0.03), 8, oak(0.3)));
     k.beam([x0 + 0.12, y - 0.25, z], [x1 - 0.12, y - 1.6, z], 0.09, 0.09, oak(0.35));
   }
+  // A ladder on either side, for whoever falls in.
+  for (const x of [x0 - 0.06, x1 + 0.06]) {
+    for (const side of [-0.24, 0.24]) k.box(x, -0.35, z1 - 9 + side, 0.07, y * 2 + 1.1, 0.07, oak(0.5));
+    for (let h = -1.7; h < y; h += 0.32) k.box(x, h, z1 - 9, 0.05, 0.05, 0.46, oak(0.7));
+  }
   for (const b of BERTHS) {
     const foot = b.id === 'landing' ? y : 2.46;
     k.move(b.bell.x, foot, b.bell.z, () => {

@@ -1,5 +1,5 @@
 import { clamp } from '../core/math.ts';
-import { LOCK, HALF, PLACES, WORLD_SIZE } from '../world/layout.ts';
+import { BERTHS, HALF, JETTY, LOCK, PLACES, QUAY, WORLD_SIZE } from '../world/layout.ts';
 import type { Ground } from '../world/terrain.ts';
 
 const SIZE = 640;
@@ -66,7 +66,7 @@ export class Chart {
   }
 
   /** Draws the chart with the places you know and an arrow where you stand. */
-  draw(x: number, z: number, yaw: number, known: ReadonlySet<string>): void {
+  draw(x: number, z: number, yaw: number, known: ReadonlySet<string>, boat: { x: number; z: number; aboard: boolean }): void {
     this.chart ??= drawChart(this.ground);
     const c = this.canvas.getContext('2d')!;
     c.drawImage(this.chart, 0, 0);
@@ -84,6 +84,33 @@ export class Chart {
       const side = Math.min(SIZE - 58, Math.max(58, at(p.x)));
       c.strokeText(p.name, side, at(p.z) - 9);
       c.fillText(p.name, side, at(p.z) - 9);
+    }
+    // The two stages, and the boat wherever she lies.
+    c.strokeStyle = '#4a2d1c';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(at(JETTY.x0), at(JETTY.z0));
+    c.lineTo(at(JETTY.x0), at(JETTY.z1));
+    c.moveTo(at(QUAY.edge.x1), at(BERTHS[1].z) - 1);
+    c.lineTo(at(BERTHS[1].x + 8), at(BERTHS[1].z) - 1);
+    c.stroke();
+    if (!boat.aboard) {
+      const [bx, bz] = [at(boat.x) + 5, at(boat.z)];
+      c.fillStyle = '#b4532a';
+      c.strokeStyle = '#f4ead2';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(bx, bz - 11);
+      c.lineTo(bx + 7, bz - 2);
+      c.lineTo(bx, bz - 2);
+      c.closePath();
+      c.moveTo(bx - 7, bz);
+      c.lineTo(bx + 8, bz);
+      c.lineTo(bx + 4, bz + 4);
+      c.lineTo(bx - 4, bz + 4);
+      c.closePath();
+      c.stroke();
+      c.fill();
     }
     c.save();
     c.translate(at(x), at(z));

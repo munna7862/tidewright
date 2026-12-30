@@ -12,7 +12,7 @@ vec3 worldAt(vec2 uv,float d){ vec4 q=uInvView*vec4(vec3(uv,d)*2.-1.,1.); return
 const VOLUME = /* glsl */ `${LIGHTING}${DEPTH}
 layout(location=0) out vec4 o; layout(location=1) out vec4 oT;
 float nearShade(vec3 p){ for(int i=1;i<3;i++){ vec3 c=(uCsmMatrix[i]*vec4(p,1.)).xyz*.5+.5; if(max(abs(c.x-.5),abs(c.y-.5))<.49&&c.z<1.) return i==1?texture(uCsm1,c):texture(uCsm2,c); } return 1.; }
-void main(){ float d=textureLod(uDepth,vUv,0.).r; vec3 p=worldAt(vUv,d); vec3 r=p-uCamPos; float len=length(r); r/=len; float reach=min(len,d>=1.?2600.:len); reach=min(reach,2600.);
+void main(){ float d=texelFetch(uDepth,ivec2(gl_FragCoord.xy)*2,0).r; vec3 p=worldAt(vUv,d); vec3 r=p-uCamPos; float len=length(r); r/=len; float reach=min(len,d>=1.?2600.:len); reach=min(reach,2600.);
   float jit=ign(gl_FragCoord.xy); float c=dot(r,uKeyDir); const float g=.55; float ph=(1.-g*g)/(4.*PI*pow(1.+g*g-2.*g*c,1.5));
   vec3 amb=skyLight(vec3(0.,1.,0.))/(4.*PI)*1.6; vec3 L=vec3(0.); float T=1.,lit=0.,sum=0.,prev=0.;
   const int N=18; for(int i=0;i<N;i++){ float f=(float(i)+jit)/float(N); float t=reach*f*f*.96+.4*f; float dt=t-prev; prev=t; vec3 q=uCamPos+r*t; float s=groundShade(q)*cloudShade(q);
@@ -22,20 +22,25 @@ void main(){ float d=textureLod(uDepth,vUv,0.).r; vec3 p=worldAt(vUv,d); vec3 r=
 
 const OCCLUSION = /* glsl */ `${DEPTH} out vec4 o; uniform vec2 uProj;
 vec3 viewAt(vec2 uv){ float z=eyeDepth(textureLod(uDepth,uv,0.).r); return vec3((uv*2.-1.)/uProj*z,-z); }
-void main(){ float raw=textureLod(uDepth,vUv,0.).r; if(raw>=1.){ o=vec4(1.); return; } vec3 p=viewAt(vUv); vec2 e=1./vec2(textureSize(uDepth,0))*2.;
+void main(){ float raw=texelFetch(uDepth,ivec2(gl_FragCoord.xy)*2,0).r; if(raw>=1.){ o=vec4(1.); return; } vec3 p=viewAt(vUv); vec2 e=1./vec2(textureSize(uDepth,0))*2.;
   vec3 r=viewAt(vUv+vec2(e.x,0.))-p,l=p-viewAt(vUv-vec2(e.x,0.)),u=viewAt(vUv+vec2(0.,e.y))-p,b=p-viewAt(vUv-vec2(0.,e.y)); vec3 n=normalize(cross(abs(r.z)<abs(l.z)?r:l,abs(u.z)<abs(b.z)?u:b));
   float radius=clamp(-p.z*.05,.35,3.5); float phi=ign(gl_FragCoord.xy)*6.2831853; float occ=0.; vec2 px=uProj*radius/-p.z*.5; px=min(px,vec2(.12));
   for(int i=0;i<12;i++){ float a=float(i)*2.39996323+phi,s=sqrt((float(i)+.5)/12.); vec3 q=viewAt(vUv+vec2(cos(a),sin(a))*s*px)-p; float d2=dot(q,q); float v=max(dot(q,n)/sqrt(d2+1e-5)-.09,0.); occ+=v*smoothstep(radius*radius*1.6,0.,d2); }
   o=vec4(clamp(1.-occ/12.*2.1,0.,1.)); }`;
 
+/** Smooths a half-size picture. Only squares at the same distance count, or a post would glow against the mist. */
 const BLUR = /* glsl */ `${DEPTH} out vec4 o; uniform sampler2D uSource;
-void main(){ float z=eyeDepth(textureLod(uDepth,vUv,0.).r); vec2 e=1./vec2(textureSize(uSource,0)); vec4 s=vec4(0.); float w=0.;
-  for(int y=-2;y<=1;y++)for(int x=-2;x<=1;x++){ vec2 q=vUv+(vec2(x,y)+.5)*e; float k=exp(-abs(eyeDepth(textureLod(uDepth,q,0.).r)-z)/(z*.03+.05)); s+=textureLod(uSource,q,0.)*k; w+=k; } o=s/max(w,1e-4); if(w<1e-4) o=textureLod(uSource,vUv,0.); }`;
+void main(){ ivec2 me=ivec2(gl_FragCoord.xy),size=textureSize(uSource,0); float z=eyeDepth(texelFetch(uDepth,me*2,0).r); vec4 s=vec4(0.); float w=0.;
+  for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){ ivec2 t=clamp(me+ivec2(x,y),ivec2(0),size-1); float k=(abs(x)==2?.5:1.)*(abs(y)==2?.5:1.)*exp(-abs(eyeDepth(texelFetch(uDepth,t*2,0).r)-z)/(z*.03+.05)); s+=texelFetch(uSource,t,0)*k; w+=k; } o=s/w; }`;
 
 const COMPOSITE = /* glsl */ `${DEPTH} out vec4 o; uniform sampler2D uScene,uVolume,uThick,uOcc;
 void main(){ vec3 c=textureLod(uScene,vUv,0.).rgb; float d=textureLod(uDepth,vUv,0.).r; vec3 p=worldAt(vUv,d); vec3 r=p-uCamPos; float len=length(r); r/=len;
-  vec4 vol=textureLod(uVolume,vUv,0.); float T=textureLod(uThick,vUv,0.).r;
-  if(d<1.){ float ao=textureLod(uOcc,vUv,0.).r; c*=mix(vec3(1.),vec3(ao),.85*smoothstep(400.,60.,len));
+  vec4 vol; float T,ao; {
+    /* Back to full size, from whichever of the four squares around lie as far away as this one. */
+    ivec2 size=textureSize(uVolume,0); vec2 at=vUv*vec2(size)-.5; ivec2 base=ivec2(floor(at)); vec2 f=at-vec2(base); float z=eyeDepth(d),w=0.; vec4 sv=vec4(0.); vec2 st=vec2(0.);
+    for(int i=0;i<4;i++){ ivec2 k=ivec2(i&1,i>>1),q=clamp(base+k,ivec2(0),size-1); float g=(k.x==1?f.x:1.-f.x)*(k.y==1?f.y:1.-f.y)+.02; g*=1e-5+exp(-abs(eyeDepth(texelFetch(uDepth,q*2,0).r)-z)/(z*.03+.05)); sv+=texelFetch(uVolume,q,0)*g; st+=vec2(texelFetch(uThick,q,0).r,texelFetch(uOcc,q,0).r)*g; w+=g; }
+    vol=sv/w; T=st.x/w; ao=st.y/w; }
+  if(d<1.){ c*=mix(vec3(1.),vec3(ao),.85*smoothstep(400.,60.,len));
     float h0=max(uCamPos.y,0.),h1=max(p.y,0.); float k=(h1-h0)/320.; float avg=exp(-h0/320.)*(abs(k)>1e-3?(1.-exp(-k))/k:1.);
     vec3 t=exp(-vec3(.95,1.2,1.75)*1.25e-4*(.45+.55*uHaze)*avg*len); t*=1.-smoothstep(4200.,9500.,len);
     vec3 far=normalize(vec3(r.x,max(r.y,.012),r.z)); vec3 f=textureLod(uSkyLut,skyUv(far),0.).rgb; f=mix(f,textureLod(uPano,panoUv(normalize(vec3(r.x,.16,r.z))),3.).rgb,smoothstep(.5,.95,uCloud.x)*.9); c=c*t+f*(1.-t)*mix(.42,1.,vol.a); }
