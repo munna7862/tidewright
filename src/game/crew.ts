@@ -77,7 +77,8 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     along: ['Coming.', 'Lead on.'],
     stay: ['I will be here.', 'Take your time. I like the view.'],
     boat: ['Room for two. I will watch the bow.'],
-    morning: ['Morning. The kettle is on.', 'You slept through the best of the sunrise.'],
+    morning: ['Morning. The kettle is on.', 'Morning. I let you sleep.'],
+    evening: ['There you are. I kept the fire in.'],
     inside: ['Boots off. We have a floor now.', 'I will sit by the fire a while.'],
     last: ['The bed and the hearth are yours to put in. You lit this idea, you light the fire.'],
     first: ['You lay the first beam. Then I know you mean it.'],
@@ -96,6 +97,7 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     stay: ['I will keep an eye on things.'],
     boat: ['I will sit still, I promise.'],
     morning: ['Morning. Slept like a log pile.'],
+    evening: ['Evening. You did not miss much.'],
     inside: ['Dry feet. I like it here.'],
     last: ['Hearth and bed left. That part is yours.'],
     first: ['First beam is yours. Say when.'],
@@ -195,7 +197,7 @@ export class Crew {
     this.forget();
     this.met = true;
     this.tell.length = 0;
-    this.tell.push({ text: `You are ${NAMES[this.lead]} now. ${NAMES[mate.who]} carries on beside you.` });
+    this.tell.push({ text: `You are ${NAMES[this.lead]} now. ${NAMES[mate.who]} carries on beside you.`, now: true });
     this.quiet = 5;
   }
 
@@ -228,7 +230,7 @@ export class Crew {
     if (this.sailing || this.walled(b.x, b.z)) return [];
     const name = NAMES[mate.who];
     return [{
-      id: 'mate', x: b.x, y: b.y + 1.3, z: b.z, near: 2.6, faint: true,
+      id: 'mate', x: b.x, y: b.y + 1.3, z: b.z, near: 2.6, faint: true, aim: 0.8,
       label: !this.met ? `Say hello to ${name}` : this.order === 'along' ? (this.site ? `Ask ${name} to stay and work here` : `Ask ${name} to wait here`) : `Ask ${name} to come along`,
       act: () => {
         if (!this.met) return this.greet();
@@ -236,7 +238,10 @@ export class Crew {
         this.forget();
         this.quiet = 0;
         this.said.delete(this.order);
+        // An answer comes at once, and nothing from before is said after it.
+        this.tell.length = 0;
         this.say(this.order, 8);
+        if (this.tell[0]) this.tell[0].now = true;
         this.waving = 0;
       },
     }];
@@ -684,9 +689,9 @@ export class Crew {
     // Building: a place outside the wall, or in front of the steps for what goes up inside.
     const piece = PIECES[h.built]!;
     const [px, , pz] = piece.at;
-    const stand = Math.abs(px) > 2.6 ? { x: Math.sign(px) * 4.1, z: 0.6 } : pz < -1 ? { x: 1.1, z: -3.4 } : { x: 1.5, z: 3.5 };
+    const stand = Math.abs(px) > 2.6 ? { x: Math.sign(px) * 3.85, z: 0.6 } : pz < -1 ? { x: 1.1, z: -3.05 } : { x: 1.5, z: 3.05 };
     const at = outward(h, stand.x, stand.z);
-    if (!lostWay && !this.go(`build ${stand.x},${stand.z}`, at.x, at.z, 0.8, dt, true)) return;
+    if (!lostWay && !this.go(`build ${stand.x},${stand.z}`, at.x, at.z, 0.3, dt, true)) return;
     const look = outward(h, px * 0.7, Math.sign(stand.z) * 1.5);
     if (!this.face(look.x, look.z, dt)) return;
     mate.act = 'hammer';
@@ -698,16 +703,17 @@ export class Crew {
     this.forget();
   }
 
-  /** After a night: the companion is up before you, by the fire. */
-  wake(h: HomeState | null): void {
+  /** After a night or a rest: the companion is up before you, by the fire. */
+  wake(h: HomeState | null, morning = true): void {
     const { mate } = this;
     this.forget();
     if (!h || this.order === 'stay') return;
     const p = outward(h, HOUSE.stool.x, HOUSE.stool.z);
     mate.body.put(p.x, h.y, p.z);
     this.quiet = 0;
-    this.said.delete('morning');
-    this.say('morning');
+    const word = morning ? 'morning' : 'evening';
+    this.said.delete(word);
+    this.say(word);
   }
 
   /** The finished house you stand in, if any. */

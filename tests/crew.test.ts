@@ -145,6 +145,13 @@ test('she comes in and sits by the fire with you, and follows you out again', ()
   for (let s = 0; s < 40; s += DT) isle.tick();
   assert.ok(within(h, isle.crew.mate.body.x, isle.crew.mate.body.z));
   assert.equal(isle.crew.mate.act, 'sit');
+  for (const [morning, word] of [[true, /Morning/], [false, /kept the fire/]] as const) {
+    isle.heard.length = 0;
+    isle.crew.wake(isle.crew.home(), morning);
+    isle.tick();
+    assert.match(isle.heard.join(), word);
+  }
+  for (let s = 0; s < 2; s += DT) isle.tick();
   you.put(79, 1e6, 631);
   you.put(79, height(79, 631), 631);
   // Nobody can be spoken to through a wall.

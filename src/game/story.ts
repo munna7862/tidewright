@@ -34,6 +34,8 @@ export interface Deed {
 }
 
 export interface Told {
+  /** An answer, which waits for nobody. */
+  now?: boolean;
   text: string;
   /** Good news is shown more warmly. */
   good?: boolean;

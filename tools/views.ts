@@ -100,6 +100,8 @@ export const VIEWS: Record<string, Shot> = {
   'house-laid': { x: 77, z: 632, at: [70, 5, 622], up: 1.7, hours: 9.5, house: { x: 70, z: 622, turn: 0.35, built: 0 } },
   'house-boards': { x: 77, z: 632, at: [70, 5.6, 622], up: 1.7, hours: 9.5, house: { x: 70, z: 622, turn: 0.35, built: 10, toil: 3 } },
   'house-fireside': { x: 68.4, z: 623.4, at: [71.6, 5, 621.6], up: 2, hours: 18.2, house: { x: 70, z: 622, turn: 0.35, built: 14 }, people: [{ who: 'juno', x: 71.38, z: 622.29, y: 4.96, yaw: -0.50, doing: { act: 'sit' } }] },
+  'house-window': { x: 72.6, z: 625.8, at: [70.8, 5.6, 621], up: 2.2, hours: 21.4, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
+  'house-corner': { x: 77, z: 615, at: [70, 5.6, 622], up: 1.8, hours: 21.4, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
   'house-bed': { x: 71.4, z: 621.4, at: [67, 4.8, 622], up: 2, hours: 22, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
   'house-smoke': { x: 76, z: 628, at: [71.6, 9.6, 621], up: 1.7, hours: 9.5, house: { x: 70, z: 622, turn: 0.35, built: 14 } },
   'juno-face': { x: 60.25, z: 628.4, at: [60, 4.53, 630], up: 1.6, fov: 14, hours: 10, people: [{ who: 'juno', x: 60, z: 630, yaw: 0 }] },
