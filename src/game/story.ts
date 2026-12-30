@@ -131,8 +131,8 @@ export class Story {
       this.say('Sails, light and water. All of Skerrow is awake, and you woke it. Go where you like.', true, true);
     }
     // On the lighthouse rock it matters when the causeway goes under.
-    if (this.tide <= -0.34 && sea > -0.34 && Math.hypot(x - LIGHT.x, z - LIGHT.z) < 80) {
-      this.say('The tide is coming in, and will soon cover the causeway. After that it is a short swim, or a wait.');
+    if (!this.boat.state.aboard && !this.awake && this.tide <= -0.34 && sea > -0.34 && Math.hypot(x - LIGHT.x, z - LIGHT.z) < 80) {
+      this.say('The tide is coming in, and will soon cover the causeway. After that you will have to wade, or wait.');
     }
     this.tide = sea;
     // The sea moves on, so an old reading is no help.
@@ -200,7 +200,8 @@ export class Story {
         list.push(!s.panel || !s.oil ? 'You have what the lamp room needs. It is a long way up.'
           : !s.lit ? 'The lamp has oil and glass. It wants lighting.'
             : s.wound === 0 ? 'The lens stands still until its weight is wound up.'
-              : 'The light turns. The brass plate says how often it should flash; the governor sets the speed.');
+              : s.panel && this.light.period === CHARTED ? 'The light keeps the time on the plate. Give it a moment.'
+                : 'The light turns. The brass plate says how often it should flash; the governor sets the speed.');
       }
     }
     list.push(this.boat.state.known ? 'The bells at the landing stage and the quay call your boat in, wherever you left her.'
@@ -584,7 +585,7 @@ export class Story {
           s.notch = (s.notch + 1) % NOTCHES.length;
           const { period } = this.light;
           this.say(s.wound <= 0 ? 'The brass balls sit further out, but nothing turns. The weight is down.'
-            : `The hum of the clockwork changes. Now a panel passes every ${period} seconds${period === CHARTED ? ', as the plate says. Give it one full turn' : ''}.`);
+            : `The hum of the clockwork changes. Now a panel passes every ${period} seconds${period !== CHARTED ? '' : s.lit && s.panel ? ', as the plate says. Give it one full turn' : `, as the plate says. Now it wants ${!s.panel ? 'its fourth panel' : 'its lamp lit'}`}.`);
         },
       });
     }
