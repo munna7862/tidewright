@@ -21,7 +21,7 @@ export const HULL = { long: 5.2, wide: 1.86, draught: 0.38 } as const;
 export const SEAT = { back: 1.55, eye: 1.5 } as const;
 /** She will not go out further than this. */
 const LIMIT = HALF - 60;
-const ROW = 1.9;
+const ROW = 3.1;
 const KEEL = 0.65;
 
 /** What she needs to know about the world. */
@@ -81,6 +81,40 @@ export class Boat {
     return least;
   }
 
+  /**
+   * The nearest spot where she floats, looked for once each time she goes aground.
+   * The tide leaves her dry on rough beaches, and nobody should be stranded by a small rock.
+   */
+  private slip: { x: number; z: number } | null = null;
+
+  /** Shoves her over the ground towards the water. */
+  private shove(dt: number, pace: number, w: Waters): void {
+    const s = this.state;
+    if (!this.slip || this.room(w, this.slip.x, this.slip.z, s.turn) < 0) {
+      this.slip = null;
+      // First a way with nothing tall across it, like the landing stage; failing that, any way.
+      for (const clear of [true, false]) {
+        const shut = new Set<number>();
+        for (let far = 0.5; far < 90 && !this.slip; far += 0.5) {
+          for (let i = 0; i < 24 && !this.slip; i++) {
+            if (shut.has(i)) continue;
+            const a = s.turn + Math.PI + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 12);
+            const [x, z] = [s.x + Math.cos(a) * far, s.z + Math.sin(a) * far];
+            const [qx, qz] = w.push(x, z, w.sea - 0.15, HULL.wide / 2);
+            if (clear && Math.hypot(qx - x, qz - z) > 0.001) shut.add(i);
+            else if (this.room(w, x, z, s.turn) >= 0.02) this.slip = { x, z };
+          }
+        }
+      }
+      if (!this.slip) return;
+    }
+    const [dx, dz] = [this.slip.x - s.x, this.slip.z - s.z];
+    const far = Math.hypot(dx, dz);
+    const k = Math.min(1, (pace * dt) / (far || 1));
+    s.x += dx * k;
+    s.z += dz * k;
+  }
+
   step(dt: number, steer: Steer, w: Waters): void {
     const n = Math.max(1, Math.ceil(dt / 0.034));
     this.bump = 0;
@@ -102,11 +136,26 @@ export class Boat {
     this.fill = damp(this.fill, s.aboard && ahead > 0.05 ? ahead * smoothstep(0, 0.4, drive(off)) : 0, 1.6, dt);
 
     const here = this.room(w, s.x, s.z, s.turn);
+    if (here >= 0) this.slip = null;
+    else if (ahead < -0.05 || !s.aboard) {
+      this.speed = 0;
+      this.shove(dt, s.aboard ? 1.1 : 0.5, w);
+      return;
+    }
     const helm = s.aboard ? steer.side * (this.speed < -0.1 ? -1 : 1) * (0.42 + 0.35 * clamp(Math.abs(this.speed) / 5)) : 0;
     if (helm !== 0) {
       const turn = wrapAngle(s.turn + helm * dt);
       const room = this.room(w, s.x, s.z, turn);
       if (room >= 0 || room >= here) s.turn = turn;
+      else {
+        // Hard against something she fends off a little, and comes round.
+        for (let i = 0; i < 8; i++) {
+          const [x, z] = [s.x + Math.cos(i * 0.785) * 2.5 * dt, s.z + Math.sin(i * 0.785) * 2.5 * dt];
+          if (this.room(w, x, z, turn) < 0) continue;
+          [s.x, s.z, s.turn] = [x, z, turn];
+          break;
+        }
+      }
     }
     if (this.speed === 0) return;
     let [mx, mz] = [Math.cos(s.turn) * this.speed * dt, Math.sin(s.turn) * this.speed * dt];

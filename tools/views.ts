@@ -75,4 +75,8 @@ export const VIEWS: Record<string, Shot> = {
   'sailing': { x: 90, z: 812, at: [82, 2.2, 800], up: 2.4, hours: 10.5, weather: 'breezy', boat: { x: 82, z: 800, turn: 0.4, speed: 5 } },
   'sailing-far': { x: 70, z: 792, at: [84, 1.5, 801], up: 5, hours: 18.4, weather: 'breezy', boat: { x: 82, z: 800, turn: 0.4, speed: 6 } },
   'tiller': { x: 80.6, z: 799.4, at: [100, 3.4, 807], up: 1.6, hours: 10.5, weather: 'breezy', boat: { x: 82, z: 800, turn: 0.4, speed: 5 } },
+  'merrow': { x: 414, z: 976, at: [420, 8.5, 1036], up: 2.4, hours: 10 },
+  'merrow-dial': { x: 417, z: 1029.5, at: [420, 9.7, 1038], hours: 16 },
+  'merrow-far': { x: 40, z: 676, at: [420, 14, 1040], up: 1.7, hours: 9.5 },
+  'merrow-staff': { x: 405, z: 1003, at: [402, 0.6, 991], hours: 10 },
 };

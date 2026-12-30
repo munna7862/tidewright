@@ -1,7 +1,8 @@
 import { clamp, wrapAngle } from '../core/math.ts';
-import { BERTHS, JETTY, LIGHT, LOCK, MILL, QUAY, PLACES, THING_SPOTS, WHEEL_SPOTS } from '../world/layout.ts';
+import { BERTHS, JETTY, LIGHT, LOCK, MERROW, PADS, MILL, QUAY, PLACES, THING_SPOTS, WHEEL_SPOTS } from '../world/layout.ts';
 import { insideMill, Mill, NUT_ROOM, SPINDLE, TAIL, WORKING } from './mill.ts';
 import { Light, NOTCHES, TOWER } from './light.ts';
+import { Dial, mark } from './dial.ts';
 import { Boat } from './boat.ts';
 import { ADRIFT, BARGE, EQUAL, Lock, QUAY_LADDER } from './lock.ts';
 import { WHEELS, type Save, type Thing } from './save.ts';
@@ -34,12 +35,16 @@ export interface Told {
   mended?: boolean;
 }
 
+/** Level ground at the foot of the dial. */
+const MERROW_FOOT = PADS.find((p) => p.x === MERROW.x && p.z === MERROW.z)!.y;
+
 /** What you carry, know and have mended, and what can be done next. */
 export class Story {
   readonly mill: Mill;
   readonly light: Light;
   readonly lock: Lock;
   readonly boat: Boat;
+  readonly dial: Dial;
   /** Set when a deed puts you somewhere else, like up a ladder. */
   lift: { x: number; y: number; z: number } | null = null;
   /** The gate you are leaning on, and which way each one was last pushed. */
@@ -64,6 +69,7 @@ export class Story {
     this.light = new Light(save?.light);
     this.lock = new Lock(save?.lock);
     this.boat = new Boat(save?.boat);
+    this.dial = new Dial(save?.dial);
     this.found = save?.found ?? [];
     this.bag = save?.bag ?? [];
     this.carried = save?.carried ?? [];
@@ -96,6 +102,7 @@ export class Story {
       this.places.add(p.id);
       this.arrived = p.name;
     }
+    this.dial.step(dt, sea);
     this.from = from;
     this.wind = wind;
     this.nudge(dt);
@@ -143,6 +150,9 @@ export class Story {
       }
     }
     if (!this.boat.state.known) list.push('A small boat lies at the landing stage in the bay. A bell on each stage calls her in, wherever you left her.');
+    if (this.dial.state.mended) list.push('The dial on Merrow Rock keeps the tide.');
+    else if (this.places.has('merrow')) list.push('The great dial on Merrow Rock has lost the tide. The staff in the water at its northern shore shows where the sea stands. Set the hand to match, then let the clutch in.');
+    else if (this.boat.state.known) list.push('A rock stands alone in the sea to the south-east, with a great dial on it.');
     const lock = this.lockAim;
     if (lock) list.push(lock);
     if (this.mill.state.mended && s.mended && this.lock.state.mended) list.push('Sails, light and water: all of Skerrow is awake. Go where you like.');
@@ -282,7 +292,30 @@ export class Story {
     this.lampRoom(list);
     this.lockside(list);
     this.moorings(list);
+    this.tideDial(list);
     return list;
+  }
+
+  private tideDial(list: Deed[]): void {
+    const { dial, lock } = this;
+    const { x, z, staff } = MERROW;
+    const foot = MERROW_FOOT;
+    list.push({
+      id: 'staff', x: staff.x, y: 1, z: staff.z, near: 14, tall: 6, label: 'Read the tide staff',
+      act: () => this.say(`The water stands at ${mark(lock.sea)} on the staff.`),
+    });
+    if (dial.state.mended) return;
+    list.push({
+      id: 'dial', x, y: foot + 1.05, z: z - 2.1, near: 2.2, hold: true, label: `Hold to turn the hand  (it points to ${mark(dial.state.hand)})`,
+      act: (dt) => dial.wind(dt),
+    });
+    list.push({
+      id: 'clutch', x: x + 0.95, y: foot + 1.5, z: z - 1.75, near: 2.2, label: 'Let the clutch in',
+      act: () => {
+        if (dial.engage(lock.sea)) this.say('The clutch bites, and the hand creeps with the sea. Your journal can give the hour of every tide now.', true, true);
+        else this.say('The clutch slips. The hand has to stand where the sea stands, and the sea does not wait.');
+      },
+    });
   }
 
   private moorings(list: Deed[]): void {

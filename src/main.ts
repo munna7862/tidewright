@@ -1,5 +1,5 @@
 import { Sound } from './audio/sound.ts';
-import { clockText, heavens } from './game/clock.ts';
+import { clockText, heavens, nextTides } from './game/clock.ts';
 import { THUMB } from './game/input.ts';
 import { Game } from './game/game.ts';
 import { newBoat } from './game/boat.ts';
@@ -156,7 +156,7 @@ async function main(): Promise<void> {
     }
     const { player, story } = game;
     chart.draw(player.x, player.z, player.yaw, story.places);
-    $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours)} ${forecast(game.hours)}`;
+    $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
     $('aim').replaceChildren(...story.aims.map((line) => Object.assign(document.createElement('p'), { textContent: line })));
     const load = [
       ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(', ')} teeth`] : []),
@@ -322,6 +322,11 @@ async function main(): Promise<void> {
   Object.assign(window, { tidewright: { game, shoot, Sound } });
   if (still) document.documentElement.dataset.ready = 'yes';
   else game.start();
+}
+
+function tideTimes(hours: number): string {
+  const { low, high } = nextTides(hours);
+  return `Next low water ${clockText(low)}, high water ${clockText(high)}. `;
 }
 
 function tideText(hours: number): string {

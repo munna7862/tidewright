@@ -1,5 +1,6 @@
 import { HALF, place } from '../world/layout.ts';
 import { newLight, NOTCHES, type LightState } from './light.ts';
+import { newDial, REACH, type DialState } from './dial.ts';
 import { newBoat, type BoatState } from './boat.ts';
 import { MOORED, newLock, type LockState } from './lock.ts';
 import { newMill, type MillState } from './mill.ts';
@@ -24,6 +25,7 @@ export interface Save {
   light: LightState;
   lock: LockState;
   boat: BoatState;
+  dial: DialState;
   mill: MillState;
 }
 
@@ -66,6 +68,7 @@ export function readSave(text: string | null): Save | null {
   // A thing is lying where it was, in your bag, or in the lamp room.
   const k = (typeof raw.lock === 'object' && raw.lock !== null ? raw.lock : newLock()) as Partial<LockState>;
   const placed = { oil: l.oil === true, panel: l.panel === true };
+  const d = (typeof raw.dial === 'object' && raw.dial !== null ? raw.dial : newDial()) as Partial<DialState>;
   const windlass = k.windlass === true;
   const b = (typeof raw.boat === 'object' && raw.boat !== null ? raw.boat : newBoat()) as Partial<BoatState>;
   const afloat = [b.x, b.z, b.turn].every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < HALF);
@@ -82,6 +85,7 @@ export function readSave(text: string | null): Save | null {
     found: THINGS.filter((t) => used[t] || bag.includes(t)),
     bag,
     light,
+    dial: { hand: number(d.hand, -REACH, REACH, newDial().hand), mended: d.mended === true },
     boat: afloat ? { x: b.x!, z: b.z!, turn: b.turn!, aboard: b.aboard === true, known: b.known === true } : newBoat(),
     lock: {
       windlass, upper: windlass && k.upper === true, lower: windlass && k.lower === true,

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { heavens, DAY_SECONDS } from '../src/game/clock.ts';
-import { LIGHT as TOWER_AT, LOCK, MILL, PATHS, CAUSEWAY, THING_SPOTS, WHEEL_SPOTS } from '../src/world/layout.ts';
+import { BERTHS, HALF, JETTY, LIGHT as TOWER_AT, LOCK, MERROW, MILL, PATHS, CAUSEWAY, THING_SPOTS, WHEEL_SPOTS } from '../src/world/layout.ts';
+import { dialSolids } from '../src/game/dial.ts';
+import type { Waters } from '../src/game/boat.ts';
 import { lightSolids, TOWER } from '../src/game/light.ts';
 import { canalWater, lockSolids } from '../src/game/lock.ts';
 import { millSolids } from '../src/game/mill.ts';
@@ -35,6 +37,7 @@ class Walker {
     millSolids(this.solids);
     lightSolids(this.solids);
     lockSolids(this.solids, this.story.lock);
+    dialSolids(this.solids, this.ground.height(MERROW.x, MERROW.z));
     this.mood = new Mood(this.hours);
     this.player = new Player({
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
@@ -288,6 +291,69 @@ test('the whole game can be played on foot from the first beach to the last mach
   w.log.push(`${w.minutes} LIGHT, swam ${w.swam.toFixed(0)} s`);
   assert.match(story.aims.join(' '), /all of Skerrow is awake/);
   if (process.env.TALK) console.log(w.log.join('\n'), '\n' + w.heard.join('\n'));
+});
+
+test('you can sail to Merrow Rock, set the dial by the staff, and sail home', () => {
+  const w = new Walker();
+  const { story, player: p } = w;
+  const { boat } = story;
+  const waters = (): Waters => ({
+    sea: w.sea, water: () => w.sea, ground: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < HALF ? w.ground.height(x, z) : -30),
+    push: (x, z, y, r) => w.solids.push(x, z, y, r), wind: { angle: w.mood.angle, force: w.mood.air.wind },
+  });
+  const sail = (x: number, z: number, near: number): void => {
+    const b = boat.state;
+    for (let t = 0; Math.hypot(x - b.x, z - b.z) > near; t += DT) {
+      assert.ok(t < 420, `she lies at ${b.x.toFixed(0)},${b.z.toFixed(0)} on the way to ${x},${z}`);
+      // Once she touches the beach you can step off.
+      if (near > 20 && boat.speed < 2 && boat.ashore(waters(), floor)) return;
+      const off = Math.atan2(z - b.z, x - b.x) - b.turn;
+      boat.step(DT, { ...still, forward: 1, side: Math.max(-1, Math.min(1, 2 * Math.atan2(Math.sin(off), Math.cos(off)))) }, waters());
+      const seat = boat.seat();
+      [p.x, p.y, p.z, p.vx, p.vy, p.vz] = [seat.x, seat.y, seat.z, 0, 0, 0];
+      w.time += DT;
+      w.hours += (DT * 24) / DAY_SECONDS;
+      w.mood.step(DT, w.hours);
+      story.step(DT, p.x, p.z, w.mood.air.wind, w.mood.angle + Math.PI, w.sea);
+    }
+  };
+  const floor = (x: number, z: number): number => Math.max(w.ground.height(x, z), w.solids.floor(x, z, 99));
+  const ashore = (): void => {
+    const spot = boat.ashore(waters(), floor);
+    assert.ok(spot, `nowhere to step from ${boat.state.x.toFixed(1)},${boat.state.z.toFixed(1)}`);
+    boat.leave();
+    p.put(spot.x, spot.y, spot.z);
+  };
+  const board = (): void => {
+    boat.ride(0, waters());
+    w.go([[boat.state.x, boat.state.z]], false, 3);
+    w.do('board');
+    assert.ok(boat.state.aboard);
+  };
+  boat.ride(0, waters());
+  w.go([[JETTY.x0 + 1, JETTY.z0 - 1], [JETTY.x0 + 1, 718]]);
+  board();
+  sail(130, 760, 12);
+  sail(MERROW.x, MERROW.z - 60, 8);
+  sail(MERROW.x, MERROW.z, 30);
+  ashore();
+  assert.ok(story.places.has('merrow'));
+  w.go([[MERROW.staff.x + 3, MERROW.staff.z + 13]]);
+  w.do('staff');
+  // The staff is read once, and the hand is set to that, as you would.
+  const [, sign, metres] = /stands at (?:(minus|plus) )?([\d.]+|nought)/.exec(w.heard.join(' '))!;
+  const read = metres === 'nought' ? 0 : Number(metres) * (sign === 'minus' ? -1 : 1);
+  w.go([[MERROW.x, MERROW.z - 3.6]], false, 0.6);
+  for (let t = 0; t < 12 && Math.abs(story.dial.state.hand - read) > 0.05; t += DT) w.do('dial');
+  w.do('clutch');
+  assert.ok(story.dial.state.mended);
+  board();
+  for (let i = 0; i < 300; i++) boat.step(DT, { ...still, forward: -1 }, waters());
+  sail(130, 760, 12);
+  sail(JETTY.x1, BERTHS[0].z, 3.4);
+  ashore();
+  assert.ok(Math.abs(p.y - JETTY.y) < 0.1, 'back on the stage');
+  if (process.env.TALK) console.log(w.log.join('\n'), w.minutes);
 });
 
 test('every footpath can be walked both ways', () => {
