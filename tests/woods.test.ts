@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Homestead, newHomestead, VINES_A_ROPE } from '../src/game/homestead.ts';
+import { blockSolids, Homestead, newHomestead, VINES_A_ROPE } from '../src/game/homestead.ts';
 import { readSave } from '../src/game/save.ts';
 import { pickDeed, type Deed } from '../src/game/story.ts';
 import { REGROW, TIMBER, VINES, VINE_REGROW, Woods, type Tree } from '../src/game/woods.ts';
@@ -91,6 +91,20 @@ test('looking up at the vine pulls it down, looking lower swings the axe', () =>
   assert.ok(home.woods.stands(tree) && !home.woods.hangs(tree));
 });
 
+test('the chopping block and the post stand in your way', () => {
+  const { solids } = start();
+  blockSolids(solids, height);
+  for (const { x, z } of [BLOCK, BLOCK.post]) assert.notDeepEqual(solids.push(x + 0.1, z, height(x, z), 0.3), [x + 0.1, z]);
+});
+
+test('a tree that falls uphill comes to rest sooner', () => {
+  const { home } = start({ ...newHomestead(), axe: true });
+  home.woods.ground = (x) => x * 0.5;
+  const tree = find(home, (t) => t.kind === 'oak');
+  for (let i = 0; i < 20; i++) home.woods.chop(tree, 0.5, { x: tree.x - 1, z: tree.z }, 10);
+  assert.ok(home.woods.falling[0]!.rest < 1.1);
+});
+
 test('two lengths of vine make a rope, and holding on makes as many as there is vine for', () => {
   const { home } = start({ ...newHomestead(), stores: { wood: 0, vine: 5, rope: 0 } });
   for (let i = 0; i < 200; i++) {
@@ -109,7 +123,7 @@ test('trees and vines grow back when nobody is near, and not where something sta
   woods.strip(b, 10);
   woods.step(5, 10 + REGROW - 1, []);
   assert.ok(!woods.stands(a) && woods.hangs(b) === (VINE_REGROW < REGROW));
-  woods.step(5, 11 + REGROW, [a]);
+  woods.step(5, 11 + REGROW, [{ x: a.x + 120, z: a.z }]);
   assert.ok(!woods.stands(a), 'it grew while you looked');
   woods.taken = () => true;
   woods.step(5, 11 + REGROW, []);

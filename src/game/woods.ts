@@ -19,7 +19,7 @@ const LIE = 1.1;
 export const REGROW = 72;
 export const VINE_REGROW = 48;
 /** Nothing grows back while somebody is this near. */
-const SHY = 70;
+const SHY = 170;
 export const VINES = 3;
 
 export interface Tree {
@@ -53,7 +53,13 @@ export interface WoodsState {
 
 export const newWoods = (): WoodsState => ({ felled: [], bare: [], piles: [] });
 
-export interface Falling { tree: Tree; angle: number; t: number }
+export interface Falling {
+  tree: Tree;
+  angle: number;
+  t: number;
+  /** How far over it comes to rest, as an angle from upright. */
+  rest: number;
+}
 
 export type Noise = 'chop' | 'creak' | 'crash' | 'rip' | 'twist' | 'knock';
 export interface Heard { noise: Noise; x: number; z: number }
@@ -76,6 +82,8 @@ export class Woods {
   changes = 1;
   /** Ground where nothing may grow back, like the floor of a house. */
   taken: (x: number, z: number) => boolean = () => false;
+  /** How high the land lies, for trees to fall on. */
+  ground: (x: number, z: number) => number = () => 0;
   private readonly solids: Solids;
   private sinceGrown = 0;
 
@@ -138,7 +146,7 @@ export class Woods {
   }
 
   private stump(tree: Tree): void {
-    if (tree.solid >= 0) this.solids.cut(tree.solid, tree.y + 0.4);
+    if (tree.solid >= 0) this.solids.cut(tree.solid, tree.y + 0.5);
   }
 
   private sound(noise: Noise, x: number, z: number): void {
@@ -157,7 +165,10 @@ export class Woods {
     this.wear.delete(tree.id);
     this.felled.set(tree.id, hours);
     this.stump(tree);
-    this.falling.push({ tree, angle: Math.atan2(tree.z - from.z, tree.x - from.x), t: 0 });
+    const angle = Math.atan2(tree.z - from.z, tree.x - from.x);
+    // Uphill it meets the ground sooner.
+    const rise = this.ground(tree.x + Math.cos(angle) * 7, tree.z + Math.sin(angle) * 7) - this.ground(tree.x, tree.z);
+    this.falling.push({ tree, angle, t: 0, rest: Math.min(1.5, 1.5 - Math.atan2(rise, 7)) });
     this.sound('creak', tree.x, tree.z);
     this.changes++;
     return true;
@@ -192,12 +203,12 @@ export class Woods {
   }
 
   /** How far over a falling tree leans, as an angle from upright. */
-  static lean(t: number): number {
+  static lean({ t, rest }: { t: number; rest: number }): number {
     const k = clamp(t / FALL);
     // It hesitates, gathers speed, and bounces once.
     const down = k ** 3.2;
     const bounce = t > FALL ? 0.05 * Math.exp(-(t - FALL) * 7) * Math.abs(Math.sin((t - FALL) * 14)) : 0;
-    return (down - bounce) * 1.5;
+    return (down - bounce) * rest;
   }
 
   /** `who` is everybody that growing things are shy of. */

@@ -1,7 +1,7 @@
 import { BLOCK } from '../world/layout.ts';
 import type { Scatter, Solids } from '../world/scatter.ts';
 import type { Deed, Told } from './story.ts';
-import { newWoods, TIMBER, Woods, type Tree, type WoodsState } from './woods.ts';
+import { newWoods, TIMBER, VINES, Woods, type Tree, type WoodsState } from './woods.ts';
 
 /** What has been gathered. */
 export interface Stores { wood: number; vine: number; rope: number }
@@ -19,6 +19,13 @@ export const newHomestead = (): HomesteadState => ({ axe: false, stores: { wood:
 export const VINES_A_ROPE = 2;
 const TWIST = 1.3;
 const STRIP = 1.0;
+const ROPE_WORDS = 'Tough, bendy lengths of vine. Two of them twist into a rope at the post by the chopping block on the beach.';
+
+/** The chopping block and the rope post stop your feet. */
+export function blockSolids(solids: Solids, ground: (x: number, z: number) => number): void {
+  solids.add(BLOCK.x, BLOCK.z, 0.33, ground(BLOCK.x, BLOCK.z) + 0.52);
+  solids.add(BLOCK.post.x, BLOCK.post.z, 0.12, ground(BLOCK.post.x, BLOCK.post.z) + 1.3);
+}
 
 /** Timber, vines and rope, and everything that is made with them. */
 export class Homestead {
@@ -57,7 +64,7 @@ export class Homestead {
   }
 
   gain(what: keyof Stores, n: number): void {
-    this.stores[what] += n;
+    this.stores[what] = Math.min(9999, this.stores[what] + n);
     this.quiet = 0;
   }
 
@@ -120,7 +127,7 @@ export class Homestead {
         act: (dt) => {
           if (!this.labour(`vine-${t.id}`, dt, STRIP, 'hands')) return;
           this.gain('vine', woods.strip(t, this.hours));
-          this.once('vine', 'Tough, bendy lengths of vine. Two of them twist into a rope, on the post by the chopping block or beside any house you are building.');
+          this.once('vine', ROPE_WORDS);
         },
       });
     }
@@ -140,8 +147,10 @@ export class Homestead {
         const down = woods.chop(t, dt, { x, z }, this.hours);
         this.busy = { with: 'axe', phase: (woods.cutThrough(t) * strokes) % 1 };
         if (!down) return;
-        if (vine) this.gain('vine', 3);
-        this.once('fell', vine ? 'It goes over, and the vine comes down with it.' : 'It creaks, leans and goes. The logs are yours to pick up.');
+        if (vine) {
+          this.gain('vine', VINES);
+          this.once('vine', `The vine comes down with it. ${ROPE_WORDS}`);
+        } else this.once('fell', 'It creaks, leans and goes. The logs are yours to pick up.');
       },
     });
   }
@@ -171,6 +180,7 @@ export class Homestead {
     if (!this.axe) return ['An axe stands in a chopping block on the beach at Landing Bay.'];
     const { wood, vine, rope } = this.stores;
     if (wood + vine + rope === 0) return ['You have an axe. Any oak, pine or birch gives logs, and vines with yellow flowers can be pulled down and twisted into rope at the post by the chopping block.'];
+    if (rope === 0) return ['Vines with yellow flowers climb many of the oaks and some of the pines. Two lengths twist into a rope at the post by the chopping block.'];
     return [];
   }
 

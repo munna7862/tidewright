@@ -17,7 +17,7 @@ import { Solids } from '../world/scatter.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
-import { Homestead } from './homestead.ts';
+import { blockSolids, Homestead } from './homestead.ts';
 import { Flock } from './flock.ts';
 import { Input } from './input.ts';
 import { SEAT, type Waters } from './boat.ts';
@@ -62,6 +62,8 @@ export class Game {
   private seated = false;
   /** What you keep hold of for as long as the key is down. */
   private grip: string | null = null;
+  /** What this press of the key was for. It does not go over to the next thing by itself. */
+  private press: string | null = null;
   readonly flocks: Flock[];
   readonly life: Life;
   readonly mood: Mood;
@@ -96,6 +98,8 @@ export class Game {
     this.solids = new Solids(this.engine.plants.solids);
     this.story = new Story(save);
     this.homestead = new Homestead(this.engine.plants, this.solids, save?.homestead);
+    this.homestead.woods.ground = (x, z) => this.ground.height(x, z);
+    blockSolids(this.solids, (x, z) => this.ground.height(x, z));
     this.woodsModel = new WoodsModel(this.ground, this.engine.forest);
     this.millModel = new MillModel(this.ground);
     this.lightModel = new LightModel(this.ground);
@@ -356,12 +360,13 @@ export class Game {
   private meddle(dt: number): void {
     const { story, input } = this;
     if (input.took('KeyQ')) story.hand++;
-    if (!input.held('KeyE')) this.grip = null;
+    if (!input.held('KeyE')) this.grip = this.press = null;
     const deed = this.reach();
     if (deed?.id !== this.grip) this.grip = null;
     this.watcher?.offer(deed?.label ?? null);
-    if (deed && (deed.hold ? input.held('KeyE') : input.took('KeyE'))) {
-      if (deed.hold) this.grip = deed.id;
+    const fresh = input.took('KeyE');
+    if (deed && (deed.hold ? fresh || (input.held('KeyE') && this.press === deed.id) : fresh)) {
+      if (deed.hold) this.grip = this.press = deed.id;
       deed.act(dt);
       // Whatever you gather makes its own sound.
       if (!deed.hold && !this.homestead.woods.noises.length) this.sound?.knock();

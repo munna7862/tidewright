@@ -172,8 +172,8 @@ async function main(): Promise<void> {
     ];
     const { wood, vine, rope } = game.homestead.stores;
     if (game.homestead.axe) load.push('an axe');
-    if (wood) load.push(`${wood} logs`);
-    if (vine) load.push(`${vine} lengths of vine`);
+    if (wood) load.push(`${wood} log${wood > 1 ? 's' : ''}`);
+    if (vine) load.push(vine > 1 ? `${vine} lengths of vine` : 'a length of vine');
     if (rope) load.push(`${rope} rope${rope > 1 ? 's' : ''}`);
     $('carrying').textContent = load.length ? `You carry ${load.length > 1 ? `${load.slice(0, -1).join(', ')}, and ${load.at(-1)}` : load[0]}.` : '';
   };

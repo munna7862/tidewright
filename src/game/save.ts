@@ -52,11 +52,11 @@ function readHomestead(v: unknown): HomesteadState {
   const h = record(v);
   const s = record(h.stores);
   const w = record(h.woods);
-  const count = (n: unknown): number => Math.floor(number(n, 0, 9999, 0));
+  const count = (n: unknown): number => Math.floor(number(n, 0, 1e6, 0));
   const marks = (list: unknown): [number, number][] => array(list, 9000)
     .filter((e): e is [number, number] => Array.isArray(e) && Number.isInteger(e[0]) && Number.isFinite(e[1]))
     .map((e) => [e[0], e[1]]);
-  const piles = array(w.piles, 400).map(record)
+  const piles = array(w.piles, 9000).map(record)
     .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), turn: number(p.turn, -10, 10, 0), logs: Math.floor(number(p.logs, 1, 9, 0)) }))
     .filter((p) => p.logs > 0 && !Number.isNaN(p.x + p.z));
   return {

@@ -115,7 +115,7 @@ export class WoodsModel {
     // Falling trees lean over a little further every frame.
     const tipping = woods.falling.map((f) => f.tree);
     for (const f of woods.falling) {
-      const how = { tip: Woods.lean(f.t), towards: f.angle };
+      const how = { tip: Woods.lean(f), towards: f.angle };
       this.forest.stand(f.tree.kind, f.tree.x, f.tree.z, how);
       if (f.tree.vine && f.tree.kind !== 'birch' && !woods.bare.has(f.tree.id)) this.forest.drape(f.tree.kind, f.tree.x, f.tree.z, f.tree.size, how);
     }
