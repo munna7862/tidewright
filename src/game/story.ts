@@ -60,6 +60,9 @@ export class Story {
   /** You have read the beam, and what the tide staff last said. */
   beam: boolean;
   private staff = '';
+  private staffFor = 0;
+  /** You have been told how she sails, since you last opened the game. */
+  private sailed = false;
   /** Seconds until a new player hears where to begin. */
   private greet: number;
   /** Set for one step when a place is entered for the first time. */
@@ -76,7 +79,7 @@ export class Story {
     this.boat = new Boat(save?.boat);
     this.dial = new Dial(save?.dial);
     this.beam = save?.beam ?? false;
-    this.greet = save ? 0 : 5;
+    this.greet = save?.places.some((p) => p !== 'landing') ? 0 : 5;
     this.found = save?.found ?? [];
     this.bag = save?.bag ?? [];
     this.carried = save?.carried ?? [];
@@ -89,6 +92,8 @@ export class Story {
   }
 
   private say(text: string, good = false, mended = false): void {
+    // The greeting waits until this has been read.
+    if (this.greet > 0) this.greet = Math.max(this.greet, 7);
     this.tell.push({ text, good, mended });
   }
 
@@ -113,6 +118,8 @@ export class Story {
       this.arrived = p.name;
     }
     this.dial.step(dt, sea);
+    // The sea moves on, so an old reading is no help.
+    if ((this.staffFor -= dt) < 0) this.staff = '';
     this.from = from;
     this.wind = wind;
     this.nudge(dt);
@@ -142,6 +149,7 @@ export class Story {
   /** What the journal says to do next: a line for each machine you know about. */
   get aims(): string[] {
     const list = [this.aim];
+    if (this.beam && !this.mill.state.mended) list.push('Cut into the mill\'s beam: eight turns of the stone to one of the sails. The brake wheel has 64 teeth, the great wheel 72.');
     const s = this.light.state;
     if (s.mended) list.push('The Skerry Light is keeping time: one flash every ten seconds.');
     else if (!this.places.has('light')) {
@@ -196,8 +204,7 @@ export class Story {
       return s.nut
         ? 'The stone spindle has its wheel. The upright shaft still needs one at its head.'
         : 'Two wheels are missing from the mill: one on the stone spindle, one at the head of the shaft. Loose ones lie about the island.'
-          + (this.places.has('mill') && !this.taken.includes(18) ? ' The miller\'s children rolled the smallest away north over the moor, as far as the standing stones.' : '')
-          + (this.beam ? ' The beam says: eight turns of the stone to one of the sails; brake wheel 64 teeth, great wheel 72.' : '');
+          + (this.places.has('mill') && !this.taken.includes(18) ? ' The miller\'s children rolled the smallest away north over the moor, as far as the standing stones.' : '');
     }
     if (this.short) return this.short;
     return 'Both wheels are in. Now the sails need cloth, the wind, and the brake off.';
@@ -220,7 +227,7 @@ export class Story {
           this.taken.push(teeth);
           this.carried.push(teeth);
           this.hand = this.carried.length - 1;
-          this.say(`An oak wheel with ${teeth} teeth. ${this.places.has('mill') ? 'The mill is missing two like it.' : 'It must belong in a mill.'}`);
+          this.say(`An oak wheel with ${teeth} teeth. ${s.mended ? 'The mill has all it needs.' : this.places.has('mill') ? 'It would fit in the mill.' : 'It must belong in a mill.'}`);
         },
       });
     }
@@ -318,6 +325,7 @@ export class Story {
     list.push({
       id: 'staff', x: staff.x, y: 1, z: staff.z, near: 14, tall: 6, label: 'Read the tide staff',
       act: () => {
+        this.staffFor = 120;
         this.staff = ` The staff last read ${mark(lock.sea)}.`;
         this.say(`The water stands at ${mark(lock.sea)} on the staff.`);
       },
@@ -344,8 +352,8 @@ export class Story {
       id: 'board', x, y: boat.y + 0.4, z, near: 4.2, tall: 5, label: 'Climb into the boat',
       act: () => {
         boat.state.aboard = true;
-        this.say(boat.state.known ? 'The sail goes up with a rattle.' : 'Forward fills the sail. Left and right steer, and back slows her. She will not sail straight into the wind, so then the oars come out.');
-        boat.state.known = true;
+        this.say(this.sailed ? 'The sail goes up with a rattle.' : 'Forward fills the sail. Left and right steer, and back slows her. She will not sail straight into the wind, so then the oars come out.');
+        this.sailed = boat.state.known = true;
       },
     });
     const rungs = (JETTY.x0 + JETTY.x1) / 2;
@@ -359,6 +367,7 @@ export class Story {
         id: `bell-${b.id}`, x: b.bell.x + 0.3, y: (b.id === 'landing' ? JETTY.y : QUAY.y) + 1.4, z: b.bell.z, near: 2.4, label: 'Ring for the boat',
         act: () => {
           boat.call(b);
+          boat.state.known = true;
           this.say('The bell carries a long way over the water. She comes in on her line as if she had been waiting.');
         },
       });

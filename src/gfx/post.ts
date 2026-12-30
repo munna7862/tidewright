@@ -22,10 +22,10 @@ void main(){ float d=texelFetch(uDepth,ivec2(gl_FragCoord.xy)*2,0).r; vec3 p=wor
 
 const OCCLUSION = /* glsl */ `${DEPTH} out vec4 o; uniform vec2 uProj;
 vec3 viewAt(vec2 uv){ float z=eyeDepth(textureLod(uDepth,uv,0.).r); return vec3((uv*2.-1.)/uProj*z,-z); }
-void main(){ float raw=texelFetch(uDepth,ivec2(gl_FragCoord.xy)*2,0).r; if(raw>=1.){ o=vec4(1.); return; } vec3 p=viewAt(vUv); vec2 e=1./vec2(textureSize(uDepth,0))*2.;
-  vec3 r=viewAt(vUv+vec2(e.x,0.))-p,l=p-viewAt(vUv-vec2(e.x,0.)),u=viewAt(vUv+vec2(0.,e.y))-p,b=p-viewAt(vUv-vec2(0.,e.y)); vec3 n=normalize(cross(abs(r.z)<abs(l.z)?r:l,abs(u.z)<abs(b.z)?u:b));
+void main(){ vec2 me=(vec2(ivec2(gl_FragCoord.xy)*2)+.5)/vec2(textureSize(uDepth,0)); float raw=texelFetch(uDepth,ivec2(gl_FragCoord.xy)*2,0).r; if(raw>=1.){ o=vec4(1.); return; } vec3 p=viewAt(me); vec2 e=1./vec2(textureSize(uDepth,0))*2.;
+  vec3 r=viewAt(me+vec2(e.x,0.))-p,l=p-viewAt(me-vec2(e.x,0.)),u=viewAt(me+vec2(0.,e.y))-p,b=p-viewAt(me-vec2(0.,e.y)); vec3 n=normalize(cross(abs(r.z)<abs(l.z)?r:l,abs(u.z)<abs(b.z)?u:b));
   float radius=clamp(-p.z*.05,.35,3.5); float phi=ign(gl_FragCoord.xy)*6.2831853; float occ=0.; vec2 px=uProj*radius/-p.z*.5; px=min(px,vec2(.12));
-  for(int i=0;i<12;i++){ float a=float(i)*2.39996323+phi,s=sqrt((float(i)+.5)/12.); vec3 q=viewAt(vUv+vec2(cos(a),sin(a))*s*px)-p; float d2=dot(q,q); float v=max(dot(q,n)/sqrt(d2+1e-5)-.09,0.); occ+=v*smoothstep(radius*radius*1.6,0.,d2); }
+  for(int i=0;i<12;i++){ float a=float(i)*2.39996323+phi,s=sqrt((float(i)+.5)/12.); vec3 q=viewAt(me+vec2(cos(a),sin(a))*s*px)-p; float d2=dot(q,q); float v=max(dot(q,n)/sqrt(d2+1e-5)-.09,0.); occ+=v*smoothstep(radius*radius*1.6,0.,d2); }
   o=vec4(clamp(1.-occ/12.*2.1,0.,1.)); }`;
 
 /** Smooths a half-size picture. Only squares at the same distance count, or a post would glow against the mist. */
