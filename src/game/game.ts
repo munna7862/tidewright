@@ -216,6 +216,9 @@ export class Game {
         p.x = now.x + rx * Math.cos(swing) - rz * Math.sin(swing);
         p.z = now.z + rx * Math.sin(swing) + rz * Math.cos(swing);
         p.yaw -= swing;
+      } else if (this.grip === 'haul') {
+        // Whoever hauls it walks along with it.
+        p.x += lock.float().x - before.x;
       }
       if (this.story.lift) {
         p.put(this.story.lift.x, this.story.lift.y, this.story.lift.z);

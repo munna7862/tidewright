@@ -103,8 +103,8 @@ function masonry(): Kit {
   return k;
 }
 
-/** One leaf, hinged at the origin and reaching along -z, with its balance beam behind it. */
-function leaf(tall: number): Kit {
+/** One leaf, hinged at the origin and reaching along -z, with its balance beam behind it. `bank` is the side of the leaf that comes to lie over dry land. */
+function leaf(tall: number, bank: 1 | -1): Kit {
   const k = new Kit();
   const foot = top + 0.25 - tall;
   for (let i = 0; i < 9; i++) k.box(0, foot + tall / 2, -0.12 - (i + 0.5) * ((LEAF - 0.2) / 9), 0.12, tall, (LEAF - 0.2) / 9 - 0.015, oak(0.28 + (i % 3) * 0.06));
@@ -116,9 +116,10 @@ function leaf(tall: number): Kit {
   for (const z of [-0.3, -LEAF + 0.15]) k.box(0.02, top + 0.7, z, 0.05, 1.0, 0.05, iron);
   k.box(0.02, top + 1.16, -LEAF / 2, 0.05, 0.05, LEAF - 0.1, iron);
   // The balance beam, thick at the heavy end, painted white at the tip.
-  k.beam([0, top + 0.86, -LEAF * 0.72], [0, top + 0.86, 1.5], 0.24, 0.26, oak(0.4));
-  k.beam([0, top + 0.86, 1.5], [0, top + 0.86, 3.7], 0.36, 0.36, oak(0.4));
-  k.beam([0, top + 0.86, 3.7], [0, top + 0.86, 4.3], 0.38, 0.38, { stuff: 'paint', tone: 0.9 });
+  const out = bank * 0.42;
+  k.beam([0, top + 0.86, -LEAF * 0.72], [out * 0.6, top + 0.86, 1.5], 0.24, 0.26, oak(0.4));
+  k.beam([out * 0.6, top + 0.86, 1.5], [out, top + 0.86, 3.7], 0.36, 0.36, oak(0.4));
+  k.beam([out, top + 0.86, 3.7], [out * 1.1, top + 0.86, 4.3], 0.38, 0.38, { stuff: 'paint', tone: 0.9 });
   return k;
 }
 
@@ -250,7 +251,7 @@ export class LockModel {
   constructor(ground: (x: number, z: number) => number) {
     const spot = THING_SPOTS.windlass;
     this.ledge = ground(spot.x, spot.z) + 0.17;
-    for (const tall of [2.9, 7.7]) for (let i = 0; i < 2; i++) this.leaves.push(new Part(leaf(tall), `lock gate ${this.leaves.length}`));
+    for (const tall of [2.9, 7.7]) for (let i = 0; i < 2; i++) this.leaves.push(new Part(leaf(tall, i === 0 ? -1 : 1), `lock gate ${this.leaves.length}`));
     for (const p of [this.stones, this.cairn, ...this.leaves, this.barge, this.loose, this.fitted]) {
       this.group.add(p.mesh);
       this.shadows.add(p.shadow);

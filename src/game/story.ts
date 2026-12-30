@@ -113,7 +113,10 @@ export class Story {
     this.toldFor -= dt;
     if (this.toldFor < 0) this.told = '';
     this.lean.fresh = false;
-    if (this.lock.step(dt, sea)) this.say('The barge comes to rest against the quay. Harrow Lock is open to boats again.', true, true);
+    const home = this.lock.step(dt, sea);
+    const gate = this.lock.rested;
+    if (gate) this.say(`The ${gate.which} gates ${gate.open ? 'stand wide open' : 'are shut'}.${gate.open && gate.which === 'upper' && this.lock.state.barge < LOCK.upperGate ? ' Now the barge can be hauled in.' : ''}`);
+    if (home) this.say('The barge comes to rest against the quay. Harrow Lock is open to boats again.', true, true);
     for (const p of PLACES) {
       if (this.places.has(p.id) || Math.hypot(x - p.x, z - p.z) > p.radius) continue;
       this.places.add(p.id);
@@ -169,7 +172,7 @@ export class Story {
     const s = this.light.state;
     if (s.mended) list.push('The Skerry Light is keeping time: one flash every ten seconds.');
     else if (!this.places.has('light')) {
-      if (this.mill.state.mended || this.places.has('harbour')) list.push('Out past the quay a lighthouse stands dark on its rock. The causeway to it is dry only at low water, and cairns lead round the rock from its far end.');
+      if (this.mill.state.mended || this.places.has('harbour')) list.push('Out past the quay a lighthouse stands dark on its rock. The causeway to it is dry only at low water, and cairns lead round the rock from its far end. Oil for its lamp was always landed at the end of the quay\'s pier.');
     } else {
       const wants = [
         !s.panel && !this.bag.includes('panel') && 'One of the four glass panels is gone from its lens. A chalk note on the lamp room wall says that it went up to Lantern Tarn, to be washed in soft water.',
@@ -205,6 +208,7 @@ export class Story {
         : 'Harrow Lock has no windlass, and its sluices cannot be drawn without one. Its keeper liked to eat lunch on the top of Old Skerrow, where a path marked with cairns climbs from Lantern Tarn.';
     }
     if (s.barge >= ADRIFT) return 'The tide has the barge now.';
+    if (s.barge < LOCK.upperGate && s.upperGate === 1) return 'The upper gates stand wide open. Haul the barge into the lock from the bank beside it.';
     if (s.barge < LOCK.upperGate) return 'The barge waits in the pool above the lock. A gate only opens when the water stands level on both sides of it.';
     if (s.lowerGate === 1 || s.barge > LOCK.lowerGate) return 'The way to the river is open. Haul the barge out to where the tide can take it.';
     if (this.lock.level - this.lock.sea <= EQUAL) return 'The water in the lock is down to the tide. The lower gates will open now.';
@@ -438,11 +442,14 @@ export class Story {
           : s[which] ? `Drop the ${which} sluice` : `Draw the ${which} sluice, to let water ${which === 'upper' ? 'in' : 'out'}`,
         act: () => {
           if (!s.windlass && !has) return this.say('A rack, a pinion and a square iron peg. The handle that fits on it is gone.');
+          let fitted = false;
           if (!s.windlass) {
             s.windlass = true;
             this.bag = this.bag.filter((t) => t !== 'windlass');
+            fitted = true;
           }
           s[which] = !s[which];
+          if (fitted) this.say('The windlass fits, here and on the other post. Leave it where it is.');
           const other = which === 'upper' ? s.lower || s.lowerGate > 0 : s.upper || s.upperGate > 0;
           if (s[which] && other) this.say('Water comes in at one end and runs out at the other. The far end has to be shut.');
           else if (s[which] && Math.abs(outside - lock.level) > EQUAL) this.say(which === 'upper' ? 'Water boils up in the chamber.' : 'Water thunders out below the gates.');
@@ -452,7 +459,7 @@ export class Story {
       const turn = open * 1.22;
       list.push({
         id: `gate-${which}`, x: gate + Math.sin(0.35 + turn) * 3, y: LOCK.top + 0.9, z: side + 0.2 + Math.cos(0.35 + turn) * 3, near: 2.6, hold: true,
-        label: open === 0 ? `Hold to push the ${which} gates open` : open === 1 ? `Hold to push the ${which} gates shut` : `Hold to push the ${which} gates`,
+        label: open === 0 ? `Hold to push the ${which} gates open` : open === 1 ? `Hold to push the ${which} gates shut` : `Hold to push the ${which} gates ${this.lean[which] ? 'open' : 'shut'}`,
         act: (dt) => {
           const { lean } = this;
           // A gate that stands fully one way goes the other way the next time you lean on it.
@@ -470,13 +477,17 @@ export class Story {
       const bow = s.barge + BARGE.long / 2 - 2.5;
       const pool = bow < LOCK.walls.x0 - 3;
       list.push({
-        id: 'haul', x: bow, y: Math.max(lock.waterAt(s.barge) + 1, pool ? LOCK.pool.level + 1 : 0), z: LOCK.z + (pool ? 5.5 : 2.6 + 3.8 * clamp((bow - 510) / 9)), near: 6, tall: 7.5, hold: true,
+        id: 'haul', x: bow, y: Math.max(lock.waterAt(s.barge) + 1, pool ? LOCK.pool.level + 1 : 0), z: LOCK.z + (pool ? 5.5 : 2.6 + 3.8 * clamp((bow - 510) / 9)), near: 7.5, tall: 7.5, hold: true,
         label: 'Hold to haul the barge towards the sea',
         act: (dt) => {
           if (!lock.haul(dt)) this.once('stuck', 'It lies against the gates. They have to stand wide open.');
         },
       });
     }
+    for (const [id, x, z, text] of [
+      ['hut', 505.5, LOCK.z + 9.2 - 1.05, 'Locked. Through the glass: a stool, a kettle, and a calendar many years old.'],
+      ['store', QUAY.shed.x + 1.2, QUAY.shed.z + QUAY.shed.d / 2, 'Swollen shut by the damp. It smells of tar and rope.'],
+    ] as const) list.push({ id, x, y: (id === 'hut' ? LOCK.top : QUAY.y) + 1.3, z, near: 2.4, label: 'Try the door', act: () => this.say(text) });
     list.push({
       id: 'ashore', x: QUAY_LADDER.x, y: Math.max(lock.sea + 1.2, 1.4), z: QUAY_LADDER.z, near: 2.8, below: QUAY.y + 0.95, label: 'Climb the ladder to the quay',
       act: () => (this.lift = { x: QUAY_LADDER.x - 0.9, y: QUAY.y, z: QUAY_LADDER.z }),

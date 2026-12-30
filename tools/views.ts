@@ -81,4 +81,5 @@ export const VIEWS: Record<string, Shot> = {
   'merrow-staff': { x: 405, z: 1003, at: [402, 0.6, 991], hours: 10 },
   'mill-beam': { x: -419.2, z: 350.0, at: [-419.7, 55.3, 351.6], up: 1.7, hours: 10 },
   'mill-door': { x: -411.5, z: 357.0, at: [-415, 54.6, 355], hours: 11 },
+  'lock-open': { x: 491.5, z: 442.2, at: [499, 4.6, 435.5], up: 2.2, hours: 10.5, lock: { windlass: true, upperGate: 1, level: 4.6 } },
 };

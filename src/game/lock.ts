@@ -54,6 +54,10 @@ export class Lock {
   /** Speed of the barge, for its bow wave. */
   pace = 0;
   private hauled = 0;
+  /** A gate that has been set going, and which way. It weighs tons, so it finishes by itself. */
+  private swinging: { which: 'upper' | 'lower'; open: boolean } | null = null;
+  /** Set for one step when a gate comes to rest. */
+  rested: { which: 'upper' | 'lower'; open: boolean } | null = null;
 
   constructor(state: LockState = newLock()) {
     this.state = state;
@@ -82,9 +86,15 @@ export class Lock {
     const outside = which === 'upper' ? LOCK.pool.level : this.sea;
     if (open && s[key] === 0 && Math.abs(outside - this.level) > EQUAL) return 'water';
     if (!open && this.across(which === 'upper' ? LOCK.upperGate : LOCK.lowerGate)) return 'barge';
+    if (s[key] === (open ? 1 : 0)) return 'moved';
     s[key] = clamp(s[key] + (open ? dt : -dt) / 4.5);
+    this.swinging = { which, open };
+    this.pushed = true;
     return 'moved';
   }
+
+  /** Somebody leaned on it since the last step. */
+  private pushed = false;
 
   /** Hauls the barge seawards. False when something is in its way. */
   haul(dt: number): boolean {
@@ -104,6 +114,15 @@ export class Lock {
   step(dt: number, sea: number): boolean {
     const s = this.state;
     this.sea = sea;
+    this.rested = null;
+    if (this.swinging) {
+      const { which, open } = this.swinging;
+      const now = (): number => (which === 'upper' ? s.upperGate : s.lowerGate);
+      // Nobody is pushing any more, and it swings on.
+      if (!this.pushed && now() !== (open ? 1 : 0) && this.push(which, open, dt) !== 'moved') this.swinging = null;
+      if (now() === (open ? 1 : 0)) [this.rested, this.swinging] = [{ which, open }, null];
+    }
+    this.pushed = false;
     let level = this.level;
     let through = 0;
     // Open gates and drawn sluices let water through in proportion to its fall.

@@ -333,9 +333,12 @@ function tideText(hours: number): string {
   const now = heavens(hours).sea;
   const soon = heavens(hours + 0.1).sea;
   const way = soon > now ? 'coming in' : 'going out';
-  if (now > 0.65) return 'High water.';
   if (now < -0.65) return 'Low water. The causeway is dry.';
-  return `The tide is ${way}.${now < -0.25 ? ' The causeway is dry.' : ''}`;
+  // A rough idea for everyone; the dial on Merrow Rock gives the hour.
+  const { low } = nextTides(hours);
+  const h = low % 24;
+  const part = h < 5 ? 'in the night' : h < 11 ? 'in the morning' : h < 14 ? 'about noon' : h < 18 ? 'in the afternoon' : h < 22 ? 'in the evening' : 'late at night';
+  return `${now > 0.65 ? 'High water.' : `The tide is ${way}.`}${now < -0.25 ? ' The causeway is dry.' : ''} Low water comes ${part}.`;
 }
 
 main().catch((reason: unknown) => {

@@ -82,14 +82,14 @@ test('leaning on a gate again turns it round, and lets it finish', () => {
   hold(s, 'gate-upper', 2);
   const half = s.lock.state.upperGate;
   assert.ok(half > 0.3 && half < 0.6);
-  wait(s, 1);
-  hold(s, 'gate-upper', 5);
-  assert.equal(s.lock.state.upperGate, 1, 'a pause does not turn it round');
-  hold(s, 'gate-upper', 2);
-  assert.equal(s.lock.state.upperGate, 1, 'nor does holding on after it stands open');
-  wait(s, 0.2);
-  hold(s, 'gate-upper', 5);
-  assert.equal(s.lock.state.upperGate, 0);
+  wait(s, 4);
+  assert.equal(s.lock.state.upperGate, 1, 'once it moves it swings on by itself');
+  assert.equal(s.tell.filter((t) => /stand wide open/.test(t.text)).length, 1);
+  hold(s, 'gate-upper', 1);
+  wait(s, 5);
+  assert.equal(s.lock.state.upperGate, 0, 'the next push shuts it');
+  hold(s, 'gate-upper', 8);
+  assert.equal(s.lock.state.upperGate, 1, 'holding on after it stands open does not turn it round');
 });
 
 test('water never climbs above the pool or runs both ways', () => {
@@ -249,4 +249,20 @@ test('the lock comes back from a save, and old saves still open', () => {
   assert.ok(back.found.includes('windlass') && !back.bag.includes('windlass'), 'one windlass, not two');
   const odd = readSave(JSON.stringify({ ...base, lock: { upper: true, barge: 'far', level: 1e9, upperGate: -4, mended: 1 } }))!;
   assert.deepEqual(odd.lock, newLock());
+});
+
+test('a gate swinging shut stops at the barge, and the doors by the water say something', () => {
+  const s = new Story(null);
+  s.lock.state.level = LOCK.pool.level;
+  hold(s, 'gate-upper', 6);
+  wait(s, 1);
+  hold(s, 'gate-upper', 0.5);
+  s.lock.state.barge = LOCK.upperGate;
+  wait(s, 5);
+  assert.ok(s.lock.state.upperGate > 0.5, 'it never goes through the barge');
+  for (const id of ['hut', 'store']) {
+    s.tell.length = 0;
+    do_(s, id);
+    assert.equal(s.tell.length, 1);
+  }
 });
