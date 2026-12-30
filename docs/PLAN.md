@@ -46,10 +46,12 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 7. The Skerry Light, its stair and its beams; the quay.
 8. Gulls, sheep, butterflies and fireflies.
 9. Harrow Lock: the canal, its gates and water, and the barge.
+10. Touch controls.
+11. A way to every place the story sends you, proved by a scripted player who finishes the game.
+12. A small sailing boat, with a landing stage in the bay and a berth at the quay.
 
 ### Growing it into a bigger open world
 
-- **A boat.** Real buoyancy and sailing. It opens up the skerries around the coast, then the sea beyond them.
 - **More islands.** The ground is made from a seed and a layout, so a second island is a second layout. Each one loads when you sail near it. Each has its own weather, rock and machine: a tidal mill, a rope railway, an orrery, a foghorn, a salt works.
 - **More life.** Gulls that land and nest, deer in the wood, fish and seals, and seasons.
 - **People.** Mending a machine brings someone back: a miller, a keeper, a lock-keeper. They have a home, a daily round and work to do.

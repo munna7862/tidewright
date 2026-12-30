@@ -128,7 +128,7 @@ export class Boat {
   }
 
   /** Floats her on the waves. */
-  private ride(dt: number, w: Waters): void {
+  ride(dt: number, w: Waters): void {
     const { x, z, turn } = this.state;
     const [c, s] = [Math.cos(turn), Math.sin(turn)];
     const at = (along: number, across: number): number =>
@@ -139,9 +139,9 @@ export class Boat {
     const quick = dt === 0 ? 1 : 1 - Math.exp(-5 * dt);
     this.y += ((bow + stern + port + starboard) / 4 - this.y) * (this.y === 0 ? 1 : quick);
     this.pitch += (Math.atan2(bow - stern, 3.8) + 0.012 * clamp(this.speed / 6) - this.pitch) * quick;
-    this.roll += (Math.atan2(port - starboard, 1.6) * 0.8 - lean - this.roll) * quick;
+    this.roll += (Math.atan2(port - starboard, 1.6) * 0.8 + lean - this.roll) * quick;
     // The boom hangs out on the side away from the wind, further the more the wind is behind.
-    const side = Math.sin(off) >= 0 ? -1 : 1;
+    const side = Math.sin(off) >= 0 ? 1 : -1;
     const out = 0.22 + 1.05 * smoothstep(0.6, 2.9, Math.abs(off));
     this.boom = damp(this.boom, side * out, 2.2, dt);
   }

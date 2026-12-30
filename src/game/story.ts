@@ -1,7 +1,8 @@
 import { clamp, wrapAngle } from '../core/math.ts';
-import { LIGHT, LOCK, MILL, QUAY, PLACES, THING_SPOTS, WHEEL_SPOTS } from '../world/layout.ts';
+import { BERTHS, JETTY, LIGHT, LOCK, MILL, QUAY, PLACES, THING_SPOTS, WHEEL_SPOTS } from '../world/layout.ts';
 import { insideMill, Mill, NUT_ROOM, SPINDLE, TAIL, WORKING } from './mill.ts';
 import { Light, NOTCHES, TOWER } from './light.ts';
+import { Boat } from './boat.ts';
 import { ADRIFT, BARGE, EQUAL, Lock, QUAY_LADDER } from './lock.ts';
 import { WHEELS, type Save, type Thing } from './save.ts';
 
@@ -38,6 +39,7 @@ export class Story {
   readonly mill: Mill;
   readonly light: Light;
   readonly lock: Lock;
+  readonly boat: Boat;
   /** Set when a deed puts you somewhere else, like up a ladder. */
   lift: { x: number; y: number; z: number } | null = null;
   /** The gate you are leaning on, and which way each one was last pushed. */
@@ -61,6 +63,7 @@ export class Story {
     this.mill = new Mill(save?.mill);
     this.light = new Light(save?.light);
     this.lock = new Lock(save?.lock);
+    this.boat = new Boat(save?.boat);
     this.found = save?.found ?? [];
     this.bag = save?.bag ?? [];
     this.carried = save?.carried ?? [];
@@ -139,6 +142,7 @@ export class Story {
               : 'The light turns. The brass plate says how often it should flash; the governor sets the speed.');
       }
     }
+    if (!this.boat.state.known) list.push('A small boat lies at the landing stage in the bay. A bell on each stage calls her in, wherever you left her.');
     const lock = this.lockAim;
     if (lock) list.push(lock);
     if (this.mill.state.mended && s.mended && this.lock.state.mended) list.push('Sails, light and water: all of Skerrow is awake. Go where you like.');
@@ -277,7 +281,32 @@ export class Story {
     }
     this.lampRoom(list);
     this.lockside(list);
+    this.moorings(list);
     return list;
+  }
+
+  private moorings(list: Deed[]): void {
+    const { boat } = this;
+    const { x, z, aboard } = boat.state;
+    if (aboard) return;
+    list.push({
+      id: 'board', x, y: boat.y + 0.4, z, near: 3.6, tall: 5, label: 'Climb into the boat',
+      act: () => {
+        boat.state.aboard = true;
+        this.say(boat.state.known ? 'The sail goes up with a rattle.' : 'Forward fills the sail. Left and right steer, and back slows her. She will not sail straight into the wind, so then the oars come out.');
+        boat.state.known = true;
+      },
+    });
+    for (const b of BERTHS) {
+      if (Math.hypot(x - b.x, z - b.z) < 14) continue;
+      list.push({
+        id: `bell-${b.id}`, x: b.bell.x + 0.3, y: (b.id === 'landing' ? JETTY.y : QUAY.y) + 1.4, z: b.bell.z, near: 2.4, label: 'Ring for the boat',
+        act: () => {
+          boat.call(b);
+          this.say('The bell carries a long way over the water. She comes in on her line as if she had been waiting.');
+        },
+      });
+    }
   }
 
   private take(list: Deed[], thing: Thing, x: number, y: number, z: number, label: string, words: string): void {

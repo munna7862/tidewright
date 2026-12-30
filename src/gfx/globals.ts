@@ -39,6 +39,9 @@ export const G = {
   /** 0 dry, 1 soaked. */
   uWet: u(0),
   uRain: u(0),
+  /** The boat: where she floats, and the way she points as a direction; then her speed. */
+  uHull: u(new THREE.Vector4(0, 1e6, 1, 0)),
+  uWake: u(0),
   uSeaLevel: u(0),
   uSkyLut: u<THREE.Texture | null>(null),
   uPano: u<THREE.Texture | null>(null),
@@ -66,9 +69,9 @@ export const PRELUDE = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DShadow; precision highp sampler2DArray; precision highp sampler3D;
 #define WORLD ${WORLD_SIZE.toFixed(1)}
 #define HALFW ${HALF.toFixed(1)}
-uniform float uTime,uNight,uHaze,uWet,uRain,uSeaLevel,uCsmSize;
+uniform float uTime,uNight,uHaze,uWet,uRain,uSeaLevel,uCsmSize,uWake;
 uniform vec3 uCamPos,uKeyDir,uKeyColor,uSunDir,uSunColor,uMoonDir,uMoonColor,uCsmTexel;
-uniform vec4 uMist,uWind,uCloudShadowRect,uCloud,uFlash;
+uniform vec4 uMist,uWind,uCloudShadowRect,uCloud,uFlash,uHull;
 uniform vec2 uResolution,uRun,uCloudMove;
 uniform sampler2D uSkyLut,uPano,uIrradiance,uHeightMap,uNormalMap,uMaskMap,uCoastMap,uGroundShadow,uCloudShadow;
 uniform sampler2DShadow uCsm0,uCsm1,uCsm2;

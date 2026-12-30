@@ -35,6 +35,8 @@ On a touch screen your left thumb walks, your right thumb looks around, and you 
 
 If it runs slowly, choose a lower picture quality in the menu; Ultra is for strong graphics cards. The game also draws fewer pixels by itself when frames come late. It saves on its own, in your browser.
 
+A small sailing boat lies at the landing stage in the bay. Look at her and press E to climb in, then W to fill the sail, A and D to steer, and S to slow down. She cannot sail straight into the wind; the oars come out for that. Come alongside and press E to step ashore. The bells at the bay and the quay call her to you.
+
 A day lasts 24 minutes, and the weather changes every four or so: fair skies, grey ones, rain, fog, and now and then a storm. The journal tells you what is coming.
 
 ## Working on it
