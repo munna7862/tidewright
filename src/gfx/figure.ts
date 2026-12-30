@@ -138,7 +138,7 @@ function wardrobe(who: Who): Garment[] {
     const folds = 0.0022 * Math.sin(y * 74 + Math.sin(x * 30 + z * 22) * 2) * smoothstep(0.62, 0.4, y) + 0.003 * Math.sin((y - 0.86) * 52 + Math.abs(x) * 40) * smoothstep(0.72, 0.84, y) * smoothstep(0.93, 0.86, y);
     return smin(smin(leg(x, y, z), seat(x, y, z), 0.035), Math.max(cuff(x, y, z), 0.19 - y, y - 0.25), 0.004) + folds;
   };
-  box(CANVAS, cut(trousers, (_x, y) => 0.186 - y), [-0.22, 0.15, -0.15], [0.22, 1.08, 0.16], 0.0125, [HIPS, THIGH_R, SHIN_R, THIGH_L, SHIN_L]);
+  box(CANVAS, cut(trousers, (_x, y) => Math.max(0.186 - y, y - 0.915)), [-0.22, 0.15, -0.15], [0.22, 1.08, 0.16], 0.0125, [HIPS, THIGH_R, SHIN_R, THIGH_L, SHIN_L]);
 
   for (const s of [1, -1] as const) {
     const shaft = limb([s * HIP.x, 0.25, 0.014], [s * HIP.x, 0.1, 0.014], 0.053, 0.046);
@@ -259,7 +259,8 @@ function sew(who: Who): THREE.BufferGeometry {
       const pulls = g.bones
         // One leg never pulls at the other.
         .filter((b) => b < THIGH_R || b > FOOT_L || (b < THIGH_L) === (p[0]! > 0) || Math.abs(p[0]!) < 0.012)
-        .map((b) => ({ b, w: 1 / (between(p, LINES[b]!) + 0.012) ** power })).sort((a, b) => b.w - a.w).slice(0, 4);
+        // What the jersey covers stays with the hips, or it would come through when a leg swings.
+        .map((b) => ({ b, w: (1 / (between(p, LINES[b]!) + 0.012) ** power) * (b === THIGH_R || b === THIGH_L ? smoothstep(0.9, 0.8, p[1]!) + 1e-6 : 1) })).sort((a, b) => b.w - a.w).slice(0, 4);
       const sum = pulls.reduce((t, q) => t + q.w, 0);
       for (let k = 0; k < 4; k++) {
         bone.push(pulls[k]?.b ?? 0);

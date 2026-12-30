@@ -27,6 +27,8 @@ Then open the address it prints, normally http://localhost:5173.
 | Space | Jump |
 | E | Do the thing you are looking at; hold it for winches, gates and the barge |
 | Q | Change which wheel is in your hand |
+| B | Peg out a house; Q turns it |
+| C | Change between Tam and Juno |
 | Tab | Map and journal |
 | Esc | Menu |
 | F3 | Frames per second |
