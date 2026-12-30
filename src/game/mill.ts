@@ -26,6 +26,15 @@ export const SPINDLE = { x: Math.cos(NUT_ANGLE) * NUT_REACH, z: Math.sin(NUT_ANG
 /** Where the tail pole ends, behind the cap and near the ground. */
 export const TAIL = { out: 8.6, y: 1.0 } as const;
 
+/** Carries whoever holds the winch round with it, still looking at the pole. */
+export function goRound(p: { x: number; z: number; yaw: number }, by: number): void {
+  const [c, s] = [Math.cos(by), Math.sin(by)];
+  const [rx, rz] = [p.x - MILL.x, p.z - MILL.z];
+  p.x = MILL.x + rx * c - rz * s;
+  p.z = MILL.z + rx * s + rz * c;
+  p.yaw = wrapAngle(p.yaw - by);
+}
+
 /** What you bump into at the mill: its wall with a doorway, the stone and the shaft. */
 export function millSolids(solids: Solids): void {
   solids.ring({

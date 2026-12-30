@@ -127,10 +127,14 @@ export class Story {
     this.nudge(dt);
     if (this.light.step(dt)) this.say('One flash every ten seconds. Every ship out there knows where Skerrow is tonight.', true, true);
     const event = this.mill.step(dt, wind, from);
+    if (event === 'too-fast' || event === 'too-slow') this.geared = `${this.mill.state.wallower}/${this.mill.state.nut}`;
     if (event === 'too-fast') this.say('The stone screams and the brake drops. It is geared too high.');
     if (event === 'too-slow') this.say('The stone drags and the brake drops. It is geared too low.');
     if (event === 'mended') this.say('Flour. Gannet Mill is grinding again.', true, true);
   }
+
+  /** The pair of wheels that the stone last refused. */
+  private geared = '';
 
   /** Wheels, cloths and brake are as they should be. */
   private get rigged(): boolean {
@@ -213,13 +217,15 @@ export class Story {
     if (s.mended) return 'Gannet Mill is grinding.';
     if (!this.places.has('mill')) return 'A windmill stands on the headland to the west. Its sails are not turning.';
     if (!s.nut || !s.wallower) {
+      const loose = this.taken.length < WHEELS.length ? ' Loose ones lie about the island.' : '';
       return s.nut
         ? `The stone spindle has its wheel of ${s.nut} teeth. The upright shaft still needs one at its head.`
-        : (s.wallower ? `The shaft head has a wheel of ${s.wallower} teeth now. The stone spindle still needs one. Loose ones lie about the island.`
-          : 'Two wheels are missing from the mill: one on the stone spindle, one at the head of the shaft. Loose ones lie about the island.')
+        : (s.wallower ? `The shaft head has a wheel of ${s.wallower} teeth now. The stone spindle still needs one${s.wallower === 18 ? ', and only the smallest fits there' : ''}.${loose}`
+          : `Two wheels are missing from the mill: one on the stone spindle, one at the head of the shaft.${loose}`)
           + (this.places.has('mill') && !this.taken.includes(18) ? ' The miller\'s children rolled the smallest away north over the moor, as far as the standing stones.' : '');
     }
     if (this.short) return this.short;
+    if (this.geared === `${s.wallower}/${s.nut}`) return `With ${s.wallower} teeth on the shaft and ${s.nut} on the spindle the mill is geared wrong, and the brake drops. Another wheel must go on the shaft head.`;
     const left = [
       !s.cloths && 'the sails need their cloths',
       this.mill.facing(this.from) < 0.75 && 'the winch on the long tail pole must turn them into the wind',
@@ -297,7 +303,8 @@ export class Story {
       act: () => {
         s.brake = !s.brake;
         if (s.brake || s.mended) return;
-        this.say(!s.cloths ? 'The sails creep. With no cloth on them the wind blows through.'
+        this.say(this.mill.facing(this.from) < 0.75 ? 'Nothing stirs. The sails face away from the wind, and the winch on the long tail pole turns the cap.'
+          : !s.cloths ? 'The sails creep. With no cloth on them the wind blows through.'
           : !s.nut || !s.wallower ? 'The sails turn, but they drive nothing yet.'
             : this.short ?? 'The sails take the wind, and the whole mill begins to hum.');
         this.weak = 0;
@@ -323,12 +330,13 @@ export class Story {
     const pole = { x: mx - Math.cos(s.cap) * TAIL.out, z: mz - Math.sin(s.cap) * TAIL.out };
     if (!s.mended) {
       const square = this.mill.facing(this.from);
-      const how = square > 0.97 ? 'full into the wind' : square > 0.75 ? 'nearly into the wind' : 'away from the wind';
+      const how = square > 0.97 ? 'almost full into the wind' : square > 0.75 ? 'nearly into the wind' : 'away from the wind';
       list.push({
         id: 'tail', x: pole.x, y: my + TAIL.y, z: pole.z, near: 2.8, hold: true,
-        label: square > 0.97 ? 'The sails face full into the wind. Leave the winch there' : `Hold to winch the cap round. The sails face ${how}`,
+        label: square > 0.985 ? 'The sails face full into the wind. Leave the winch there' : `Hold to winch the cap round. The sails face ${how}`,
         act: (dt) => {
           // The winch goes whichever way is shorter.
+          if (square > 0.985) return;
           const by = clamp(wrapAngle(this.from - s.cap), -0.22 * dt, 0.22 * dt);
           s.cap = wrapAngle(s.cap + by);
           this.swing += by;
@@ -563,7 +571,7 @@ export const WORKS_APART = 0.72;
 /** Picks the deed the player is most plainly looking at. */
 export function pickDeed(
   deeds: readonly Deed[], eye: { x: number; y: number; z: number }, look: { x: number; y: number; z: number },
-  groundAt: (x: number, z: number) => number,
+  groundAt: (x: number, z: number) => number, held: string | null = null,
 ): Deed | null {
   let best: Deed | null = null;
   const inside = insideMill(eye.x, eye.z);
@@ -580,10 +588,12 @@ export function pickDeed(
     const dz = d.z - eye.z;
     const flat = Math.hypot(dx, dz);
     if (flat > d.near || Math.abs(dy) > (d.tall ?? 3)) continue;
+    // What you are already hauling or turning stays in your hands while you look where you walk.
+    if (d.id === held) return d;
     const len = Math.hypot(dx, dy, dz) || 1;
     const facing = (dx * look.x + dy * look.y + dz * look.z) / len;
     // What you look at comes first. Something right at your feet counts even if you look over it.
-    if (flat > 0.8 && facing < 0.5) continue;
+    if (flat > 1.3 && facing < 0.5) continue;
     const s = facing + 0.2 * (1 - flat / d.near);
     if (s > score) {
       score = s;

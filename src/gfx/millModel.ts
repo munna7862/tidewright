@@ -58,7 +58,7 @@ function tower(): Kit {
   }
   // Beams that carry the shafts, and the stair-less ladder to the cap.
   for (const y of [2.2, 5.9, 9.4]) {
-    for (const s of [-1, 1]) k.box(0, y, s * 0.36, (MILL.inner - 0.08 * y + 0.55) * 2, 0.24, 0.22, wood(0.35, IN));
+    for (const s of [-1, 1]) k.box(0, y, s * 0.36, (MILL.inner - 0.1 * y + 0.5) * 2, 0.24, 0.22, wood(0.35, IN));
   }
   // A stone under each end, and an iron strap round it, or the beams seem to stop at the wall.
   for (const y of [2.2, 5.9, 9.4]) {
