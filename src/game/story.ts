@@ -339,9 +339,8 @@ export class Story {
     if (s.barge < ADRIFT) {
       const bow = s.barge + BARGE.long / 2 - 2.5;
       const pool = bow < LOCK.walls.x0 - 3;
-      const cut = bow > LOCK.walls.x1;
       list.push({
-        id: 'haul', x: bow, y: Math.max(lock.waterAt(s.barge) + 1, pool ? LOCK.pool.level + 1 : 0), z: LOCK.z + (cut ? 6.4 : pool ? 5.5 : 2.6), near: cut ? 5 : 4.4, tall: 7.5, hold: true,
+        id: 'haul', x: bow, y: Math.max(lock.waterAt(s.barge) + 1, pool ? LOCK.pool.level + 1 : 0), z: LOCK.z + (pool ? 5.5 : 2.6 + 3.8 * clamp((bow - 510) / 9)), near: 6, tall: 7.5, hold: true,
         label: 'Hold to haul the barge towards the sea',
         act: (dt) => {
           if (!lock.haul(dt)) this.once('stuck', 'It lies against the gates. They have to stand wide open.');

@@ -68,4 +68,6 @@ export const VIEWS: Record<string, Shot> = {
   'barge': { x: 474, z: 443.6, at: [478, 5.2, 436], hours: 10, up: 2 },
   'barge-quay': { x: 578, z: 469.5, at: [567, 1.6, 455], up: 5.2, hours: 17.5, lock: { windlass: true, mended: true, barge: 700 } },
   'windlass': { x: -9.4, z: -352.6, at: [-6.4, 279.9, -354.6], up: 2.6, hours: 9 },
+  'summit-path': { x: -52, z: -322, at: [-12, 262, -346], up: 3, hours: 10 },
+  'light-path': { x: 845, z: 679, at: [880, 14, 726], up: 2.4, hours: 9.3 },
 };
