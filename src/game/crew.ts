@@ -134,6 +134,8 @@ export class Crew {
   private clock = 0;
   /** It has been said that the stores belong to both. */
   private shared = false;
+  /** Has come in and sat down, this visit. */
+  private settled = false;
 
   constructor(world: Footing, stead: Homestead, at: { x: number; z: number; yaw: number; y?: number }, state: CrewState) {
     this.world = world;
@@ -336,7 +338,7 @@ export class Crew {
     if (job.kind === 'vine') return !woods.hangs(job.tree);
     if (job.kind === 'rope') return stores.vine < VINES_A_ROPE;
     if (job.kind === 'deliver') return this.mate.logs === 0;
-    return this.stead.lacks(job.home) !== null || job.home.built >= PIECES.length;
+    return this.stead.lacks(job.home) !== null || job.home.built >= PIECES.length - 1;
   }
 
   step(dt: number, around: Around): void {
@@ -390,10 +392,10 @@ export class Crew {
     const { you, mate } = this;
     const b = mate.body;
     if (this.bother < 12 && this.seen(b.x, b.z)) return false;
-    const h = this.site;
+    const h = this.site ?? this.home();
     const to = h ? { ...outward(h, 0.8, 6.5), y: h.y } : you.body;
     if (!h && (you.body.swimming || !you.body.grounded)) return false;
-    const p = this.near(to.x, to.z, 0, this.world.height(to.x, to.z, to.y + 0.5));
+    const p = this.near(to.x, to.z, h ? h.turn + Math.PI : 0, this.world.height(to.x, to.z, to.y + 0.5));
     b.put(p.x, this.world.height(p.x, p.z, to.y + 1), p.z);
     this.bother = 0;
     this.forget();
@@ -455,6 +457,13 @@ export class Crew {
       const inLine = Math.abs(p.x - HOUSE.door.x) < 0.3;
       const [inner, outer] = [outward(h, HOUSE.door.x, HOUSE.d - 0.75), outward(h, HOUSE.door.x, HOUSE.d + 3.3)];
       if (here) return inLine ? outer : inner;
+      // Behind or beside the house, the way goes round its corners.
+      if (p.z < HOUSE.d + 0.5) {
+        const side = (p.x < 0 ? -1 : 1) * (HOUSE.w + 1.6);
+        if (Math.abs(p.x) < HOUSE.w + 0.9) {
+          if (p.z < 0) return outward(h, side, -HOUSE.d - 1.2);
+        } else return outward(h, side, HOUSE.d + 3.3);
+      }
       // Outside: to the foot of the steps first, then up.
       return inLine && p.z > HOUSE.d ? inner : outer;
     }
@@ -531,11 +540,18 @@ export class Crew {
     if (mate.act !== 'wave') mate.act = 'none';
     if (this.order === 'stay') {
       this.still(dt);
-      if (far < 12) this.face(y.x, y.z, dt);
+      // Whoever was asked to wait on the stool stays sitting there.
+      const seat = this.stead.homes.some((h) => {
+        const p = inward(h, b.x, b.z);
+        return h.built >= HAS.inside && Math.hypot(p.x - HOUSE.stool.x, p.z - HOUSE.stool.z) < 0.35;
+      });
+      if (seat) mate.act = 'sit';
+      else if (far < 12) this.face(y.x, y.z, dt);
       return;
     }
     const home = this.home();
     if (home && !y.swimming) return this.warm(home, dt);
+    this.settled = false;
     // Towers have no room for two, and nobody follows you into deep water.
     const apart = insideMill(y.x, y.z) || Math.hypot(y.x - LIGHT.x, y.z - LIGHT.z) < 5.5 || y.swimming || Math.abs(y.y - this.world.height(y.x, y.z, -1e6)) > 2.5;
     this.lost = far > 34 || way.tries > 3 ? this.lost + dt : 0;
@@ -581,6 +597,8 @@ export class Crew {
       [b.x, b.z] = [seat.x, seat.z];
       mate.act = 'sit';
     }
+    if (this.settled) return;
+    this.settled = true;
     this.say('inside');
   }
 

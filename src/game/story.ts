@@ -24,6 +24,8 @@ export interface Deed {
   below?: number;
   /** Gives way to anything else that is in reach. */
   faint?: boolean;
+  /** Comes after everything else, faint things too. */
+  last?: boolean;
   /** How nearly it has to be looked at, as a cosine. */
   aim?: number;
   /** Works for as long as the key is held. */
@@ -612,6 +614,7 @@ export function pickDeed(
 ): Deed | null {
   let best: Deed | null = null;
   let second: Deed | null = null;
+  let third: Deed | null = null;
   const inside = insideMill(eye.x, eye.z);
   const deck = LIGHT.y + TOWER.deck;
   let score = 0.5;
@@ -633,6 +636,10 @@ export function pickDeed(
     // What you look at comes first. Something right at your feet counts even if you look over it.
     if (flat > 1.3 && facing < (d.aim ?? 0.5)) continue;
     const s = facing + 0.2 * (1 - flat / d.near);
+    if (d.last) {
+      third ??= d;
+      continue;
+    }
     if (d.faint) {
       if (s > 0.72) second = d;
       continue;
@@ -642,5 +649,5 @@ export function pickDeed(
       best = d;
     }
   }
-  return best ?? second;
+  return best ?? second ?? third;
 }

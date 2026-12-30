@@ -241,9 +241,10 @@ export class Homestead {
           this.work.fresh = true;
         },
       };
-      // Looking at any part of the house will do.
-      for (const [a, y, b] of [piece.at, [0, 1.1, 0], [-W, 1.1, 0], [W, 1.1, 0], [0, 1.1, D], [0, 1.1, -D]] as const) {
-        list.push({ ...work, ...outward(h, a, b), y: h.y + y });
+      list.push({ ...work, ...outward(h, piece.at[0], piece.at[2]), y: h.y + piece.at[1] });
+      // Looking at any part of the house will do, when there is nothing else to look at.
+      for (const [a, y, b] of [[0, 1.1, 0], [-W, 1.1, 0], [W, 1.1, 0], [0, 1.1, D], [0, 1.1, -D]] as const) {
+        list.push({ ...work, last: true, ...outward(h, a, b), y: h.y + y });
       }
       const post = outward(h, HOUSE.post.x, HOUSE.post.z);
       this.ropePost(list, 'site', post.x, NaN, post.z);
@@ -267,7 +268,7 @@ export class Homestead {
     const { woods, stores } = this;
     if (!this.axe) {
       list.push({
-        id: 'axe', x: BLOCK.x, y: NaN, z: BLOCK.z, near: 2.6, aim: 0.75, label: 'Take the axe',
+        id: 'axe', x: BLOCK.x, y: NaN, z: BLOCK.z, near: 2.6, aim: 0.68, label: 'Take the axe',
         act: () => {
           this.axe = true;
           this.say('A good axe, and still sharp. The nearest trees stand in the little wood north-east of the bay.');

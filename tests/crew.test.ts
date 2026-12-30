@@ -157,6 +157,22 @@ test('she comes in and sits by the fire with you, and follows you out again', ()
   assert.match(isle.heard.join(), /Juno: /, 'she answers when asked');
 });
 
+test('she finds the door from behind the house too', () => {
+  for (const turn of [0, 0.35, 0.8, 1.5, 3.1, 4.5]) {
+    const h = { ...plot(70, 622, 0.35, 14)[0]!, turn };
+    for (const x of [-3, 0.2, 3]) {
+      const isle = new Isle(79, 631, { ...newHomestead(), homes: [h] });
+      const p = outward(h, -0.8, 0.6);
+      isle.crew.you.body.put(p.x, h.y, p.z);
+      const b = outward(h, x, -7);
+      isle.crew.mate.body.put(b.x, height(b.x, b.z), b.z);
+      let s = 0;
+      for (; s < 60 && (isle.crew.mate.act as string) !== 'sit'; s += DT) isle.tick();
+      assert.ok(s < 25, `turn ${turn}, from ${x}: ${s.toFixed(0)} s`);
+    }
+  }
+});
+
 test('one walk that fails spoils nothing, and no logs are ever lost', () => {
   const isle = new Isle(79, 631, { ...newHomestead(), axe: true, homes: plot(70, 622, 0.35, 5) });
   for (let i = 0; i < 4; i++) isle.stead.woods.piles.push({ x: 84 + i * 3, z: 618, turn: 0, logs: 4 });
