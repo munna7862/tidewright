@@ -92,11 +92,18 @@ export class Boat {
     const s = this.state;
     if (!this.slip || this.room(w, this.slip.x, this.slip.z, s.turn) < 0) {
       this.slip = null;
-      for (let far = 0.5; far < 90 && !this.slip; far += 0.5) {
-        for (let i = 0; i < 24 && !this.slip; i++) {
-          const a = s.turn + Math.PI + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 12);
-          const [x, z] = [s.x + Math.cos(a) * far, s.z + Math.sin(a) * far];
-          if (this.room(w, x, z, s.turn) >= 0.02) this.slip = { x, z };
+      // First a way with nothing tall across it, like the landing stage; failing that, any way.
+      for (const clear of [true, false]) {
+        const shut = new Set<number>();
+        for (let far = 0.5; far < 90 && !this.slip; far += 0.5) {
+          for (let i = 0; i < 24 && !this.slip; i++) {
+            if (shut.has(i)) continue;
+            const a = s.turn + Math.PI + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 12);
+            const [x, z] = [s.x + Math.cos(a) * far, s.z + Math.sin(a) * far];
+            const [qx, qz] = w.push(x, z, w.sea - 0.15, HULL.wide / 2);
+            if (clear && Math.hypot(qx - x, qz - z) > 0.001) shut.add(i);
+            else if (this.room(w, x, z, s.turn) >= 0.02) this.slip = { x, z };
+          }
         }
       }
       if (!this.slip) return;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { REACH, type Dial } from '../game/dial.ts';
+import { dialSolids, REACH, type Dial } from '../game/dial.ts';
 import { MERROW } from '../world/layout.ts';
 import type { Ground } from '../world/terrain.ts';
 import type { Solids } from '../world/scatter.ts';
@@ -88,12 +88,14 @@ function lever(): Kit {
   return k;
 }
 
-/** The staff in the water, banded every half metre: white and dark, with a red band at the mean sea. */
+/** The staff in the water, banded every half metre in red and white, with a cross arm at the mean sea. */
 function staff(): Kit {
   const k = new Kit();
-  k.box(0, -0.9, 0, 0.26, 4.2, 0.2, oak(0.3));
-  for (let i = -3; i <= 3; i++) k.box(0, i * 0.5, -0.03, 0.34, i === 0 ? 0.12 : 0.24, 0.24, { stuff: 'paint', tone: i === 0 ? 0.5 : i % 2 ? 0.1 : 0.9 });
-  k.box(0, 1.9, 0, 0.36, 0.1, 0.3, oak(0.4));
+  k.box(0, -0.9, 0, 0.3, 4.4, 0.22, oak(0.2));
+  for (let i = -3; i <= 3; i++) k.box(0, i * 0.5, -0.03, 0.46, 0.25, 0.3, { stuff: 'paint', tone: i % 2 ? 0.5 : 0.9 });
+  // A cross arm at the mean sea.
+  k.box(0, 0, -0.06, 1.1, 0.1, 0.12, { stuff: 'paint', tone: 0.9 });
+  k.box(0, 1.8, 0, 0.44, 0.12, 0.36, oak(0.2));
   k.beam([0, 1.2, 0.08], [0, -1.6, 1.4], 0.1, 0.1, oak(0.3));
   return k;
 }
@@ -116,9 +118,7 @@ export class DialModel {
       this.group.add(p.mesh);
       this.shadows.add(p.shadow);
     }
-    solids.add(x, z, 1.95, y + 8);
-    solids.add(x - 1.05, z - 1.6, 0.4, y + 0.62);
-    solids.add(s.x, s.z, 0.2, 2);
+    dialSolids(solids, y);
     this.base = y;
   }
 

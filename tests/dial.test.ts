@@ -28,7 +28,7 @@ test('the hand can be set to any tide there is, whatever the hour', () => {
     }
     assert.ok(d.state.mended, `at ${hours}`);
   }
-  assert.deepEqual([mark(0.02), mark(-0.42), mark(1)], ['nought', 'minus 0.4', 'plus 1.0']);
+  assert.deepEqual([mark(0.02), mark(-0.045), mark(0.06), mark(-0.42), mark(1)], ['nought', 'nought', 'plus 0.1', 'minus 0.4', 'plus 1.0']);
 });
 
 test('the times it gives are the turns of the tide', () => {

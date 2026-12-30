@@ -53,7 +53,7 @@ export function nextTides(hours: number): { low: number; high: number } {
   const step = 0.05;
   const at = (h: number): number => heavens(h).sea;
   let [low, high] = [NaN, NaN];
-  for (let h = hours + step; Number.isNaN(low) || Number.isNaN(high); h += step) {
+  for (let h = hours; Number.isNaN(low) || Number.isNaN(high); h += step) {
     const [a, b, c] = [at(h - step), at(h), at(h + step)];
     if (Number.isNaN(low) && b <= a && b < c) low = h;
     if (Number.isNaN(high) && b >= a && b > c) high = h;

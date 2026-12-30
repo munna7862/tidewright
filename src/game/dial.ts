@@ -1,4 +1,6 @@
 import { damp } from '../core/math.ts';
+import { MERROW } from '../world/layout.ts';
+import type { Solids } from '../world/scatter.ts';
 
 /**
  * The Tide Dial on Merrow Rock. A float in a well ought to drive its hand, but
@@ -14,12 +16,15 @@ export interface DialState {
 /** The dial is marked from minus this to plus this. */
 export const REACH = 1.2;
 /** How close the hand has to be before the clutch bites. */
-export const BITE = 0.16;
+export const BITE = 0.2;
 
 export const newDial = (): DialState => ({ hand: 1.15, mended: false });
 
 /** A height as the staff and the dial are marked. */
-export const mark = (y: number): string => `${y < -0.04 ? 'minus ' : y > 0.04 ? 'plus ' : ''}${Math.abs(y) < 0.05 ? 'nought' : Math.abs(y).toFixed(1)}`;
+export const mark = (y: number): string => {
+  const near = Math.abs(y).toFixed(1);
+  return near === '0.0' ? 'nought' : `${y < 0 ? 'minus' : 'plus'} ${near}`;
+};
 
 export class Dial {
   state: DialState;
@@ -49,4 +54,12 @@ export class Dial {
     if (this.state.mended) this.state.hand = sea;
     this.shown = damp(this.shown, this.state.hand, 5, dt);
   }
+}
+
+/** The house, its well and the staff, for feet and hulls. `foot` is the ground the house stands on. */
+export function dialSolids(solids: Solids, foot: number): void {
+  const { x, z, staff } = MERROW;
+  solids.add(x, z, 1.95, foot + 8);
+  solids.add(x - 1.05, z - 1.6, 0.4, foot + 0.62);
+  solids.add(staff.x, staff.z, 0.2, 2);
 }

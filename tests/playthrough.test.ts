@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { heavens, DAY_SECONDS } from '../src/game/clock.ts';
 import { BERTHS, HALF, JETTY, LIGHT as TOWER_AT, LOCK, MERROW, MILL, PATHS, CAUSEWAY, THING_SPOTS, WHEEL_SPOTS } from '../src/world/layout.ts';
+import { dialSolids } from '../src/game/dial.ts';
 import type { Waters } from '../src/game/boat.ts';
 import { lightSolids, TOWER } from '../src/game/light.ts';
 import { canalWater, lockSolids } from '../src/game/lock.ts';
@@ -36,6 +37,7 @@ class Walker {
     millSolids(this.solids);
     lightSolids(this.solids);
     lockSolids(this.solids, this.story.lock);
+    dialSolids(this.solids, this.ground.height(MERROW.x, MERROW.z));
     this.mood = new Mood(this.hours);
     this.player = new Player({
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
@@ -338,9 +340,11 @@ test('you can sail to Merrow Rock, set the dial by the staff, and sail home', ()
   assert.ok(story.places.has('merrow'));
   w.go([[MERROW.staff.x + 3, MERROW.staff.z + 13]]);
   w.do('staff');
-  assert.match(w.heard.join(' '), /The water stands at/);
+  // The staff is read once, and the hand is set to that, as you would.
+  const [, sign, metres] = /stands at (?:(minus|plus) )?([\d.]+|nought)/.exec(w.heard.join(' '))!;
+  const read = metres === 'nought' ? 0 : Number(metres) * (sign === 'minus' ? -1 : 1);
   w.go([[MERROW.x, MERROW.z - 3.6]], false, 0.6);
-  for (let t = 0; t < 12 && Math.abs(story.dial.state.hand - w.sea) > 0.08; t += DT) w.do('dial');
+  for (let t = 0; t < 12 && Math.abs(story.dial.state.hand - read) > 0.05; t += DT) w.do('dial');
   w.do('clutch');
   assert.ok(story.dial.state.mended);
   board();

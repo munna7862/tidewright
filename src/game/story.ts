@@ -35,10 +35,10 @@ export interface Told {
   mended?: boolean;
 }
 
-/** What you carry, know and have mended, and what can be done next. */
 /** Level ground at the foot of the dial. */
 const MERROW_FOOT = PADS.find((p) => p.x === MERROW.x && p.z === MERROW.z)!.y;
 
+/** What you carry, know and have mended, and what can be done next. */
 export class Story {
   readonly mill: Mill;
   readonly light: Light;

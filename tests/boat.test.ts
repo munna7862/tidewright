@@ -164,6 +164,21 @@ test('wherever the tide strands her, she follows it out, and can be shoved back 
   assert.deepEqual(lost, []);
 });
 
+test('she is never shoved through the landing stage', () => {
+  for (const sea of [-0.2, -0.6, -0.9]) {
+    for (let k = 0; k < 90; k++) {
+      const b = taken();
+      Object.assign(b.state, { x: k % 2 ? 58.3 : 65.7, z: 688 + (k % 15) * 1.2, turn: k * 0.7 });
+      const w = waters(sea);
+      if (b.room(waters(0.95), b.state.x, b.state.z, b.state.turn) < 0) continue;
+      const side = b.state.x < 62;
+      b.leave();
+      for (let i = 0; i < 3000; i++) b.step(DT, steer(0), w);
+      assert.ok(b.state.x < 62 === side || b.state.z > JETTY.z1, `through it from ${k} at ${sea}`);
+    }
+  }
+});
+
 test('you can step on and off at the stage, the pier and the lighthouse rock', () => {
   for (const sea of [-1, 0, 1]) {
     const w = waters(sea);
