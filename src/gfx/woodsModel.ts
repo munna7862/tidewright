@@ -16,8 +16,8 @@ export function log(k: Kit, long: number, r: number, tone = 0.32): void {
   const h = long / 2;
   k.turn('z', -Math.PI / 2, () => {
     k.lathe([[r * 1.04, -h], [r, 0], [r * 0.97, h]], 9, { stuff: 'wood', tone });
-    k.lathe([[0.001, h], [r * 0.97, h]].reverse() as [number, number][], 9, CUT, { inside: true, sharp: true });
-    k.lathe([[0.001, -h], [r * 1.04, -h]] as [number, number][], 9, CUT, { sharp: true });
+    k.lathe([[r * 0.97, h], [0.001, h]], 9, CUT, { sharp: true });
+    k.lathe([[0.001, -h], [r * 1.04, -h]], 9, CUT, { sharp: true });
   });
 }
 
@@ -45,7 +45,7 @@ export function axe(k: Kit): void {
   k.beam([0, 0, 0], [0.015, 0.42, 0], 0.028, 0.04, { stuff: 'wood', tone: 0.85 });
   k.beam([0.015, 0.42, 0], [0, 0.78, 0], 0.028, 0.036, { stuff: 'wood', tone: 0.85 });
   const V = THREE.Vector3;
-  const iron: Finish = { stuff: 'iron', tone: 0.4 };
+  const iron: Finish = { stuff: 'iron', tone: 1 };
   k.box(-0.01, 0.725, 0, 0.09, 0.085, 0.05, iron);
   // The blade spreads and thins towards its edge.
   const s = [new V(0.03, 0.69, 0.022), new V(0.17, 0.645, 0.002), new V(0.18, 0.79, 0.002), new V(0.03, 0.765, 0.022)];
