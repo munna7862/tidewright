@@ -453,7 +453,12 @@ export class Game {
     if (rod.busy) return rod.deed(this.angler, this.pools());
     const here = pickDeed([...this.story.deeds(), ...this.homestead.deeds(x, z), ...this.crew.deeds()], eye, look, (x, z) => this.ground.height(x, z), this.grip);
     // A rod in the hands wants water, unless you look straight at something to do.
-    return rod.out && !this.player.swimming && (!here || here.last) && !this.crew.home() ? rod.deed(this.angler, this.pools()) ?? here : here;
+    if (!rod.out || this.player.swimming || this.crew.home()) return here;
+    if (here && !here.last && here.id !== this.grip) {
+      const to = new THREE.Vector3(here.x, Number.isNaN(here.y) ? this.ground.height(here.x, here.z) + 0.4 : here.y, here.z).sub(eye).normalize();
+      if (to.dot(look) > (here.faint ? 0.95 : 0.88)) return here;
+    } else if (here && !here.last) return here;
+    return rod.deed(this.angler, this.pools()) ?? here;
   }
 
   /** You, as far as a fishing line is concerned. */

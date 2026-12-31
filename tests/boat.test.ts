@@ -344,3 +344,29 @@ test('she goes on down the beach when you climb in on the way, and keeps her kee
   }
   assert.ok(q < 60);
 });
+
+test('whichever boat the bell calls can be sailed straight off, with three others about', () => {
+  for (const berth of BERTHS) {
+    for (let mine = 0; mine < 4; mine++) {
+      const all = [new Boat(), ...(['skiff', 'cutter', 'skiff'] as const).map((kind) => new Boat({ ...newBoat(), kind }))];
+      for (const b of all) b.call(berth, all);
+      const b = all[mine]!;
+      b.call(berth, all);
+      b.state.aboard = true;
+      const from = { ...b.state };
+      const w = { ...waters(0.4), others: all, wind: { angle: berth.turn, force: 0.4 } };
+      for (let t = 0; t < 14; t += DT) b.step(DT, steer(1), w);
+      const far = Math.hypot(b.state.x - from.x, b.state.z - from.z);
+      assert.ok(far > 9, `${b.make.name} at the ${berth.id} came ${far.toFixed(1)} m`);
+    }
+  }
+});
+
+test('a boat saved half way down the beach goes on to the water', () => {
+  const s = new Story(null);
+  s.launch('skiff', 24, 676, 0);
+  const base = { version: 1, hours: 9, x: 1, y: 0, z: 2, yaw: 0, carried: [], taken: [], places: [], mill: s.mill.state, found: [], bag: [], light: s.light.state };
+  const back = new Story(readSave(JSON.stringify({ ...base, fleet: s.fleet })));
+  assert.ok(back.boat.launching);
+  assert.equal('launching' in back.boat.state, false);
+});

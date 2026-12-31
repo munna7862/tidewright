@@ -328,6 +328,9 @@ export class Crew {
       if (h.built > 0) return { kind: 'build', home: h };
       this.say('first');
     }
+    // Pegs alone hold nobody up when there is something nicer to do.
+    const cast = h.built === 0 ? this.lines() : null;
+    if (cast) return cast;
     const next = plan(h).pieces[h.built]!;
     const wants = this.wants(h);
     const { x: yx, z: yz } = this.you.body;
@@ -359,7 +362,7 @@ export class Crew {
     const short = stores.rope < next.rope && wants.rope > 0;
     const job = short ? lashing() ?? timber() : timber() ?? (wants.rope > 0 ? lashing() : null);
     if (!job && h.built > 0) this.say('bare');
-    return job;
+    return job ?? (h.built === 0 ? this.lines() ?? this.chores() : null);
   }
 
   /** While you fish, a place beside you with water in front of it. */
@@ -408,7 +411,7 @@ export class Crew {
     if (job.kind === 'rope') return stores.vine < VINES_A_ROPE;
     if (job.kind === 'deliver') return this.mate.logs === 0;
     if (job.kind === 'tend') return false;
-    if (job.kind === 'fish') return !this.waters || this.order !== 'along' || this.site !== null || Math.hypot(job.x - this.you.body.x, job.z - this.you.body.z) > 8;
+    if (job.kind === 'fish') return !this.waters || this.order !== 'along' || !!this.site?.built || Math.hypot(job.x - this.you.body.x, job.z - this.you.body.z) > 8;
     if (!this.stead.all.includes(job.home)) return true;
     return this.stead.lacks(job.home) !== null || job.home.built >= whole(job.home) - (job.home.kind ? 0 : 1);
   }
@@ -453,7 +456,7 @@ export class Crew {
     if (this.job && this.job.kind !== 'tend' && this.job.kind !== 'fish' && this.order === 'along' && !this.site) this.forget();
     // You have cast a line, so the weeding can wait.
     if (this.job?.kind === 'tend' && this.waters && this.order === 'along') this.forget();
-    if (this.job?.kind === 'tend' && (this.site || Math.hypot(this.job.task.x - you.body.x, this.job.task.z - you.body.z) > (this.order === 'along' ? 50 : 1e9) || (this.order === 'along' && this.home()))) this.forget();
+    if (this.job?.kind === 'tend' && (this.site?.built || Math.hypot(this.job.task.x - you.body.x, this.job.task.z - you.body.z) > (this.order === 'along' ? 50 : 1e9) || (this.order === 'along' && this.home()))) this.forget();
     const at = this.site ?? (this.job?.kind === 'tend' ? this.job.task : you.body);
     const m = mate.body;
     const strayed = this.job !== null && Math.hypot(m.x - at.x, m.z - at.z) > FAR_FIND + 25;
@@ -678,7 +681,7 @@ export class Crew {
 
   /** Goes where the work is and does it. */
   private work(job: Job, dt: number, hours: number): void {
-    const { mate, stead, you } = this;
+    const { mate, stead } = this;
     const { woods, stores } = stead;
     const b = mate.body;
     const start = (act: Act, seconds: number): boolean => {
@@ -704,7 +707,7 @@ export class Crew {
     if (job.kind === 'fell' || job.kind === 'vine') {
       const t = job.tree;
       if (lostWay) this.shunned.set(t.id, this.clock + 240);
-      if (lostWay || Math.hypot(t.x - you.body.x, t.z - you.body.z) > 160) return this.forget();
+      if (lostWay) return this.forget();
       if (!this.go(`tree ${t.id}`, t.x, t.z, 0.42 * t.size + 0.85, dt, true)) return;
       if (!this.face(t.x, t.z, dt)) return;
       if (job.kind === 'vine') {

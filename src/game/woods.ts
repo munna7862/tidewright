@@ -16,10 +16,10 @@ export const BEAT = 0.62;
 export const FALL = 1.9;
 const LIE = 1.1;
 /** Island hours until a felled tree stands again, and until a vine has grown back. */
-export const REGROW = 72;
-export const VINE_REGROW = 48;
-/** Nothing grows back while somebody is this near. */
-const SHY = 170;
+export const REGROW = 48;
+export const VINE_REGROW = 30;
+/** Nothing grows back while somebody is this near, unless they are asleep. */
+const SHY = 90;
 export const VINES = 3;
 
 export interface Tree {
@@ -227,6 +227,8 @@ export class Woods {
     return (down - bounce) * rest;
   }
 
+  private before = 0;
+
   /** `who` is everybody that growing things are shy of. */
   step(dt: number, hours: number, who: readonly { x: number; z: number }[]): void {
     for (const f of [...this.falling]) {
@@ -238,12 +240,15 @@ export class Woods {
       this.piles.push(this.pileOf(f));
       this.changes++;
     }
+    // When hours pass at once, everybody's eyes were shut.
+    const slept = hours - this.before > 1 && this.before > 0;
+    this.before = hours;
     this.sinceGrown += dt;
-    if (this.sinceGrown < 3) return;
+    if (this.sinceGrown < 3 && !slept) return;
     this.sinceGrown = 0;
     const free = (id: number): boolean => {
       const t = this.trees.get(id)!;
-      return who.every((w) => Math.hypot(w.x - t.x, w.z - t.z) > SHY);
+      return slept || who.every((w) => Math.hypot(w.x - t.x, w.z - t.z) > SHY);
     };
     for (const [id, when] of this.felled) {
       const tree = this.trees.get(id)!;

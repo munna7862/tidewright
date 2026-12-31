@@ -104,7 +104,7 @@ export class Story {
     this.dial = new Dial(save?.dial);
     this.beam = save?.beam ?? false;
     this.last = this.awake ? 0 : 7;
-    this.greet = save?.places.some((p) => p !== 'landing') ? 0 : 5;
+    this.greet = save?.places.some((p) => p !== 'landing') || save?.homestead.axe ? 0 : 5;
     this.found = save?.found ?? [];
     this.bag = save?.bag ?? [];
     this.carried = save?.carried ?? [];
@@ -117,7 +117,7 @@ export class Story {
   }
 
   get fleet(): { boats: BoatState[]; mine: number } {
-    return { boats: this.boats.slice(1).map((b) => b.state), mine: this.mine };
+    return { boats: this.boats.slice(1).map((b) => (b.launching ? { ...b.state, launching: true } : b.state)), mine: this.mine };
   }
 
   /** A boat that you have just finished. She finds her own way down the beach. */

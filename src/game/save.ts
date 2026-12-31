@@ -105,7 +105,7 @@ function readHomestead(v: unknown): HomesteadState {
   const homes = lots(h.homes, MOST_HOMES).filter((p) => !p.kind);
   const works = lots(h.works, 60).filter((p) => p.kind);
   return {
-    homes, works, farm: readFarm(h.farm), angling: readAngling(h.angling), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope) },
+    homes, works, farm: readFarm(h.farm), angling: readAngling(h.angling), told: array(h.told, 40).filter((t): t is string => typeof t === 'string' && t.length < 40), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope) },
     woods: { felled: marks(w.felled), bare: marks(w.bare), piles },
   };
 }
@@ -153,7 +153,7 @@ export function readSave(text: string | null): Save | null {
   const b = (typeof raw.boat === 'object' && raw.boat !== null ? raw.boat : newBoat()) as Partial<BoatState>;
   const afloat = [b.x, b.z, b.turn].every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < HALF);
   const fleet = array(record(raw.fleet).boats, 5).map(record)
-    .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), turn: number(p.turn, -100, 100, 0), kind: BUILT_BOATS.find((k) => k === p.kind), aboard: p.aboard === true, known: true }))
+    .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), turn: number(p.turn, -100, 100, 0), kind: BUILT_BOATS.find((k) => k === p.kind), aboard: p.aboard === true, known: true, ...(p.launching === true ? { launching: true } : {}) }))
     .filter((p): p is typeof p & { kind: BuiltBoat } => !!p.kind && !Number.isNaN(p.x + p.z));
   const picked = record(array(record(raw.fleet).boats, 5)[Math.floor(number(record(raw.fleet).mine, 0, 5, 0)) - 1]);
   const mine = fleet.findIndex((p) => p.x === picked.x && p.z === picked.z && p.kind === picked.kind) + 1;

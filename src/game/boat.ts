@@ -14,6 +14,8 @@ export interface BoatState {
   known: boolean;
   /** One that you built yourself. The boat that was here before you has none. */
   kind?: BuiltBoat;
+  /** Still on her way down the beach. Only in a save. */
+  launching?: boolean;
 }
 
 /** Boats that can be built on a beach. */
@@ -92,7 +94,9 @@ export class Boat {
   launching = false;
 
   constructor(state: BoatState = newBoat()) {
-    this.state = state;
+    const { launching, ...rest } = state;
+    this.state = rest;
+    this.launching = launching ?? false;
   }
 
   get make(): Make {

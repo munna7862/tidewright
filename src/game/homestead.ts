@@ -20,9 +20,11 @@ export interface HomesteadState {
   works: HomeState[];
   farm: FarmState;
   angling?: AnglingState;
+  /** Advice that has been given once. */
+  told?: readonly string[];
 }
 
-export const newHomestead = (): HomesteadState => ({ axe: false, stores: { wood: 0, vine: 0, rope: 0 }, woods: newWoods(), homes: [], works: [], farm: newFarm(), angling: newAngling() });
+export const newHomestead = (): HomesteadState => ({ axe: false, stores: { wood: 0, vine: 0, rope: 0 }, woods: newWoods(), homes: [], works: [], farm: newFarm(), angling: newAngling(), told: [] });
 
 /** How many houses one island can carry. */
 export const MOST_HOMES = PLANS.house.most;
@@ -74,12 +76,13 @@ export class Homestead {
   private rested = 0;
   /** Work done on whatever is held, which is forgotten when you let go. */
   private work = { id: '', done: 0, fresh: false };
-  private told = new Set<string>();
+  private told: Set<string>;
   private readonly solids: Solids;
 
   constructor(plants: Scatter, solids: Solids, state: HomesteadState = newHomestead()) {
     this.solids = solids;
     this.axe = state.axe;
+    this.told = new Set(state.told);
     this.stores = { ...state.stores };
     this.woods = new Woods(plants, solids, state.woods);
     this.woods.taken = (x, z) => this.all.some((h) => within(h, x, z, 3.2));
@@ -93,7 +96,7 @@ export class Homestead {
   }
 
   get state(): HomesteadState {
-    return { axe: this.axe, stores: { ...this.stores }, woods: this.woods.state, homes: this.homes.map((h) => ({ ...h })), works: this.works.map((h) => ({ ...h })), farm: this.farm.state, angling: this.angling.state };
+    return { axe: this.axe, stores: { ...this.stores }, woods: this.woods.state, homes: this.homes.map((h) => ({ ...h })), works: this.works.map((h) => ({ ...h })), farm: this.farm.state, angling: this.angling.state, told: [...this.told] };
   }
 
   /** Tells it about the land. Until then no house can be begun. */
@@ -172,6 +175,10 @@ export class Homestead {
     if (this.pegging) {
       const next = this.following;
       this.pegging = next ? { ...this.pegging, kind: next } : null;
+      if (!next && current?.built === 0) {
+        this.drop(current);
+        this.say(`You pull up the pegs of the ${plan(current).name} again.`);
+      }
       return;
     }
     const { x, z } = this.spot;
@@ -185,6 +192,13 @@ export class Homestead {
       this.pegging = { spin: 0, kind: first, first };
       this.once('peg', 'Look for level ground. Walk about to move the pegs, and turn them until the way in looks the way you like.');
     }
+  }
+
+  /** Forgets a plot on which nothing stands. */
+  private drop(h: HomeState): void {
+    const list = h.kind ? this.works : this.homes;
+    list.splice(list.indexOf(h), 1);
+    this.woods.changes++;
   }
 
   /** Carries the pegs along in front of you. */
@@ -268,7 +282,8 @@ export class Homestead {
     this.quiet += dt;
     // Somebody who comes back to a finished house hears what can come next.
     if (!this.works.length && !this.current && this.homes.length && (this.rested += dt) > 14) {
-      this.once('next', 'There is more to build now. Press B to peg out a garden, a hen yard, a field or a cow paddock near your house, or a boat on a beach. Two logs and a rope make fishing rods at a rope post.');
+      const boats = this.afloat('skiff') || this.afloat('cutter') ? '' : ', or a boat on a beach';
+      this.once('next', `There is more to build now. Press B to peg out a garden, a hen yard, a field or a cow paddock near your house${boats}.${this.angling.rods ? '' : ' Two logs and a rope make fishing rods at a rope post.'}`);
     }
     if (!this.work.fresh) {
       this.work.id = '';
@@ -304,10 +319,7 @@ export class Homestead {
         if (site.why) return;
         // Pegs that were only pegs move here.
         const old = this.current;
-        if (old) {
-          const list = plan(old) === PLANS.house ? this.homes : this.works;
-          list.splice(list.indexOf(old), 1);
-        }
+        if (old) this.drop(old);
         const h: HomeState = { x: site.x, z: site.z, y: site.y, turn: site.turn, built: 0, ...(pegging.kind === 'house' ? {} : { kind: pegging.kind }) };
         this.found(h);
         this.pegging = this.site = null;
@@ -479,7 +491,7 @@ export class Homestead {
       const none = this.offers.filter((k) => k !== 'house' && !floats(k) && this.many(k) === 0).map((k) => `a ${PLANS[k].name}`);
       list.push(`Your house stands, and the bed in it lets you sleep through a night or a storm.${none.length ? ` Press B to peg out ${none.length > 1 ? `${none.slice(0, -1).join(', ')} or ${none.at(-1)}` : none[0]}.` : ''}`);
     }
-    if (!h && this.homes.length && !this.afloat('skiff') && !this.afloat('cutter')) list.push('A boat can be built too. Stand on a beach and press B to peg out a rowing boat or a cutter.');
+    if (!h && this.homes.length && !this.afloat('skiff') && !this.afloat('cutter')) list.push('A boat can be built too. Stand on a beach and look for a level spot. Press B to peg out a rowing boat or a cutter.');
     if (!this.angling.rods) list.push(`Two logs and a rope make a pair of fishing rods at any rope post.`);
     list.push(...this.farm.aims, ...this.angling.aims);
     return list;
