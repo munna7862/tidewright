@@ -1,7 +1,7 @@
 import { clamp, wrapAngle } from '../core/math.ts';
 import { LIGHT } from '../world/layout.ts';
 import type { Task } from './farm.ts';
-import { HAS, HOUSE, inward, outward, plan, whole, within, type HomeState } from './homes.ts';
+import { floats, HAS, HOUSE, inward, outward, plan, whole, within, type HomeState } from './homes.ts';
 import { VINES_A_ROPE, type Homestead } from './homestead.ts';
 import { insideMill } from './mill.ts';
 import { Player, type Footing } from './player.ts';
@@ -85,6 +85,7 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     eggs: ['Still warm, these.'],
     milk: ['Hold still, you.', 'Three jugs. Good girl.'],
     fence: ['That will keep the sheep out. Mostly.', 'A good fence. I measured the gaps.'],
+    hull: ['Measured twice. She will not leak. Much.', 'A plank here, a plank there. She is getting a shape.', 'I want the seat at the front.'],
     boat: ['Room for two. I will watch the bow.'],
     morning: ['Morning. The kettle is on.', 'Morning. I let you sleep.'],
     evening: ['There you are. I kept the fire in.'],
@@ -110,6 +111,7 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     eggs: ['Thank you, ladies.'],
     milk: ['Easy now. There.'],
     fence: ['Solid. I leaned on it.'],
+    hull: ['Tight as a drum.', 'She will float. Wood does.'],
     boat: ['I will sit still, I promise.'],
     morning: ['Morning. Slept like a log pile.'],
     evening: ['Evening. You did not miss much.'],
@@ -373,6 +375,7 @@ export class Crew {
     if (job.kind === 'rope') return stores.vine < VINES_A_ROPE;
     if (job.kind === 'deliver') return this.mate.logs === 0;
     if (job.kind === 'tend') return false;
+    if (!this.stead.all.includes(job.home)) return true;
     return this.stead.lacks(job.home) !== null || job.home.built >= whole(job.home) - (job.home.kind ? 0 : 1);
   }
 
@@ -748,7 +751,7 @@ export class Crew {
     const up = stead.build(h, dt * PACE);
     mate.phase = ((stead.toil.get(h) ?? 0) / 0.43) % 1;
     if (!up) return;
-    this.say(h.kind ? 'fence' : h.built === whole(h) ? 'done' : 'build');
+    this.say(floats(h.kind) ? 'hull' : h.kind ? 'fence' : h.built === whole(h) ? 'done' : 'build');
     this.forget();
   }
 

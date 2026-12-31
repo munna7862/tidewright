@@ -1,6 +1,7 @@
 import { BLOCK } from '../world/layout.ts';
 import { Farm, newFarm, type FarmState } from './farm.ts';
-import { DONE, fenceShape, HAS, homeSolids, HOUSE, KINDS, outward, plan, PLANS, survey, TOIL, whole, within, type HomeState, type Kind, type Plot, type Site } from './homes.ts';
+import type { BuiltBoat } from './boat.ts';
+import { DONE, fenceShape, floats, HAS, homeSolids, HOUSE, KINDS, outward, plan, PLANS, survey, TOIL, whole, within, type HomeState, type Kind, type Plot, type Site } from './homes.ts';
 import type { Scatter, Solids } from '../world/scatter.ts';
 import type { Deed, Told } from './story.ts';
 import { newWoods, TIMBER, VINES, Woods, type Tree, type WoodsState } from './woods.ts';
@@ -48,6 +49,13 @@ export class Homestead {
   /** You are looking for a place to build: what for, and which way it is turned from facing you. */
   pegging: { spin: number; kind: Kind; /** What B showed first. */ first: Kind } | null = null;
   site: Site | null = null;
+  /** Boats that have just been finished, for whoever keeps them. */
+  readonly launched: { kind: BuiltBoat; x: number; z: number; turn: number }[] = [];
+  /** How many boats of a kind are on the water. */
+  afloat = (_: BuiltBoat): number => 0;
+  /** Where you were last, for knowing whether the sea is near. */
+  private spot = { x: 0, z: 0 };
+  private beach = false;
   /** Set when somebody lies down: the hour to wake at. */
   wake: number | null = null;
   /** Work done on the next piece of each house, in seconds. Everybody's counts. */
@@ -130,13 +138,16 @@ export class Homestead {
   }
 
   private many(kind: Kind): number {
-    return (kind === 'house' ? this.homes : this.works).filter((h) => (h.kind ?? 'house') === kind && h.built > 0).length;
+    return (kind === 'house' ? this.homes : this.works).filter((h) => (h.kind ?? 'house') === kind && h.built > 0).length + (floats(kind) ? this.afloat(kind) : 0);
   }
 
   /** What can be pegged out now. The first house comes before everything that belongs beside one. */
   private get offers(): Kind[] {
     const open = KINDS.filter((k) => this.many(k) < PLANS[k].most);
-    return this.homes.some((h) => h.built >= DONE) ? open : open.filter((k) => k === 'house');
+    if (!this.homes.some((h) => h.built >= DONE)) return open.filter((k) => k === 'house');
+    // By the sea boats come first, and elsewhere they are not thought of.
+    const boats = open.filter(floats);
+    return [...(this.beach ? boats : []), ...open.filter((k) => !floats(k))];
   }
 
   /** What B goes on to while the pegs are out, if anything. */
@@ -150,12 +161,16 @@ export class Homestead {
 
   /** Takes out the pegs and string; pressed again it goes on to the next plan, and after the last it puts them away. */
   peg(): void {
-    const { offers } = this;
     const { current } = this;
     if (this.pegging) {
       const next = this.following;
       this.pegging = next ? { ...this.pegging, kind: next } : null;
-    } else if (current && current.built > 0) this.say(`Your ${plan(current).name} is waiting to be finished first. The map shows where.`);
+      return;
+    }
+    const { x, z } = this.spot;
+    this.beach = [...Array(12).keys()].some((i) => (this.plot?.height(x + Math.cos(i * 0.5236) * 60, z + Math.sin(i * 0.5236) * 60) ?? 9) < -1);
+    const { offers } = this;
+    if (current && current.built > 0) this.say(`Your ${plan(current).name} is waiting to be finished first. The map shows where.`);
     else if (!offers.length) this.say('Skerrow has as much built on it as it can carry.');
     else {
       // Whatever you have none of yet comes first.
@@ -167,6 +182,7 @@ export class Homestead {
 
   /** Carries the pegs along in front of you. */
   aimPegs(x: number, z: number, yaw: number): void {
+    this.spot = { x, z };
     if (!this.pegging || !this.plot) {
       this.site = null;
       return;
@@ -204,11 +220,23 @@ export class Homestead {
     if (h.built === 1) this.woods.clear(h.x, h.z, Math.hypot(plan(h).w, plan(h).d) + 0.6);
     if (h.built === whole(h)) {
       this.tell.push({ text: plan(h).done, good: true, mended: true });
+      if (floats(h.kind)) this.launch(h, h.kind);
       this.farm.changes++;
     } else if (h.kind) return true;
     else if (h.built === 1) this.say('The first beams lie level. The floor comes next.');
     else if (h.built === HAS.roof) this.say('It has a roof. Rain can come now.', true);
     return true;
+  }
+
+  /** Off the blocks: the plot is empty again, and whoever keeps the boats has one more. */
+  private launch(h: HomeState, kind: BuiltBoat): void {
+    // Her bow points away from the way in.
+    this.launched.push({ kind, x: h.x, z: h.z, turn: Math.atan2(-Math.cos(h.turn), -Math.sin(h.turn)) });
+    this.works.splice(this.works.indexOf(h), 1);
+    this.toil.delete(h);
+    // Nothing solid stays behind.
+    h.built = 0;
+    this.woods.changes++;
   }
 
   private say(text: string, good = false): void {
@@ -275,7 +303,7 @@ export class Homestead {
         this.woods.changes++;
         this.woods.noises.push({ noise: 'knock', x: h.x, z: h.z });
         const first = plan(h).pieces[0]!;
-        this.say(`Pegged out. The ${first.name} come first${this.stores.wood >= first.wood ? '' : `, and take ${first.wood} logs`}. Rope can be twisted at the post here.`);
+        this.say(`Pegged out. The ${first.name} come${/s$| and /.test(first.name) ? '' : 's'} first${this.stores.wood >= first.wood ? '' : `, and take${/s$| and /.test(first.name) ? '' : 's'} ${first.wood} logs`}. Rope can be twisted at the post here.`);
       },
     };
   }
@@ -417,9 +445,10 @@ export class Homestead {
     } else if (this.homes.length === 0) {
       list.push('You have an axe. Press B to peg out a house on level ground. Oaks, pines and birches give logs, and vines with yellow flowers twist into rope. The nearest trees stand in the little wood north-east of the bay.');
     } else {
-      const none = this.offers.filter((k) => k !== 'house' && this.many(k) === 0).map((k) => `a ${PLANS[k].name}`);
+      const none = this.offers.filter((k) => k !== 'house' && !floats(k) && this.many(k) === 0).map((k) => `a ${PLANS[k].name}`);
       list.push(`Your house stands, and the bed in it lets you sleep through a night or a storm.${none.length ? ` Press B to peg out ${none.length > 1 ? `${none.slice(0, -1).join(', ')} or ${none.at(-1)}` : none[0]}.` : ''}`);
     }
+    if (!h && this.homes.length && !this.afloat('skiff') && !this.afloat('cutter')) list.push('A boat can be built too. Stand on a beach and press B to peg out a rowing boat or a cutter.');
     list.push(...this.farm.aims);
     return list;
   }

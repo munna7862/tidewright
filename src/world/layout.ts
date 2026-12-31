@@ -154,8 +154,8 @@ export const MERROW = { x: 420, z: 1040, staff: { x: 402, z: 991 } } as const;
 
 /** The landing stage: planks on piles, out to where a boat floats at any tide. */
 export const JETTY = { y: 1.55, x0: 60.9, z0: 684, x1: 63.1, z1: 724 } as const;
-/** Where a boat can lie, which way she points (0 is east, a quarter turn is south), and the bell that calls her. */
+/** Where a boat can lie, which way she points (0 is east, a quarter turn is south), where others can lie when that place is taken, which way is away from the stage, and the bell that calls her. */
 export const BERTHS = [
-  { id: 'landing', x: 64.7, z: 719, turn: Math.PI / 2, bell: { x: 61.3, z: 714 } },
-  { id: 'quay', x: 592, z: 474.4, turn: 0, bell: { x: 586, z: 471.9 } },
+  { id: 'landing', x: 64.7, z: 719, turn: Math.PI / 2, more: [[64.7, 728, 1, 0], [59.3, 730, -1, 0], [64.7, 737, 1, 0], [59.3, 739, -1, 0], [64.7, 746, 1, 0]], off: [1, 0], bell: { x: 61.3, z: 714 } },
+  { id: 'quay', x: 592, z: 474.4, turn: 0, more: [[601.4, 474.4, 0, 1], [582.6, 474.4, 0, 1], [610.8, 474.4, 0, 1], [573.4, 474.4, 0, 1], [620.2, 474.4, 0, 1]], off: [0, 1], bell: { x: 586, z: 471.9 } },
 ] as const;

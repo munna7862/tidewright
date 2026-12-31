@@ -379,3 +379,14 @@ test('with five plots side by side she still reaches every bed and the cow', (t)
     assert.ok(farm.larder.milk && beds.every((b) => b.crop), `layout ${k}`);
   }
 });
+
+test('on the beach she helps with a boat, and finds something else to do when it is gone', () => {
+  const s = survey(open, 24, 676, 3.3, [], 'skiff');
+  assert.equal(s.why, null);
+  const isle = new Isle(32, 666, { ...newHomestead(), axe: true, homes: plot(70, 622, 0.35, DONE), works: [{ x: 24, z: 676, y: s.y, turn: 3.3, built: 1, kind: 'skiff' }] });
+  let q = 0;
+  for (; q < 600 && isle.stead.works.length; q += DT) isle.tick();
+  assert.equal(isle.stead.launched.length, 1, JSON.stringify([isle.stead.stores, isle.crew.job]));
+  for (let i = 0; i < 40; i += DT) isle.tick();
+  assert.ok(isle.apart < 8, `${isle.apart}`);
+});

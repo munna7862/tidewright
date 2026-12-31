@@ -1,4 +1,4 @@
-import { HAS, HOUSE, inward, outward, plan, QUERN, whole, within, type HomeState } from './homes.ts';
+import { floats, HAS, HOUSE, inward, outward, plan, QUERN, whole, within, type HomeState } from './homes.ts';
 
 /** Ways between houses and fences, from gate to gate and round the corners, for whoever walks by themself. */
 export interface Spot { x: number; z: number }
@@ -28,7 +28,7 @@ function hits(a: Spot, b: Spot, w: Wall, room: number): boolean {
 /** Metres in front of a door or gate at which you turn towards it. */
 const outside = (h: HomeState): Spot => outward(h, plan(h).gate.x, h.kind ? plan(h).d + 1.2 : FOOT + 0.45);
 const inside = (h: HomeState): Spot => outward(h, plan(h).gate.x, plan(h).d - 0.75);
-const walled = (h: HomeState): boolean => h.built >= (h.kind ? 2 : HAS.back);
+const walled = (h: HomeState): boolean => !floats(h.kind) && h.built >= (h.kind ? 2 : HAS.back);
 const stands = (h: HomeState): boolean => h.built >= (h.kind ? 2 : 1);
 
 function free(a: Spot, b: Spot, h: HomeState, room: number): boolean {

@@ -4,7 +4,7 @@ import { THUMB } from './game/input.ts';
 import { Game } from './game/game.ts';
 import { SEEDS, tilled, type Tilled } from './game/farm.ts';
 import { survey, type HomeState } from './game/homes.ts';
-import { newBoat } from './game/boat.ts';
+import { newBoat, type BuiltBoat } from './game/boat.ts';
 import { newLock, type LockState } from './game/lock.ts';
 import { newLight } from './game/light.ts';
 import { isQuality, QUALITY, type QualityName } from './game/quality.ts';
@@ -43,7 +43,9 @@ export interface Shot {
   /** Sets up the lock: anything in its saved state. */
   lock?: Partial<LockState>;
   /** Puts you in the boat, sailing. */
-  boat?: { x: number; z: number; turn: number; speed: number };
+  boat?: { x: number; z: number; turn: number; speed: number; kind?: BuiltBoat };
+  /** Boats that lie about. */
+  moored?: readonly { x: number; z: number; turn: number; kind: BuiltBoat }[];
   /** How hard the water runs through its sluices. */
   rush?: number;
   weather?: WeatherName;
@@ -175,7 +177,7 @@ async function main(): Promise<void> {
       return;
     }
     const { player, story } = game;
-    chart.draw(player.x, player.z, player.yaw, story.places, story.boat.state, game.homestead.all, game.crew.met ? { ...game.crew.mate.body, name: NAMES[game.crew.mate.who] } : null);
+    chart.draw(player.x, player.z, player.yaw, story.places, story.boats.map((b) => b.state), game.homestead.all, game.crew.met ? { ...game.crew.mate.body, name: NAMES[game.crew.mate.who] } : null);
     $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours, !story.dial.state.mended)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
     const { crew } = game;
     const mate = NAMES[crew.mate.who];
@@ -383,8 +385,12 @@ async function main(): Promise<void> {
       woods.step(t, s.hours, []);
     }
     game.step(0);
+    const { boats } = game.story;
+    boats.length = 1;
+    for (const b of [...(s.boat?.kind ? [s.boat] : []), ...(s.moored ?? [])]) game.story.launch(b.kind!, b.x, b.z, b.turn);
+    game.story.mine = s.boat?.kind ? 1 : 0;
     const { boat } = game.story;
-    boat.state = newBoat();
+    if (!s.boat?.kind) boat.state = newBoat();
     boat.y = 0;
     if (s.boat) {
       Object.assign(boat.state, { x: s.boat.x, z: s.boat.z, turn: s.boat.turn, aboard: true });
