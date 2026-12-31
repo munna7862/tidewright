@@ -1,6 +1,7 @@
 import { clamp, wrapAngle } from '../core/math.ts';
 import { LIGHT } from '../world/layout.ts';
-import { HAS, HOUSE, inward, outward, PIECES, within, type HomeState } from './homes.ts';
+import type { Task } from './farm.ts';
+import { HAS, HOUSE, inward, outward, plan, whole, within, type HomeState } from './homes.ts';
 import { VINES_A_ROPE, type Homestead } from './homestead.ts';
 import { insideMill } from './mill.ts';
 import { Player, type Footing } from './player.ts';
@@ -12,7 +13,7 @@ export type Who = 'juno' | 'tam';
 export const NAMES: Record<Who, string> = { juno: 'Juno', tam: 'Tam' };
 export const other = (who: Who): Who => (who === 'juno' ? 'tam' : 'juno');
 
-export type Act = 'none' | 'chop' | 'hammer' | 'pull' | 'lift' | 'twist' | 'measure' | 'sit' | 'wave' | 'talk';
+export type Act = 'none' | 'chop' | 'hammer' | 'pull' | 'lift' | 'twist' | 'measure' | 'sit' | 'wave' | 'talk' | 'sow' | 'water';
 
 export interface CrewState {
   /** Whose eyes you look through. */
@@ -46,7 +47,8 @@ type Job =
   | { kind: 'fell'; tree: Tree }
   | { kind: 'vine'; tree: Tree }
   | { kind: 'rope'; home: HomeState }
-  | { kind: 'build'; home: HomeState };
+  | { kind: 'build'; home: HomeState }
+  | { kind: 'tend'; task: Task };
 
 /** What the island tells a companion each moment. */
 export interface Around {
@@ -76,6 +78,11 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     done: ['Look at that. We built that.'],
     along: ['Coming.', 'Lead on.'],
     stay: ['I will be here.', 'Take your time. I like the view.'],
+    sow: ['Two to a hole, and one for the birds.', 'Straight rows. I used the rule.'],
+    water: ['Drink up, you lot.', 'There. Better than rain.'],
+    pick: ['Look at the size of this!', 'Supper is looking up.'],
+    eggs: ['Still warm, these.'],
+    fence: ['That will keep the sheep out. Mostly.', 'A good fence. I measured the gaps.'],
     boat: ['Room for two. I will watch the bow.'],
     morning: ['Morning. The kettle is on.', 'Morning. I let you sleep.'],
     evening: ['There you are. I kept the fire in.'],
@@ -95,6 +102,11 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     done: ['Well. That is a house.'],
     along: ['Right behind you.'],
     stay: ['I will keep an eye on things.'],
+    sow: ['In you go.', 'Grow well.'],
+    water: ['A drop for everyone.'],
+    pick: ['That is dinner.', 'Good ground, this.'],
+    eggs: ['Thank you, ladies.'],
+    fence: ['Solid. I leaned on it.'],
     boat: ['I will sit still, I promise.'],
     morning: ['Morning. Slept like a log pile.'],
     evening: ['Evening. You did not miss much.'],
@@ -107,14 +119,15 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
 
 type Spot = { x: number; z: number };
 /** Outside every corner of a house, in its own metres. The one by the steps lies further out. */
-const CORNERS: readonly Spot[] = [
-  { x: -HOUSE.w - 1.3, z: -HOUSE.d - 1.3 }, { x: HOUSE.w + 1.3, z: -HOUSE.d - 1.3 }, { x: HOUSE.w + 1.3, z: HOUSE.d + 1.3 }, { x: -HOUSE.w - 1.3, z: HOUSE.d + 3.3 },
-];
+const corners = (h: { kind?: HomeState['kind'] }): readonly Spot[] => {
+  const { w, d } = plan(h);
+  return [{ x: -w - 1.3, z: -d - 1.3 }, { x: w + 1.3, z: -d - 1.3 }, { x: w + 1.3, z: d + 1.3 }, { x: -w - 1.3, z: d + (h.kind ? 1.3 : 3.3) }];
+};
 
 /** Whether the straight way between two spots goes through the house. */
-function through(a: Spot, b: Spot): boolean {
+function through(a: Spot, b: Spot, { w, d: deep }: { w: number; d: number }): boolean {
   let [from, to] = [0, 1];
-  for (const [p, d, half] of [[a.x, b.x - a.x, HOUSE.w + 0.25], [a.z, b.z - a.z, HOUSE.d + 0.25]] as const) {
+  for (const [p, d, half] of [[a.x, b.x - a.x, w + 0.25], [a.z, b.z - a.z, deep + 0.25]] as const) {
     if (Math.abs(d) < 1e-9) {
       if (Math.abs(p) >= half) return false;
       continue;
@@ -127,14 +140,16 @@ function through(a: Spot, b: Spot): boolean {
 }
 
 /** The corner to walk to first on the way round a house, or null if nothing is in the way. */
-export function around(a: Spot, b: Spot): Spot | null {
-  if (!through(a, b)) return null;
+export function around(a: Spot, b: Spot, h: { kind?: HomeState['kind'] } = {}): Spot | null {
+  const lot = plan(h);
+  if (!through(a, b, lot)) return null;
+  const all = corners(h);
   const far = (p: Spot, q: Spot): number => Math.hypot(p.x - q.x, p.z - q.z);
   let best: Spot | null = null;
   let least = Infinity;
-  for (const c of CORNERS) {
-    if (far(a, c) < 0.7 || through(a, c)) continue;
-    const rest = through(c, b) ? Math.min(...CORNERS.filter((d) => d !== c && !through(c, d) && !through(d, b)).map((d) => far(c, d) + far(d, b))) : far(c, b);
+  for (const c of all) {
+    if (far(a, c) < 0.7 || through(a, c, lot)) continue;
+    const rest = through(c, b, lot) ? Math.min(...all.filter((d) => d !== c && !through(c, d, lot) && !through(d, b, lot)).map((d) => far(c, d) + far(d, b))) : far(c, b);
     if (far(a, c) + rest < least) [best, least] = [c, far(a, c) + rest];
   }
   return best;
@@ -308,7 +323,7 @@ export class Crew {
   /** What the rest of a house still takes, less what there is. */
   private wants(h: HomeState): { wood: number; rope: number } {
     const { stores, woods } = this.stead;
-    const all = PIECES.slice(h.built).reduce((s, p) => ({ wood: s.wood + p.wood, rope: s.rope + p.rope }), { wood: 0, rope: 0 });
+    const all = plan(h).pieces.slice(h.built).reduce((s, p) => ({ wood: s.wood + p.wood, rope: s.rope + p.rope }), { wood: 0, rope: 0 });
     const lying = woods.piles.reduce((s, p) => s + (Math.hypot(p.x - h.x, p.z - h.z) < FIND ? p.logs : 0), 0) + woods.falling.length * 4;
     return { wood: all.wood - stores.wood - this.mate.logs - lying, rope: all.rope - stores.rope };
   }
@@ -323,18 +338,18 @@ export class Crew {
       stead.gain('wood', mate.logs);
       mate.logs = 0;
     }
-    if (!h) return null;
+    if (!h) return this.chores();
     // The first beam is yours to lay: until then the pegs can still be moved.
     if (!stead.lacks(h)) {
       // And so is the last piece, which makes it a home.
-      if (h.built === PIECES.length - 1) {
+      if (h.built === whole(h) - 1 && !h.kind) {
         this.say('last');
         return null;
       }
       if (h.built > 0) return { kind: 'build', home: h };
       this.say('first');
     }
-    const next = PIECES[h.built]!;
+    const next = plan(h).pieces[h.built]!;
     const wants = this.wants(h);
     const { x: yx, z: yz } = this.you.body;
     const tree = (fit: (t: Tree) => boolean, reach = FIND): Tree | null => {
@@ -368,6 +383,16 @@ export class Crew {
     return job;
   }
 
+  /** With nothing to build there is always the garden. */
+  private chores(): Job | null {
+    const { you, mate, order } = this;
+    const at = order === 'along' ? you.body : mate.body;
+    const task = this.stead.farm.tasks(at, you.body).find((t) => (this.put.get(t.id) ?? 0) < this.clock && Math.hypot(t.x - at.x, t.z - at.z) < 45);
+    return task ? { kind: 'tend', task } : null;
+  }
+  /** Chores that could not be done, for a while. */
+  private readonly put = new Map<string, number>();
+
   private wet(x: number, z: number): boolean {
     return this.world.water(x, z) - this.world.height(x, z, 1e6) > 0.4;
   }
@@ -380,7 +405,8 @@ export class Crew {
     if (job.kind === 'vine') return !woods.hangs(job.tree);
     if (job.kind === 'rope') return stores.vine < VINES_A_ROPE;
     if (job.kind === 'deliver') return this.mate.logs === 0;
-    return this.stead.lacks(job.home) !== null || job.home.built >= PIECES.length - 1;
+    if (job.kind === 'tend') return false;
+    return this.stead.lacks(job.home) !== null || job.home.built >= whole(job.home) - (job.home.kind ? 0 : 1);
   }
 
   step(dt: number, around: Around): void {
@@ -419,7 +445,8 @@ export class Crew {
       if (this.job) this.way.to = '';
     }
     // When you go off somewhere, the work is left for later.
-    if (this.job && this.order === 'along' && !this.site) this.forget();
+    if (this.job && this.job.kind !== 'tend' && this.order === 'along' && !this.site) this.forget();
+    if (this.job?.kind === 'tend' && (this.site || Math.hypot(this.job.task.x - you.body.x, this.job.task.z - you.body.z) > (this.order === 'along' ? 50 : 1e9) || this.home())) this.forget();
     const at = this.site ?? you.body;
     const m = mate.body;
     const strayed = this.job !== null && Math.hypot(m.x - at.x, m.z - at.z) > FAR_FIND + 25;
@@ -435,7 +462,7 @@ export class Crew {
     const b = mate.body;
     if (this.bother < 12 && this.seen(b.x, b.z)) return false;
     const h = this.site ?? this.home();
-    const to = h ? { ...outward(h, 0.8, 6.5), y: h.y } : you.body;
+    const to = h ? { ...outward(h, 0.8, plan(h).d + 4.1), y: h.y } : you.body;
     if (!h && (you.body.swimming || !you.body.grounded)) return false;
     const p = this.near(to.x, to.z, h ? h.turn + Math.PI : 0, this.world.height(to.x, to.z, to.y + 0.5));
     b.put(p.x, this.world.height(p.x, p.z, to.y + 1), p.z);
@@ -491,28 +518,30 @@ export class Crew {
   /** Houses are entered and left by the door. Gives the next spot on the way, or null if no wall lies between. */
   private door(x: number, z: number): { x: number; z: number } | null {
     const b = this.mate.body;
-    for (const h of this.stead.homes) {
-      if (h.built < 1 || Math.hypot(h.x - b.x, h.z - b.z) > 14) continue;
+    for (const h of this.stead.all) {
+      const { d, gate } = plan(h);
+      if (h.built < (h.kind ? 2 : 1) || Math.hypot(h.x - b.x, h.z - b.z) > 14) continue;
       const [here, there] = [within(h, b.x, b.z, 0.1), within(h, x, z, 0)];
       const p = inward(h, b.x, b.z);
       if (!here && !there) {
-        const c = around(p, inward(h, x, z));
+        const c = around(p, inward(h, x, z), h);
         if (c) return outward(h, c.x, c.z);
         continue;
       }
-      if (here === there || h.built < HAS.back) continue;
-      const inLine = Math.abs(p.x - HOUSE.door.x) < 0.3;
-      const [inner, outer] = [outward(h, HOUSE.door.x, HOUSE.d - 0.75), outward(h, HOUSE.door.x, HOUSE.d + 3.3)];
+      if (here === there || (!h.kind && h.built < HAS.back)) continue;
+      const inLine = Math.abs(p.x - gate.x) < 0.3;
+      const [inner, outer] = [outward(h, gate.x, d - 0.75), outward(h, gate.x, d + (h.kind ? 1.2 : 3.3))];
       if (here) return inLine ? outer : inner;
       // Behind or beside the house, the way goes round its corners.
-      if (p.z < HOUSE.d + 0.5) {
-        const side = (p.x < 0 ? -1 : 1) * (HOUSE.w + 1.6);
-        if (Math.abs(p.x) < HOUSE.w + 0.9) {
-          if (p.z < 0) return outward(h, side, -HOUSE.d - 1.2);
-        } else return outward(h, side, HOUSE.d + 3.3);
+      if (p.z < d + 0.5) {
+        const { w } = plan(h);
+        const side = (p.x < 0 ? -1 : 1) * (w + 1.6);
+        if (Math.abs(p.x) < w + 0.9) {
+          if (p.z < 0) return outward(h, side, -d - 1.2);
+        } else return outward(h, side, d + (h.kind ? 1.2 : 3.3));
       }
       // Outside: to the foot of the steps first, then up.
-      return inLine && p.z > HOUSE.d ? inner : outer;
+      return inLine && p.z > d ? inner : outer;
     }
     return null;
   }
@@ -704,9 +733,24 @@ export class Crew {
       this.say('haul');
       return this.forget();
     }
+    if (job.kind === 'tend') {
+      const { task } = job;
+      if (lostWay) {
+        this.put.set(task.id, this.clock + 60);
+        return this.forget();
+      }
+      if (!this.go(task.id, task.x, task.z, task.says === 'eggs' ? 0.5 : 0.95, dt)) return;
+      if (!this.face(task.x, task.z, dt)) return;
+      if (!start(task.how, task.seconds)) return;
+      task.do();
+      this.put.set(task.id, this.clock + 3);
+      this.say(task.says, 25);
+      return this.forget();
+    }
     const h = job.home;
+    const lot = plan(h);
     if (job.kind === 'deliver') {
-      const p = outward(h, HOUSE.stack.x + 0.2, HOUSE.stack.z + 2.1);
+      const p = outward(h, lot.stack.x + 0.2, lot.stack.z + 2.1);
       if (!lostWay && !this.go('stack', p.x, p.z, 1.3, dt)) return;
       if (!start('lift', 0.8)) return;
       stead.gain('wood', mate.logs);
@@ -719,7 +763,7 @@ export class Crew {
       return this.forget();
     }
     if (job.kind === 'rope') {
-      const p = outward(h, HOUSE.post.x, HOUSE.post.z);
+      const p = outward(h, lot.post.x, lot.post.z);
       if (!lostWay && !this.go('post', p.x, p.z, 0.95, dt)) return;
       if (!this.face(p.x, p.z, dt)) return;
       if (!start('twist', 1.8)) return;
@@ -730,9 +774,9 @@ export class Crew {
       return this.forget();
     }
     // Building: a place outside the wall, or in front of the steps for what goes up inside.
-    const piece = PIECES[h.built]!;
+    const piece = lot.pieces[h.built]!;
     const [px, , pz] = piece.at;
-    const stand = Math.abs(px) > 2.6 ? { x: Math.sign(px) * 3.85, z: 0.6 } : pz < -1 ? { x: 1.1, z: -3.05 } : { x: 1.5, z: 3.05 };
+    const stand = h.kind ? { x: clamp(px, -1.6, 1.6) + 1.1, z: lot.d + 0.75 } : Math.abs(px) > 2.6 ? { x: Math.sign(px) * 3.85, z: 0.6 } : pz < -1 ? { x: 1.1, z: -3.05 } : { x: 1.5, z: 3.05 };
     const at = outward(h, stand.x, stand.z);
     if (lostWay && Math.hypot(at.x - b.x, at.z - b.z) > 2) {
       // Better a fresh start, or a lift when nobody looks, than a hammer swung in the wood.
@@ -747,7 +791,7 @@ export class Crew {
     const up = stead.build(h, dt * PACE);
     mate.phase = ((stead.toil.get(h) ?? 0) / 0.43) % 1;
     if (!up) return;
-    this.say(h.built === PIECES.length ? 'done' : 'build');
+    this.say(h.kind ? 'fence' : h.built === whole(h) ? 'done' : 'build');
     this.forget();
   }
 

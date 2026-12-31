@@ -5,6 +5,7 @@ import { HOUSE } from '../game/homes.ts';
 import { Part } from './craft.ts';
 import { Figure, IDLE, type Doing } from './figure.ts';
 import { Kit, type Finish } from './kit.ts';
+import { can } from './farmModel.ts';
 import { axe, log } from './woodsModel.ts';
 
 const WOOD: Finish = { stuff: 'wood', tone: 0.85 };
@@ -37,6 +38,7 @@ export class CrewModel {
   readonly figures: Record<Who, Figure> = { juno: new Figure('juno'), tam: new Figure('tam') };
   private readonly axe: Part;
   private readonly hammer: Part;
+  private readonly can: Part;
   private readonly rule: Part;
   private readonly load = new Part(load(), 'logs on the shoulder');
   private speed = 0;
@@ -49,8 +51,9 @@ export class CrewModel {
     };
     this.axe = part(axe, 'the other axe');
     this.hammer = part(hammer, 'hammer');
+    this.can = part(can, 'the other can');
     this.rule = part(rule, 'folding rule');
-    for (const p of [this.axe, this.hammer, this.rule, this.load]) {
+    for (const p of [this.axe, this.hammer, this.can, this.rule, this.load]) {
       p.put(null);
       this.group.add(p.mesh);
       this.shadows.add(p.shadow);
@@ -68,7 +71,7 @@ export class CrewModel {
     this.figures[you.who].hide();
     const f = this.figures[mate.who];
     const b = mate.body;
-    const tools = [this.axe, this.hammer, this.rule, this.load];
+    const tools = [this.axe, this.hammer, this.can, this.rule, this.load];
     // Nobody looks out from inside a head.
     if (Math.hypot(b.x - eye.x, b.z - eye.z) > 500 || Math.hypot(b.x - eye.x, b.y + 1.55 - eye.y, b.z - eye.z) < 0.45) {
       f.hide();
@@ -87,6 +90,8 @@ export class CrewModel {
     const held = (part: Part, on: boolean, m: () => THREE.Matrix4): void => part.put(on ? m() : null);
     held(this.axe, act === 'chop', () => f.right.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI)).multiply(new THREE.Matrix4().makeTranslation(0, -0.16, 0)));
     held(this.hammer, act === 'hammer', () => f.right.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI)));
+    // The can hangs level from the hand, its spout ahead and tipped down.
+    held(this.can, act === 'water', () => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, b.yaw + Math.PI / 2, -0.5, 'YXZ')).multiply(new THREE.Matrix4().makeTranslation(0, -0.31, 0)).premultiply(new THREE.Matrix4().makeTranslation(...new THREE.Vector3().setFromMatrixPosition(f.right).toArray())));
     // The rule is held between both hands.
     held(this.rule, act === 'measure', () => {
       const [r, l] = [new THREE.Vector3().setFromMatrixPosition(f.right), new THREE.Vector3().setFromMatrixPosition(f.left)];

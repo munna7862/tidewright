@@ -117,4 +117,16 @@ export const VIEWS: Record<string, Shot> = {
   'moves-more': { x: 60, z: 624.6, at: [60, 3.75, 630], up: 1.5, fov: 40, hours: 10, people: [
     { who: 'juno', x: 57.6, z: 630, yaw: 0.4, doing: { act: 'pull', phase: 0.25 } }, { who: 'juno', x: 58.8, z: 630, yaw: 0.9, doing: { act: 'lift', phase: 0.5 } },
     { who: 'juno', x: 60, z: 630, yaw: 0.2, doing: { act: 'measure', phase: 0.2 } }, { who: 'tam', x: 61.2, z: 630, yaw: 0.6, doing: { act: 'hammer', phase: 0.6 } }, { who: 'juno', x: 62.4, z: 630, yaw: 0.6, doing: { act: 'sit' } }] },
+  'garden': { x: 66.5, z: 647.5, at: [61, 3.9, 640], up: 1.9, hours: 9.5, grown: 1, tame: true, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'garden' }] },
+  'garden-young': { x: 63.6, z: 643.6, at: [60, 3.3, 639], up: 1.7, hours: 16.5, grown: 0.4, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'garden' }] },
+  'garden-close': { x: 61.6, z: 641, at: [60.4, 3.5, 638.4], up: 1.5, hours: 9.5, grown: 1, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'garden' }] },
+  'garden-rails': { x: 66.5, z: 647.5, at: [61, 3.6, 640], up: 1.9, hours: 9.5, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 1, kind: 'garden', toil: 3 }] },
+  'yard': { x: 65.5, z: 647, at: [61, 3.6, 640], up: 1.8, hours: 9.5, tame: true, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'yard' }] },
+  'yard-close': { x: 62.6, z: 642.4, at: [61, 3.1, 640.2], up: 1.2, hours: 9.5, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'yard' }] },
+  'home-farm': { x: 72, z: 643, at: [64, 5, 628], up: 2.6, hours: 17, grown: 1, tame: true, house: { x: 70, z: 622, turn: 0.35, built: 14 }, works: [{ x: 58, z: 631, y: 0, turn: 0.35, built: 4, kind: 'garden' }, { x: 80, z: 632, y: 0, turn: 0.35, built: 4, kind: 'yard' }] },
+  'hens': { x: 62.6, z: 642.4, at: [62.2, 3.1, 639.6], up: 0.6, fov: 24, hours: 9.5, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'yard' }] },
+  'goat': { x: 66.5, z: 647.5, at: [64.4, 3.5, 644.8], up: 1.2, fov: 30, hours: 9.5, tame: true, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'garden' }] },
+  'cat': { x: 69.6, z: 624, at: [71.0, 5, 622.2], up: 1.5, fov: 40, hours: 21.5, tame: true, house: { x: 70, z: 622, turn: 0.35, built: 14 }, works: [] },
+  'tending': { x: 63.4, z: 643.6, at: [60, 3.6, 640], up: 1.7, hours: 9.5, grown: 0.55, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'garden' }],
+    people: [{ who: 'juno', x: 61.2, z: 641.2, yaw: 1.4, doing: { act: 'water', phase: 0.2 } }, { who: 'tam', x: 58.6, z: 639.9, yaw: -1.2, doing: { act: 'sow', phase: 0.3 } }] },
 };

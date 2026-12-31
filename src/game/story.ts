@@ -24,6 +24,8 @@ export interface Deed {
   below?: number;
   /** Gives way to anything else that is in reach. */
   faint?: boolean;
+  /** What Q does while this is on offer. */
+  turn?: () => void;
   /** Comes after everything else, faint things too. */
   last?: boolean;
   /** How nearly it has to be looked at, as a cosine. */

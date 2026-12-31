@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Crew, newCrew, type CrewState } from '../src/game/crew.ts';
 import { DAY_SECONDS, heavens } from '../src/game/clock.ts';
-import { DONE, outward, survey, within, type Plot } from '../src/game/homes.ts';
+import { DONE, outward, survey, whole, within, type Plot } from '../src/game/homes.ts';
 import { blockSolids, Homestead, newHomestead, type HomesteadState } from '../src/game/homestead.ts';
 import { lightSolids } from '../src/game/light.ts';
 import { lockSolids, Lock, canalWater } from '../src/game/lock.ts';
@@ -262,5 +262,39 @@ test('games from before there was a Juno find her close by, and rubbish does no 
   for (const [x, z] of [[-418, 372], [480, 488], [90, -50]] as const) {
     const isle = new Isle(x, z, newHomestead(), newCrew());
     assert.ok(isle.apart > 1 && isle.apart < 12, `${isle.apart}`);
+  }
+});
+
+test('she builds a garden and a yard around you, goes in and out by the gate, and keeps the beds', (t) => {
+  for (const kind of ['garden', 'yard'] as const) {
+    const [x, z, turn] = [61, 640, 0.35];
+    const s = survey(open, x, z, turn, [], kind);
+    assert.equal(s.why, null);
+    const isle = new Isle(x + 7, z + 9, { ...newHomestead(), axe: true, works: [{ x, z, y: s.y, turn, built: 1, kind }] });
+    const h = isle.stead.works[0]!;
+    let minutes = 0;
+    for (; minutes < 20 && h.built < whole(h) - 1; minutes += DT / 60) isle.tick();
+    t.diagnostic(`${kind}: ${h.built} pieces in ${minutes.toFixed(1)} min`);
+    assert.equal(h.built, whole(h) - 1, JSON.stringify([isle.stead.stores, isle.crew.job]));
+    for (let q = 0; q < 9000 && h.built < whole(h); q++) {
+      isle.tick();
+      if (!isle.stead.lacks(h)) isle.stead.build(h, DT);
+    }
+    assert.equal(h.built, whole(h), 'she did not gather enough for the last piece');
+    if (kind === 'yard') continue;
+    const beds = isle.stead.farm.bedsOf(h);
+    let m = 0;
+    for (; m < 6 && !beds.every((b) => b.crop && b.wet > 0); m += DT / 60) isle.tick();
+    t.diagnostic(`eight beds sown and watered in ${m.toFixed(1)} min`);
+    assert.ok(beds.every((b) => b.crop && b.wet > 0), JSON.stringify(beds));
+    assert.equal(new Set(beds.map((b) => b.crop)).size, 4, 'she sows some of everything');
+    beds.forEach((b) => (b.grown = 1));
+    for (m = 0; m < 6 && !beds.every((b) => b.grown < 1); m += DT / 60) isle.tick();
+    assert.ok(beds.every((b) => b.grown < 1), 'something was left unpicked');
+    // When you leave she comes too.
+    const you = isle.crew.you.body;
+    you.put(x + 30, height(x + 30, z), z);
+    for (let q = 0; q < 40; q += DT) isle.tick();
+    assert.ok(isle.apart < 8 || within(h, isle.crew.mate.body.x, isle.crew.mate.body.z, 1), `${isle.apart}`);
   }
 });

@@ -42,6 +42,8 @@ export class Player {
   swimming = false;
   /** Metres walked, for the sway of the head and the sound of steps. */
   stride = 0;
+  /** Above 1 after a good meal. */
+  pace = 1;
   /** The eye follows the feet a little late, which hides bumps. */
   eye: number;
   private readonly world: Footing;
@@ -93,7 +95,7 @@ export class Player {
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
     const wade = 1 - 0.55 * clamp(depth / FLOAT_DEPTH);
-    const speed = this.swimming ? SWIM * (steer.run ? 1.5 : 1) : (steer.run ? RUN : WALK) * wade;
+    const speed = this.swimming ? SWIM * (steer.run ? 1.5 : 1) : (steer.run ? RUN : WALK) * wade * this.pace;
     const tx = (-sin * f + cos * s) * speed;
     const tz = (-cos * f - sin * s) * speed;
     const grip = this.swimming ? 2.5 : this.grounded ? 11 : 1.2;

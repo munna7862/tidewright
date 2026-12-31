@@ -1,4 +1,5 @@
 import { clamp } from '../core/math.ts';
+import type { Cry } from '../game/farm.ts';
 import type { Heard, Underfoot } from './ears.ts';
 
 /**
@@ -413,6 +414,43 @@ export class Sound {
         this.tone(now + t, [[0, 240 * v], [0.05, 175 * v], [0.1, 165 * v]], 0.2 * loud, side, out, 'triangle', 0.002);
         this.burst(now + t, this.pink, 'bandpass', 760 * v, 2, 0.35 * loud, 0.018, side, out);
       }
+    }
+  }
+
+  /** The sounds of a small farm. */
+  farm(what: Cry, loud: number, side: number): void {
+    if (loud < 0.02) return;
+    const now = this.ctx.currentTime;
+    const out = this.outside;
+    const v = this.between(0.9, 1.12);
+    if (what === 'cluck') {
+      const n = 1 + Math.floor(this.between(1, 4));
+      for (let i = 0; i < n; i++) {
+        const t = now + i * this.between(0.16, 0.24);
+        const last = i === n - 1 && n > 2;
+        this.tone(t, last ? [[0, 520 * v], [0.05, 900 * v], [0.2, 610 * v]] : [[0, 610 * v], [0.03, 470 * v], [0.07, 380 * v]], 0.11 * loud, side, out, 'sawtooth', 0.004);
+        this.burst(t, this.pink, 'bandpass', 1500 * v, 3, 0.12 * loud, 0.02, side, out);
+      }
+    } else if (what === 'goat') {
+      // The voice shakes, about nine times a second.
+      const line: [number, number][] = [];
+      for (let i = 0; i <= 14; i++) line.push([i * 0.055, (410 - i * 5 + (i % 2 ? 26 : -26)) * v]);
+      this.tone(now, line, 0.13 * loud, side, out, 'sawtooth', 0.03);
+      this.burst(now, this.pink, 'bandpass', 1100 * v, 3, 0.12 * loud, 0.4, side, out);
+    } else if (what === 'meow') {
+      this.tone(now, [[0, 560 * v], [0.12, 860 * v], [0.3, 760 * v], [0.48, 500 * v]], 0.09 * loud, side, out, 'triangle', 0.04);
+    } else if (what === 'purr') {
+      // About twenty-five soft knocks a second, in and out with her breath.
+      for (let i = 0; i < 44; i++) this.burst(now + i * 0.04, this.pink, 'lowpass', i % 22 < 12 ? 190 : 150, 1.5, 0.55 * loud * Math.sin(((i % 22) / 22) * Math.PI), 0.012, side, out);
+    } else if (what === 'sizzle') {
+      for (let i = 0; i < 26; i++) this.burst(now + i * 0.05 + this.between(0, 0.04), this.pink, 'highpass', this.between(3000, 6000), 1, 0.14 * loud * (1 - i / 30), 0.02, side, out);
+    } else if (what === 'splash') {
+      this.burst(now, this.pink, 'highpass', 2600, 0.6, 0.28 * loud, 0.18, side, out);
+      for (let i = 0; i < 5; i++) this.tone(now + this.between(0, 0.3), [[0, this.between(700, 1300)], [0.04, this.between(1300, 2100)]], 0.02 * loud, side, out, 'sine', 0.004);
+    } else {
+      // Leaves pushed aside and a stalk that snaps.
+      for (let i = 0; i < 4; i++) this.burst(now + i * 0.05, this.pink, 'bandpass', this.between(1500, 3000), 1.6, 0.2 * loud, 0.03, side, out);
+      this.burst(now + 0.16, this.pink, 'bandpass', 900 * v, 4, 0.4 * loud, 0.012, side, out);
     }
   }
 

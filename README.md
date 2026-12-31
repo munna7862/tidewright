@@ -26,8 +26,8 @@ Then open the address it prints, normally http://localhost:5173.
 | Shift | Run |
 | Space | Jump |
 | E | Do the thing you are looking at; hold it for winches, gates and the barge |
-| Q | Change which wheel is in your hand |
-| B | Peg out a house; Q turns it |
+| Q | Change which wheel, seed or dish is in your hand |
+| B | Peg out something to build; B again changes what, Q turns it |
 | C | Change between Tam and Juno |
 | Tab | Map and journal |
 | Esc | Menu |
@@ -43,7 +43,9 @@ An axe stands in a chopping block on the beach. With it you can fell any oak, pi
 
 Press B to peg out a house on level ground; Q turns it and E sets the pegs. It goes up in fourteen pieces, from the ground beams to the bed and hearth, and takes 36 logs and 7 ropes. Stand near it and hold E to put up the next piece. In a finished house you can sleep through a night or a storm. When it is done you can build another somewhere else.
 
-You are not alone. Juno waves at you when you land. Walk up to her and she comes along: she measures and fells trees, carries logs, pulls down vines, twists rope and hammers on whatever house you have begun, so it goes up faster with two. Look at her and press E to ask her to wait or to come along. Press C to see the island through her eyes, while Tam, the other one, works on beside you. She sails with you too. Their names are set in one place, `NAMES` in `src/game/crew.ts`.
+Once a house stands, B also offers a garden and a hen yard. A garden has eight beds: hold E at a bed to sow it, with Q to choose carrots, cabbages, strawberries or sunflowers. Water it and it grows three times as fast; rain does the same. Hens lay a few eggs a day. After your first picking a wild goat comes to look over the fence, and a carrot or a cabbage wins her over, so that you can milk her. A cat moves in once you have slept in a house. Cook at the hearth: a hot meal makes you quicker on your feet for nine island hours.
+
+You are not alone. Juno waves at you when you land. Walk up to her and she comes along: she measures and fells trees, carries logs, pulls down vines, twists rope and hammers on whatever you have begun, so it goes up faster with two. In the garden she sows, waters and picks, and she brings in the eggs. Look at her and press E to ask her to wait or to come along. Press C to see the island through her eyes, while Tam, the other one, works on beside you. She sails with you too. Their names are set in one place, `NAMES` in `src/game/crew.ts`.
 
 A day lasts 24 minutes, and the weather changes every four or so: fair skies, grey ones, rain, fog, and now and then a storm. The journal tells you what is coming.
 

@@ -118,7 +118,7 @@ test('nobody walks under the floor or falls through it, at any stage', () => {
 test('the land says where a house can stand', () => {
   assert.equal(survey(open, 70, 622, 0, []).why, null);
   assert.match(survey(open, 40, 740, 0, []).why!, /sea/);
-  assert.match(survey(open, 70, 622, 0, [{ x: 76, z: 622, y: 0, turn: 0, built: 3 }]).why!, /other house/);
+  assert.match(survey(open, 70, 622, 0, [{ x: 76, z: 622, y: 0, turn: 0, built: 3 }]).why!, /stands here already/);
   assert.match(survey({ ...open, height: (x) => 20 + x * 0.6 }, 70, 622, 0, []).why!, /steep|way up/);
   for (const p of PLACES) assert.ok(survey(open, p.x, p.z, 0, []).why, p.name);
   for (const [x, z] of PATHS.flat()) assert.ok(survey(open, x, z, 0, []).why, `on the path at ${x},${z}`);

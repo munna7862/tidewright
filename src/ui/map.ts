@@ -67,7 +67,7 @@ export class Chart {
 
   /** Draws the chart with the places you know and an arrow where you stand. */
   draw(x: number, z: number, yaw: number, known: ReadonlySet<string>, boat: { x: number; z: number; aboard: boolean },
-    homes: readonly { x: number; z: number; built: number }[] = [], mate: { x: number; z: number; name: string } | null = null): void {
+    homes: readonly { x: number; z: number; built: number; kind?: string; turn?: number }[] = [], mate: { x: number; z: number; name: string } | null = null): void {
     this.chart ??= drawChart(this.ground);
     const c = this.canvas.getContext('2d')!;
     c.drawImage(this.chart, 0, 0);
@@ -100,6 +100,18 @@ export class Chart {
     c.stroke();
     for (const h of homes) {
       const [hx, hz] = [at(h.x), at(h.z)];
+      if (h.kind && h.kind !== 'house') {
+        c.save();
+        c.translate(hx, hz);
+        c.rotate(-(h.turn ?? 0));
+        c.strokeStyle = '#4a2d1c';
+        c.lineWidth = 1.5;
+        c.fillStyle = h.built > 0 ? (h.kind === 'yard' ? '#c9a15a' : '#5d7a35') : 'rgba(0,0,0,0)';
+        c.fillRect(-5, -4, 10, 8);
+        c.strokeRect(-5, -4, 10, 8);
+        c.restore();
+        continue;
+      }
       c.fillStyle = h.built > 0 ? '#8c3b22' : 'rgba(0,0,0,0)';
       c.strokeStyle = h.built > 0 ? '#f4ead2' : '#8c3b22';
       c.lineWidth = 1.5;

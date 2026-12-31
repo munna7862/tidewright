@@ -2,6 +2,8 @@ import { Sound } from './audio/sound.ts';
 import { clockText, heavens, nextTides } from './game/clock.ts';
 import { THUMB } from './game/input.ts';
 import { Game } from './game/game.ts';
+import { CROP_KINDS } from './game/farm.ts';
+import { survey, type HomeState } from './game/homes.ts';
 import { newBoat } from './game/boat.ts';
 import { newLock, type LockState } from './game/lock.ts';
 import { newLight } from './game/light.ts';
@@ -55,6 +57,10 @@ export interface Shot {
   people?: readonly { who: Who; x: number; z: number; y?: number; yaw: number; doing?: Partial<Doing> }[];
   /** A house: where, its turn, and how many pieces stand. With `pegs` it is only being thought of; `toil` is work done on the next piece. */
   house?: { x: number; z: number; turn: number; built: number; pegs?: boolean; toil?: number };
+  /** Gardens and yards: how far along the beds are, and whether the goat and the cat are there. */
+  works?: readonly (HomeState & { toil?: number })[];
+  grown?: number;
+  tame?: boolean;
 }
 
 const SETTINGS = 'tidewright.settings';
@@ -123,7 +129,7 @@ async function main(): Promise<void> {
 
   const touched = byTouch();
   const keys = touched ? 'Your left thumb walks, and runs if it slides far. Your right thumb looks around. Tap the words that appear to do things.'
-    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out a house, C changes to your companion, Tab opens your map and journal.';
+    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, C changes to your companion, Tab opens your map and journal.';
   note.textContent = keys;
   if (save) {
     begin.textContent = 'Go on';
@@ -169,11 +175,11 @@ async function main(): Promise<void> {
       return;
     }
     const { player, story } = game;
-    chart.draw(player.x, player.z, player.yaw, story.places, story.boat.state, game.homestead.homes, game.crew.met ? { ...game.crew.mate.body, name: NAMES[game.crew.mate.who] } : null);
+    chart.draw(player.x, player.z, player.yaw, story.places, story.boat.state, game.homestead.all, game.crew.met ? { ...game.crew.mate.body, name: NAMES[game.crew.mate.who] } : null);
     $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours, !story.dial.state.mended)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
     const { crew } = game;
     const mate = NAMES[crew.mate.who];
-    const beside = !crew.met ? `${mate} is waving at you, close by.` : crew.order === 'stay' ? (crew.site ? `${mate} stays and works on the house.` : `${mate} waits where you asked.`) : `${mate} comes along with you, and works on any house you have begun.`;
+    const beside = !crew.met ? `${mate} is waving at you, close by.` : crew.order === 'stay' ? (crew.site ? `${mate} stays and works here.` : `${mate} waits where you asked.`) : `${mate} comes along with you, and works on whatever you have begun.`;
     $('aim').replaceChildren(...[...story.aims, ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: line })));
     const load = [
       ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(' and ')} teeth`] : []),
@@ -186,6 +192,8 @@ async function main(): Promise<void> {
     if (wood) load.push(`${wood} log${wood > 1 ? 's' : ''}`);
     if (vine) load.push(vine > 1 ? `${vine} lengths of vine` : 'a length of vine');
     if (rope) load.push(`${rope} rope${rope > 1 ? 's' : ''}`);
+    const shelf = game.homestead.farm.shelf;
+    $('larder').textContent = shelf ? `In the larder: ${shelf}.` : '';
     $('carrying').textContent = load.length ? `You carry ${load.length > 1 ? `${load.slice(0, -1).join(', ')}, and ${load.at(-1)}` : load[0]}.` : '';
   };
 
@@ -224,9 +232,9 @@ async function main(): Promise<void> {
       $('t-build').hidden = !axe;
       $('t-swap').hidden = !game.crew.met || !!pegging || game.story.boat.state.aboard;
       $('t-swap').textContent = `Be ${NAMES[game.crew.mate.who]}`;
-      $('t-build').textContent = pegging ? 'Put away' : 'Build';
-      $('t-wheel').hidden = !pegging && game.story.carried.length < 2;
-      $('t-wheel').textContent = pegging ? 'Turn' : 'Other wheel';
+      $('t-build').textContent = pegging ? 'Next' : 'Build';
+      $('t-wheel').hidden = !pegging && !game.turning && game.story.carried.length < 2;
+      $('t-wheel').textContent = pegging ? 'Turn' : game.turning ? 'Other kind' : 'Other wheel';
     }, 250);
   }
   let sure = false;
@@ -345,7 +353,7 @@ async function main(): Promise<void> {
       const { x, z, turn, built, pegs, toil } = s.house;
       const h = game.homestead;
       h.homes.length = 0;
-      h.pegging = { spin: 0 };
+      h.pegging = { spin: 0, kind: 'house' };
       h.aimPegs(x + Math.sin(turn) * 6.2, z + Math.cos(turn) * 6.2, turn);
       if (h.site!.why) console.warn(h.site!.why);
       if (!pegs) {
@@ -354,6 +362,19 @@ async function main(): Promise<void> {
         h.stores.wood = 20;
         h.pegging = h.site = null;
       }
+    }
+    if (s.works) {
+      const h = game.homestead;
+      h.works.length = 0;
+      for (const { toil, ...w } of s.works) {
+        const lot = { ...w, y: survey(h.plot!, w.x, w.z, w.turn, [], w.kind).y };
+        h.works.push(lot);
+        if (toil) h.toil.set(lot, toil);
+      }
+      h.farm.goat.tame = s.tame ?? false;
+      h.farm.cat = s.tame ?? false;
+      for (const w of h.works) if (w.kind === 'garden') h.farm.bedsOf(w).forEach((b, i) => Object.assign(b, { crop: s.grown === undefined ? null : CROP_KINDS[i % 4]!, grown: s.grown ?? 0, wet: i % 3 ? 5 : 0 }));
+      for (let i = 0; i < 200; i++) h.farm.step(0.05, s.hours, 0, s.hours > 20 ? 1 : 0, []);
     }
     if (s.falling) {
       const [x, z, t] = s.falling;
