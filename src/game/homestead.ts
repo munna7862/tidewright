@@ -70,6 +70,8 @@ export class Homestead {
   /** What your hands are doing, for the picture: the tool, and how far through a stroke they are. */
   busy: { with: 'axe' | 'hands' | 'hammer' | 'can'; phase: number } | null = null;
   private hours = 0;
+  /** Seconds with a finished house and nothing else begun. */
+  private rested = 0;
   /** Work done on whatever is held, which is forgotten when you let go. */
   private work = { id: '', done: 0, fresh: false };
   private told = new Set<string>();
@@ -264,6 +266,10 @@ export class Homestead {
     this.hours = hours;
     this.farm.step(dt, hours, sky.rain, sky.night, who);
     this.quiet += dt;
+    // Somebody who comes back to a finished house hears what can come next.
+    if (!this.works.length && !this.current && this.homes.length && (this.rested += dt) > 14) {
+      this.once('next', 'There is more to build now. Press B to peg out a garden, a hen yard, a field or a cow paddock near your house, or a boat on a beach. Two logs and a rope make fishing rods at a rope post.');
+    }
     if (!this.work.fresh) {
       this.work.id = '';
       this.busy = null;
