@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { MILL } from '../src/world/layout.ts';
+import { SPINDLE } from '../src/game/mill.ts';
 import { BEDS, CROPS, DISHES, emptyLarder, Farm, FED, newFarm, WATERING, type FarmState, type Lot } from '../src/game/farm.ts';
-import { DONE, inward, outward, PLANS, whole, within, type HomeState } from '../src/game/homes.ts';
+import { DONE, fenceShape, inward, outward, PLANS, QUERN, SHED, whole, within, type HomeState } from '../src/game/homes.ts';
 import { readSave } from '../src/game/save.ts';
 import { pickDeed, type Deed } from '../src/game/story.ts';
 
 const garden = (x = 40, z = 0): HomeState => ({ x, z, y: 0, turn: 0.4, built: whole({ kind: 'garden' }), kind: 'garden' });
+const field = (x = 0, z = 60): HomeState => ({ x, z, y: 0, turn: 1.1, built: whole({ kind: 'field' }), kind: 'field' });
+const byre = (x = 0, z = -60): HomeState => ({ x, z, y: 0, turn: 2.2, built: whole({ kind: 'byre' }), kind: 'byre' });
 const yard = (x = -40, z = 0): HomeState => ({ x, z, y: 0, turn: -0.7, built: whole({ kind: 'yard' }), kind: 'yard' });
 const house = (): HomeState => ({ x: 0, z: 0, y: 0, turn: 0, built: DONE });
 
@@ -53,7 +57,7 @@ class Croft {
     (this as { clock?: number }).clock = now + hours;
   }
 }
-const bed = (h: HomeState, i: number): { x: number; z: number } => outward(h, BEDS[i]!.x, BEDS[i]!.z);
+const bed = (h: HomeState, i: number): { x: number; z: number } => outward(h, BEDS[h.kind as 'garden'][i]!.x, BEDS[h.kind as 'garden'][i]!.z);
 
 test('a bed is sown, watered and picked, and water makes it about three times as fast', () => {
   const g = garden();
@@ -95,7 +99,7 @@ test('from any path in the garden each bed can be picked out, and the seed chang
   const eye = outward(g, 0, 0);
   for (let i = 0; i < 8; i++) {
     const at = bed(g, i);
-    const from = outward(g, Math.sign(BEDS[i]!.x) * (Math.abs(BEDS[i]!.x) > 1 ? 1.63 : 0), BEDS[i]!.z);
+    const from = outward(g, Math.sign(BEDS.garden[i]!.x) * (Math.abs(BEDS.garden[i]!.x) > 1 ? 1.63 : 0), BEDS.garden[i]!.z);
     const [dx, dy, dz] = [at.x - from.x, -1.5, at.z - from.z];
     const long = Math.hypot(dx, dy, dz);
     const deed = pickDeed(c.farm.deeds(from.x, from.z), { x: from.x, y: 1.68, z: from.z }, { x: dx / long, y: dy / long, z: dz / long }, () => 0, null);
@@ -196,18 +200,69 @@ test('the hours a bed still needs are told truly, watered or not', () => {
   assert.match(c.heard.at(-1)!, /far fewer/);
 });
 
+test('a field grows its own crops, and wheat becomes flour at the quern and at the mill', () => {
+  const f = field();
+  const c = new Croft([f]);
+  c.pass(0);
+  c.do(bed(f, 0), /^Hold to sow wheat/);
+  assert.equal(c.farm.bedsOf(f)[0]!.crop, 'wheat');
+  c.farm.bedsOf(f).forEach((b) => Object.assign(b, { crop: 'wheat', grown: 1 }));
+  for (const [i, at] of BEDS.field.entries()) {
+    // From the path beside it, with no other strip in the way.
+    const p = bed(f, i);
+    c.do(p, /^Hold to pick the wheat/);
+    assert.equal(c.farm.larder.wheat, CROPS.wheat.gives * (i + 1), JSON.stringify(at));
+  }
+  const quern = outward(f, QUERN.x, QUERN.z + 0.6);
+  c.farm.larder.wheat = 4;
+  c.do(quern, /^Hold to grind wheat at the quern/);
+  assert.deepEqual([c.farm.larder.wheat, c.farm.larder.flour], [0, 2]);
+  c.farm.larder.wheat = 2;
+  const stones = { x: MILL.x + SPINDLE.x, z: MILL.z + SPINDLE.z };
+  c.do(stones, /^Look at the millstone/);
+  c.farm.mill = () => true;
+  c.do(stones, /^Hold to grind wheat at the mill/);
+  assert.deepEqual([c.farm.larder.wheat, c.farm.larder.flour], [0, 4]);
+});
+
+test('the cow and her calf keep to the paddock, go into the shed at night, and give milk each day', () => {
+  const h = byre();
+  const c = new Croft([h]);
+  c.farm.meadow = { height: () => 0, wet: () => false, push: (x, z, y, r) => fenceShape(h).push(x, z, y, r) };
+  for (let s = 0; s < 400; s += 0.05) c.farm.step(0.05, s / 60, 0, 0, []);
+  const [cow, calf] = [c.farm.beasts.find((b) => b.kind === 'cow')!, c.farm.beasts.find((b) => b.kind === 'calf')!];
+  assert.ok(within(h, cow.x, cow.z) && within(h, calf.x, calf.z));
+  assert.ok(Math.hypot(cow.x - calf.x, cow.z - calf.z) < 6);
+  c.do(cow, /^Hold to milk the cow/);
+  assert.equal(c.farm.larder.milk, 3);
+  for (let round = 0; round < 6; round++) {
+    for (let s = 0; s < 90; s += 0.05) c.farm.step(0.05, 7, 0, 1, []);
+    for (const b of [cow, calf]) {
+      const p = inward(h, b.x, b.z);
+      assert.ok(Math.abs(p.x - SHED.x) < SHED.w && p.z < SHED.z + SHED.d && b.rest > 0.8, `${b.kind} ${round}: ${p.x.toFixed(1)}, ${p.z.toFixed(1)}, ${b.rest.toFixed(1)}`);
+    }
+    let out = 0;
+    for (let s = 0; s < 150 + round * 37; s += 0.05) {
+      c.farm.step(0.05, 8, 0, 0, []);
+      if (inward(h, cow.x, cow.z).z > 0) out++;
+    }
+    assert.ok(out > 60, `the cow stayed in on morning ${round}`);
+  }
+});
+
 test('a farm comes back from a save, and an old save without one still opens', () => {
-  const [g, y] = [garden(), yard()];
-  const c = new Croft([g, y], { ...newFarm(), cat: true });
+  const [g, y, f, w] = [garden(), yard(), field(), byre()];
+  const c = new Croft([g, y, f, w], { ...newFarm(), cat: true });
   c.pass(10);
   Object.assign(c.farm.bedsOf(g)[2]!, { crop: 'cabbage', grown: 0.5, wet: 3 });
+  Object.assign(c.farm.bedsOf(f)[7]!, { crop: 'pumpkin', grown: 0.25, wet: 1 });
   c.farm.gain('egg', 3);
   const base = { version: 1, hours: 9, player: { x: 0, z: 0, y: 0, yaw: 0, pitch: 0 } };
-  const homes = { homes: [house()], works: [g, y], farm: c.farm.state };
+  const homes = { homes: [house()], works: [g, y, f, w], farm: c.farm.state };
   const back = readSave(JSON.stringify({ ...base, homestead: homes }));
   assert.ok(back, 'the save was refused');
   assert.deepEqual(back.homestead.farm, c.farm.state);
-  assert.deepEqual(back.homestead.works, [g, y]);
+  assert.deepEqual(back.homestead.works, [g, y, f, w]);
   const old = readSave(JSON.stringify({ ...base, homestead: { homes: [house()] } }))!;
   assert.deepEqual(old.homestead.farm, newFarm());
   assert.equal(old.homestead.homes.length, 1);

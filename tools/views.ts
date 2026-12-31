@@ -129,4 +129,9 @@ export const VIEWS: Record<string, Shot> = {
   'cat': { x: 69.6, z: 624, at: [71.0, 5, 622.2], up: 1.5, fov: 40, hours: 21.5, tame: true, house: { x: 70, z: 622, turn: 0.35, built: 14 }, works: [] },
   'tending': { x: 63.4, z: 643.6, at: [60, 3.6, 640], up: 1.7, hours: 9.5, grown: 0.55, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'garden' }],
     people: [{ who: 'juno', x: 61.2, z: 641.2, yaw: 1.4, doing: { act: 'water', phase: 0.2 } }, { who: 'tam', x: 58.6, z: 639.9, yaw: -1.2, doing: { act: 'sow', phase: 0.3 } }] },
+  'field': { x: 66, z: 650, at: [60, 3.9, 638], up: 2.2, hours: 9.5, grown: 1, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'field' }] },
+  'field-close': { x: 60.6, z: 641.6, at: [58, 3.2, 637.6], up: 1.6, hours: 17, grown: 1, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'field' }] },
+  'field-low': { x: 64.2, z: 640.4, at: [62, 3.0, 638], up: 1.2, hours: 9.5, grown: 0.93, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'field' }] },
+  'byre': { x: 67, z: 649, at: [60, 3.7, 639], up: 1.9, hours: 9.5, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'byre' }] },
+  'cow': { x: 64.6, z: 643.2, at: [62.6, 3.6, 640], up: 1.5, fov: 45, hours: 9.5, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'byre' }] },
 };

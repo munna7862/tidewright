@@ -158,8 +158,8 @@ export class Woods {
   }
 
   /** Takes away the stumps that a house stands on. */
-  clear(x: number, z: number): void {
-    this.near(x, z, 6, (t) => {
+  clear(x: number, z: number, reach: number): void {
+    this.near(x, z, reach, (t) => {
       if (!this.stands(t) && this.covered(t.x, t.z)) this.solids.cut(t.solid, -Infinity);
     });
     this.changes++;

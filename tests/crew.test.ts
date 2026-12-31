@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Crew, newCrew, type CrewState } from '../src/game/crew.ts';
 import { DAY_SECONDS, heavens } from '../src/game/clock.ts';
+import { BEDS, SEEDS } from '../src/game/farm.ts';
 import { DONE, outward, survey, whole, within, type Plot } from '../src/game/homes.ts';
 import { blockSolids, Homestead, newHomestead, type HomesteadState } from '../src/game/homestead.ts';
 import { lightSolids } from '../src/game/light.ts';
@@ -39,6 +40,7 @@ class Isle {
     blockSolids(this.solids, height);
     this.stead = new Homestead(plants, this.solids, stead);
     this.stead.survey(height, path);
+    this.stead.farm.meadow = { height: (x, z) => height(x, z), push: (x, z, y, r) => this.solids.push(x, z, y, r), wet: () => false };
     const { solids } = this;
     this.crew = new Crew({
       height: (a, b, y) => Math.max(height(a, b), solids.floor(a, b, y)), made: (a, b, y) => solids.floor(a, b, y) > height(a, b),
@@ -266,11 +268,11 @@ test('games from before there was a Juno find her close by, and rubbish does no 
 });
 
 test('she builds a garden and a yard around you, goes in and out by the gate, and keeps the beds', (t) => {
-  for (const kind of ['garden', 'yard'] as const) {
+  for (const kind of ['garden', 'yard', 'field', 'byre'] as const) {
     const [x, z, turn] = [61, 640, 0.35];
     const s = survey(open, x, z, turn, [], kind);
     assert.equal(s.why, null);
-    const isle = new Isle(x + 7, z + 9, { ...newHomestead(), axe: true, works: [{ x, z, y: s.y, turn, built: 1, kind }] });
+    const isle = new Isle(x + 9, z + 11, { ...newHomestead(), axe: true, works: [{ x, z, y: s.y, turn, built: 1, kind }] });
     const h = isle.stead.works[0]!;
     let minutes = 0;
     for (; minutes < 20 && h.built < whole(h) - 1; minutes += DT / 60) isle.tick();
@@ -281,13 +283,19 @@ test('she builds a garden and a yard around you, goes in and out by the gate, an
       if (!isle.stead.lacks(h)) isle.stead.build(h, DT);
     }
     assert.equal(h.built, whole(h), 'she did not gather enough for the last piece');
-    if (kind === 'yard') continue;
+    if (kind === 'byre') {
+      let m = 0;
+      for (; m < 4 && !isle.stead.farm.larder.milk; m += DT / 60) isle.tick();
+      t.diagnostic(`milked in ${m.toFixed(1)} min`);
+      assert.equal(isle.stead.farm.larder.milk, 3);
+    }
+    if (kind === 'yard' || kind === 'byre') continue;
     const beds = isle.stead.farm.bedsOf(h);
     let m = 0;
     for (; m < 6 && !beds.every((b) => b.crop && b.wet > 0); m += DT / 60) isle.tick();
     t.diagnostic(`eight beds sown and watered in ${m.toFixed(1)} min`);
     assert.ok(beds.every((b) => b.crop && b.wet > 0), JSON.stringify(beds));
-    assert.equal(new Set(beds.map((b) => b.crop)).size, 4, 'she sows some of everything');
+    assert.equal(new Set(beds.map((b) => b.crop)).size, SEEDS[kind].length, 'she sows some of everything');
     beds.forEach((b) => (b.grown = 1));
     for (m = 0; m < 6 && !beds.every((b) => b.grown < 1); m += DT / 60) isle.tick();
     assert.ok(beds.every((b) => b.grown < 1), 'something was left unpicked');
@@ -341,4 +349,33 @@ test('she finds her way between a house, a garden and a yard set as close as the
   }
   t.diagnostic(`${done} of ${all}`);
   assert.equal(done, all);
+});
+
+test('with five plots side by side she still reaches every bed and the cow', (t) => {
+  const probe = new Homestead(plants, new Solids(plants.solids), newHomestead());
+  probe.survey(height, path);
+  for (const k of [1, 3, 4]) {
+    const turn = 0.35 + k * 0.7;
+    const house = { x: 66, z: 628, y: survey(open, 66, 628, turn, []).y, turn, built: DONE };
+    const works: HomesteadState['works'] = [];
+    for (const kind of ['garden', 'yard', 'field', 'byre'] as const) {
+      const spots = Array.from({ length: 24 * 30 }, (_, i) => ({ x: 66 + Math.cos(i * 0.2618) * (8 + Math.floor(i / 24)), z: 628 + Math.sin(i * 0.2618) * (8 + Math.floor(i / 24)), turn: turn + ((i % 24) % 4) * (Math.PI / 2) }));
+      const at = spots.find((p) => !survey(probe.plot!, p.x, p.z, p.turn, [house, ...works], kind).why);
+      if (at) works.push({ ...at, y: survey(open, at.x, at.z, at.turn, [], kind).y, built: 4, kind });
+    }
+    assert.equal(works.length, 4);
+    const from = outward(house, -1.2, 8);
+    const isle = new Isle(from.x, from.z, { ...newHomestead(), homes: [house], works });
+    const { farm } = isle.stead;
+    const you = isle.crew.you.body;
+    // What you stand beside is left to you.
+    const beds = isle.stead.works.flatMap((h) => (h.kind === 'garden' || h.kind === 'field' ? farm.bedsOf(h).filter((_, i) => {
+      const p = outward(h, BEDS[h.kind as 'garden'][i]!.x, BEDS[h.kind as 'garden'][i]!.z);
+      return Math.hypot(p.x - you.x, p.z - you.z) > 3;
+    }) : []));
+    let s = 0;
+    for (; s < 330 && !(farm.larder.milk && beds.every((b) => b.crop)); s += DT) isle.tick();
+    t.diagnostic(`layout ${k}: ${beds.length} beds and the cow in ${s.toFixed(0)} s`);
+    assert.ok(farm.larder.milk && beds.every((b) => b.crop), `layout ${k}`);
+  }
 });

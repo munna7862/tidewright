@@ -2,7 +2,7 @@ import { Sound } from './audio/sound.ts';
 import { clockText, heavens, nextTides } from './game/clock.ts';
 import { THUMB } from './game/input.ts';
 import { Game } from './game/game.ts';
-import { CROP_KINDS } from './game/farm.ts';
+import { SEEDS, tilled, type Tilled } from './game/farm.ts';
 import { survey, type HomeState } from './game/homes.ts';
 import { newBoat } from './game/boat.ts';
 import { newLock, type LockState } from './game/lock.ts';
@@ -373,7 +373,7 @@ async function main(): Promise<void> {
       }
       h.farm.goat.tame = s.tame ?? false;
       h.farm.cat = s.tame ?? false;
-      for (const w of h.works) if (w.kind === 'garden') h.farm.bedsOf(w).forEach((b, i) => Object.assign(b, { crop: s.grown === undefined ? null : CROP_KINDS[i % 4]!, grown: s.grown ?? 0, wet: i % 3 ? 5 : 0 }));
+      for (const w of h.works) if (tilled(w)) h.farm.bedsOf(w).forEach((b, i) => Object.assign(b, { crop: s.grown === undefined ? null : SEEDS[w.kind as Tilled][i % SEEDS[w.kind as Tilled].length]!, grown: s.grown ?? 0, wet: i % 3 ? 5 : 0 }));
       for (let i = 0; i < 200; i++) h.farm.step(0.05, s.hours, 0, s.hours > 20 ? 1 : 0, []);
     }
     if (s.falling) {

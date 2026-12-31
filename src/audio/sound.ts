@@ -439,6 +439,12 @@ export class Sound {
       this.burst(now, this.pink, 'bandpass', 1100 * v, 3, 0.12 * loud, 0.4, side, out);
     } else if (what === 'meow') {
       this.tone(now, [[0, 560 * v], [0.12, 860 * v], [0.3, 760 * v], [0.48, 500 * v]], 0.09 * loud, side, out, 'triangle', 0.04);
+    } else if (what === 'moo') {
+      const deep = this.between(0.85, 1.2);
+      this.tone(now, [[0, 128 * deep], [0.25, 176 * deep], [0.9, 168 * deep], [1.35, 118 * deep]], 0.17 * loud, side, out, 'sawtooth', 0.12);
+      this.tone(now, [[0, 256 * deep], [0.25, 352 * deep], [0.9, 336 * deep], [1.35, 236 * deep]], 0.05 * loud, side, out, 'triangle', 0.12);
+    } else if (what === 'grind') {
+      for (let i = 0; i < 9; i++) this.burst(now + i * 0.09, this.pink, 'bandpass', 420 + 160 * Math.sin(i), 1.4, 0.4 * loud, 0.05, side, out);
     } else if (what === 'purr') {
       // About twenty-five soft knocks a second, in and out with her breath.
       for (let i = 0; i < 44; i++) this.burst(now + i * 0.04, this.pink, 'lowpass', i % 22 < 12 ? 190 : 150, 1.5, 0.55 * loud * Math.sin(((i % 22) / 22) * Math.PI), 0.012, side, out);

@@ -59,10 +59,11 @@ function readFarm(v: unknown): FarmState {
   const crop = (c: unknown): Crop | null => CROP_KINDS.find((k) => k === c) ?? null;
   return {
     larder: Object.fromEntries(Object.keys(emptyLarder()).map((k) => [k, Math.floor(number(larder[k], 0, 999, 0))])) as FarmState['larder'],
-    gardens: array(f.gardens, PLANS.garden.most).map((g) => {
-      const beds = array(record(g).beds, BEDS.length).map(record);
-      return { beds: BEDS.map((_, i) => ({ crop: crop(beds[i]?.crop), grown: number(beds[i]?.grown, 0, 1, 0), wet: number(beds[i]?.wet, 0, WATERING, 0) })) };
-    }),
+    ...Object.fromEntries((['garden', 'field'] as const).map((kind) => [`${kind}s`, array(f[`${kind}s`], PLANS[kind].most).map((g) => {
+      const beds = array(record(g).beds, BEDS[kind].length).map(record);
+      return { beds: BEDS[kind].map((_, i) => ({ crop: crop(beds[i]?.crop), grown: number(beds[i]?.grown, 0, 1, 0), wet: number(beds[i]?.wet, 0, WATERING, 0) })) };
+    })])) as Pick<FarmState, 'gardens' | 'fields'>,
+    byres: array(f.byres, PLANS.byre.most).map(record).map((b) => ({ milk: number(b.milk, 0, 99, 0) })),
     yards: array(f.yards, PLANS.yard.most).map(record).map((y) => ({ eggs: Math.floor(number(y.eggs, 0, 99, 0)), next: number(y.next, 0, 99, 0) })),
     goat: { tame: goat.tame === true, milk: number(goat.milk, 0, 99, 0) },
     cat: f.cat === true, picked: f.picked === true, fed: number(f.fed, 0, 1e7, 0),
