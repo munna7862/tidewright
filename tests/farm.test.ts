@@ -160,6 +160,8 @@ test('every dish can be cooked at the hearth, once its parts are there, and a me
   assert.match(offer().label, /^Look at/);
   for (const d of DISHES) {
     Object.assign(c.farm.larder, emptyLarder(), d.takes);
+    // What it takes may be enough for something simpler too. Q goes on to the next.
+    for (let i = 0; i < DISHES.length && !offer().label.startsWith(`Hold to cook ${d.name}`); i++) offer().turn?.();
     assert.match(offer().label, new RegExp(`^Hold to cook ${d.name}`));
     c.do(hearth, /^Hold to cook/);
     assert.ok(Object.values(c.farm.larder).every((n) => n === 0), d.name);

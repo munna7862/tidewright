@@ -427,6 +427,22 @@ export class Sound {
     }
   }
 
+  /** A float that lands, a reel that turns and a line that parts. */
+  line(what: 'plop' | 'reel' | 'snap' | 'splash', loud: number, side: number): void {
+    if (loud < 0.02) return;
+    const now = this.ctx.currentTime;
+    const out = this.outside;
+    if (what === 'plop') {
+      this.tone(now, [[0, 420], [0.05, 900], [0.09, 640]], 0.12 * loud, side, out, 'sine', 0.004);
+      this.burst(now, this.pink, 'highpass', 2200, 0.7, 0.16 * loud, 0.05, side, out);
+    } else if (what === 'reel') {
+      for (let i = 0; i < 4; i++) this.burst(now + i * 0.04, this.white, 'bandpass', this.between(2600, 3100), 9, 0.22 * loud, 0.005, side, out);
+    } else {
+      this.tone(now, [[0, 1500], [0.03, 420], [0.1, 190]], 0.22 * loud, side, out, 'triangle', 0.001);
+      this.burst(now, this.white, 'bandpass', 3400, 2, 0.4 * loud, 0.01, side, out);
+    }
+  }
+
   /** The sounds of a small farm. */
   farm(what: Cry, loud: number, side: number): void {
     if (loud < 0.02) return;

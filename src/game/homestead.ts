@@ -1,4 +1,5 @@
 import { BLOCK } from '../world/layout.ts';
+import { Angling, newAngling, ROD, type AnglingState } from './angling.ts';
 import { Farm, newFarm, type FarmState } from './farm.ts';
 import type { BuiltBoat } from './boat.ts';
 import { DONE, fenceShape, floats, HAS, homeSolids, HOUSE, KINDS, outward, plan, PLANS, survey, TOIL, whole, within, type HomeState, type Kind, type Plot, type Site } from './homes.ts';
@@ -18,9 +19,10 @@ export interface HomesteadState {
   /** Gardens, yards and whatever else is pegged out. */
   works: HomeState[];
   farm: FarmState;
+  angling?: AnglingState;
 }
 
-export const newHomestead = (): HomesteadState => ({ axe: false, stores: { wood: 0, vine: 0, rope: 0 }, woods: newWoods(), homes: [], works: [], farm: newFarm() });
+export const newHomestead = (): HomesteadState => ({ axe: false, stores: { wood: 0, vine: 0, rope: 0 }, woods: newWoods(), homes: [], works: [], farm: newFarm(), angling: newAngling() });
 
 /** How many houses one island can carry. */
 export const MOST_HOMES = PLANS.house.most;
@@ -46,6 +48,7 @@ export class Homestead {
   readonly homes: HomeState[] = [];
   readonly works: HomeState[] = [];
   readonly farm: Farm;
+  readonly angling: Angling;
   /** You are looking for a place to build: what for, and which way it is turned from facing you. */
   pegging: { spin: number; kind: Kind; /** What B showed first. */ first: Kind } | null = null;
   site: Site | null = null;
@@ -83,10 +86,12 @@ export class Homestead {
     this.farm = new Farm({
       homes: this.homes, works: this.works, labour: (id, dt, seconds, tool) => this.labour(id, dt, seconds, tool), say: (t, good) => this.say(t, good), once: (k, t) => this.once(k, t),
     }, state.farm);
+    this.angling = new Angling(state.angling);
+    this.angling.take = (n) => this.farm.gain('fish', n);
   }
 
   get state(): HomesteadState {
-    return { axe: this.axe, stores: { ...this.stores }, woods: this.woods.state, homes: this.homes.map((h) => ({ ...h })), works: this.works.map((h) => ({ ...h })), farm: this.farm.state };
+    return { axe: this.axe, stores: { ...this.stores }, woods: this.woods.state, homes: this.homes.map((h) => ({ ...h })), works: this.works.map((h) => ({ ...h })), farm: this.farm.state, angling: this.angling.state };
   }
 
   /** Tells it about the land. Until then no house can be begun. */
@@ -411,11 +416,31 @@ export class Homestead {
   }
 
   /** A post to twist rope on. `y` is where hands hold it. */
+  /** Q at a rope post has picked the rods. */
+  private rodsNext = false;
+
   private ropePost(list: Deed[], id: string, x: number, y: number, z: number): void {
     const { stores } = this;
     const enough = stores.vine >= VINES_A_ROPE;
+    const { angling } = this;
+    const rods = !angling.rods && stores.wood >= ROD.wood && stores.rope >= ROD.rope;
+    const turn = rods && enough ? { turn: () => void (this.rodsNext = !this.rodsNext) } : {};
+    if (rods && (this.rodsNext || !enough)) {
+      list.push({
+        id: `rods-${id}`, x, y, z, near: 2.3, hold: true, ...turn, label: `Hold to make two fishing rods  (${ROD.wood} wood, ${ROD.rope} rope)${enough ? '  (Q: twist rope)' : ''}`,
+        act: (dt) => {
+          if (!this.labour(`rods-${id}`, dt, TWIST * 1.6, 'hands')) return;
+          this.stores.wood -= ROD.wood;
+          this.gain('rope', -ROD.rope);
+          angling.rods = true;
+          this.woods.noises.push({ noise: 'twist', x, z });
+          this.say('Two fishing rods, one for each of you. Press F by any open water to take yours out, and F again to put it away.', true);
+        },
+      });
+      return;
+    }
     list.push({
-      id: `rope-${id}`, x, y, z, near: 2.3, hold: enough, label: enough ? `Hold to twist rope  (${stores.vine} vine${stores.rope ? `, ${stores.rope} rope` : ''})` : 'Look at the rope post',
+      id: `rope-${id}`, x, y, z, near: 2.3, hold: enough, ...turn, label: enough ? `Hold to twist rope  (${stores.vine} vine${stores.rope ? `, ${stores.rope} rope` : ''})${rods ? '  (Q: fishing rods)' : ''}` : 'Look at the rope post',
       act: (dt) => {
         if (!enough) {
           this.say(`Rope is twisted here, from two lengths of vine. ${stores.vine === 1 ? 'You have one.' : 'Vines with yellow flowers climb many of the oaks and some of the pines.'}`);
@@ -425,7 +450,7 @@ export class Homestead {
         this.stores.vine -= VINES_A_ROPE;
         this.gain('rope', 1);
         this.woods.noises.push({ noise: 'twist', x, z });
-        this.once('rope', 'A rope, and a strong one. Lashings of it hold a house frame together.');
+        this.once('rope', 'A rope, and a strong one. Lashings of it hold a house frame together, and with two logs it also makes a pair of fishing rods.');
       },
     });
   }
@@ -449,7 +474,8 @@ export class Homestead {
       list.push(`Your house stands, and the bed in it lets you sleep through a night or a storm.${none.length ? ` Press B to peg out ${none.length > 1 ? `${none.slice(0, -1).join(', ')} or ${none.at(-1)}` : none[0]}.` : ''}`);
     }
     if (!h && this.homes.length && !this.afloat('skiff') && !this.afloat('cutter')) list.push('A boat can be built too. Stand on a beach and press B to peg out a rowing boat or a cutter.');
-    list.push(...this.farm.aims);
+    if (!this.angling.rods) list.push(`Two logs and a rope make a pair of fishing rods at any rope post.`);
+    list.push(...this.farm.aims, ...this.angling.aims);
     return list;
   }
 

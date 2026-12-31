@@ -1,7 +1,9 @@
+import * as THREE from 'three';
 import { Sound } from './audio/sound.ts';
 import { clockText, heavens, nextTides } from './game/clock.ts';
 import { THUMB } from './game/input.ts';
 import { Game } from './game/game.ts';
+import { FISH_KINDS, type Angling, type Catch } from './game/angling.ts';
 import { SEEDS, tilled, type Tilled } from './game/farm.ts';
 import { survey, type HomeState } from './game/homes.ts';
 import { newBoat, type BuiltBoat } from './game/boat.ts';
@@ -11,6 +13,7 @@ import { isQuality, QUALITY, type QualityName } from './game/quality.ts';
 import { dropSave, loadSave } from './game/save.ts';
 import { forecast, type WeatherName } from './game/weather.ts';
 import { Figure, IDLE, type Doing, type Who } from './gfx/figure.ts';
+import { FishModel } from './gfx/fishModel.ts';
 import { NAMES } from './game/crew.ts';
 import { Hud, plain } from './ui/hud.ts';
 import { Chart } from './ui/map.ts';
@@ -63,6 +66,10 @@ export interface Shot {
   works?: readonly (HomeState & { toil?: number })[];
   grown?: number;
   tame?: boolean;
+  /** A rod in your hands, at this moment of fishing. With `mate`, somebody fishes beside you. */
+  rod?: { phase: Angling['phase']; t: number; tension?: number; dip?: number; fish?: Catch; float?: readonly [number, number]; mate?: { x: number; z: number; yaw: number; float: readonly [number, number]; fish?: Catch } };
+  /** All the kinds of fish in a row before you, half of them at a time. */
+  fishes?: 0 | 1;
 }
 
 const SETTINGS = 'tidewright.settings';
@@ -229,10 +236,13 @@ async function main(): Promise<void> {
     };
     game.input.asKey($('t-build'), 'KeyB');
     game.input.asKey($('t-swap'), 'KeyC');
+    game.input.asKey($('t-rod'), 'KeyF');
     setInterval(() => {
       const { pegging, axe } = game.homestead;
       $('t-build').hidden = !axe;
       $('t-swap').hidden = !game.crew.met || !!pegging || game.story.boat.state.aboard;
+      $('t-rod').hidden = !game.homestead.angling.rods || !!pegging;
+      $('t-rod').textContent = game.homestead.angling.out ? 'Rod away' : 'Fish';
       $('t-swap').textContent = `Be ${NAMES[game.crew.mate.who]}`;
       $('t-build').textContent = !pegging ? 'Build' : game.homestead.following ? 'Next' : 'Put away';
       $('t-wheel').hidden = !pegging && !game.turning && game.story.carried.length < 2;
@@ -318,6 +328,7 @@ async function main(): Promise<void> {
   }, 400);
 
   const sitters: Record<Who, Figure>[] = [];
+  const row: FishModel[] = [];
   const shoot = (s: Shot): void => {
     const cam = game.engine.camera;
     game.hours = s.hours;
@@ -413,6 +424,33 @@ async function main(): Promise<void> {
       game.engine.builtShadows.add(f.shadow);
       f.stand(0, p.x, p.y ?? game.ground.height(p.x, p.z), p.z, p.yaw, { ...IDLE, ...p.doing });
     });
+    if (s.rod) {
+      const { rod } = s;
+      const { homestead: { angling }, crew } = game;
+      cam.updateMatrixWorld();
+      const at = ([fx, fz]: readonly [number, number]): { x: number; y: number; z: number } => ({ x: fx, y: heavens(s.hours).sea, z: fz });
+      Object.assign(angling, { out: true, phase: rod.phase, t: rod.t, tension: rod.tension ?? 0, dip: rod.dip ?? 0, fish: rod.fish ?? null });
+      if (rod.float) Object.assign(angling.float, at(rod.float));
+      if (rod.mate) {
+        const { mate } = crew;
+        mate.body.put(rod.mate.x, game.ground.height(rod.mate.x, rod.mate.z), rod.mate.z);
+        mate.body.yaw = rod.mate.yaw;
+        mate.act = 'fish';
+        Object.assign(angling.mate, { fishing: true, float: at(rod.mate.float), show: rod.mate.fish ? 2 : 0, fish: rod.mate.fish ?? null });
+        game.crewModel.update(0, crew, cam.position, null);
+      }
+      game.rodModel.update(0, angling, cam, crew, game.crewModel);
+    }
+    row.forEach((f) => f.put(null, null));
+    if (s.fishes !== undefined) {
+      cam.updateMatrixWorld();
+      FISH_KINDS.slice(s.fishes * 6, s.fishes * 6 + 6).forEach((kind, i) => {
+        const f = (row[i] ??= new FishModel());
+        game.engine.built.add(f.mesh);
+        const long = kind === 'conger' ? 0.95 : 0.62;
+        f.put(kind, new THREE.Matrix4().makeScale(long, long, long).setPosition(-0.98 + (i % 3) * 0.7 - (kind === 'conger' ? 0.15 : 0), 0.33 - Math.floor(i / 3) * 0.62, -1.5).premultiply(cam.matrixWorld));
+      });
+    }
     if (s.chopping !== undefined) {
       cam.updateMatrixWorld();
       game.homestead.busy = { with: 'axe', phase: s.chopping };

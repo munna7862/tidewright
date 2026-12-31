@@ -143,4 +143,11 @@ export const VIEWS: Record<string, Shot> = {
   'cutter-sail': { x: 78, z: 816, at: [82, 3.4, 800], up: 2.6, hours: 17, weather: 'breezy', boat: { x: 82, z: 800, turn: 0.4, speed: 8, kind: 'cutter' } },
   'cutter-helm': { x: 79.1, z: 798.8, at: [100, 3.4, 807], up: 1.9, hours: 10.5, weather: 'breezy', boat: { x: 82, z: 800, turn: 0.4, speed: 6, kind: 'cutter' } },
   'fleet': { x: 58, z: 716, at: [66, 1, 722], up: 2.4, hours: 9.5, moored: [{ x: 66, z: 726, turn: 1.57, kind: 'skiff' }, { x: 74, z: 716, turn: 1.8, kind: 'cutter' }] },
+  'fish-one': { x: 49, z: 690, up: 2, yaw: 3.14, pitch: -0.05, hours: 9.5, fishes: 0 },
+  'fish-two': { x: 49, z: 690, up: 2, yaw: 3.14, pitch: -0.05, hours: 9.5, fishes: 1 },
+  'rod': { x: 40, z: 684, up: 1.65, yaw: 3.4, pitch: -0.12, hours: 9.5, rod: { phase: 'idle', t: 0 } },
+  'rod-wait': { x: 40, z: 684, up: 1.65, yaw: 3.4, pitch: -0.12, hours: 9.5, rod: { phase: 'wait', t: 3, float: [44, 699], mate: { x: 37.6, z: 685.5, yaw: 3.3, float: [38, 700] } } },
+  'rod-fight': { x: 40, z: 684, up: 1.65, yaw: 3.4, pitch: -0.12, hours: 18.6, rod: { phase: 'fight', t: 3, tension: 0.7, float: [43, 696] } },
+  'rod-catch': { x: 40, z: 684, up: 1.65, yaw: 3.4, pitch: -0.02, hours: 9.5, rod: { phase: 'landed', t: 1.6, fish: { kind: 'mackerel', kg: 0.7 }, float: [43, 696] } },
+  'rod-juno': { x: 41.5, z: 687, at: [37.9, 4.1, 685.9], up: 1.8, hours: 17.5, rod: { phase: 'idle', t: 0, mate: { x: 37.6, z: 685.5, yaw: 3.3, float: [38, 700], fish: { kind: 'bass', kg: 1.8 } } } },
 };

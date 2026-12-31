@@ -57,10 +57,13 @@ class Isle {
     return Math.max(fresh > y ? fresh : -Infinity, y < 2.5 ? sea : -Infinity);
   }
 
+  /** You fish, wherever there is water ahead. */
+  waters: ((a: { x: number; z: number; yaw: number }) => boolean) | null = null;
+
   tick(steer = still): void {
     this.hours += (DT * 24) / DAY_SECONDS;
     this.crew.you.body.step(DT, steer);
-    this.crew.step(DT, { hours: this.hours, water: (x, z) => this.water(x, z), seat: null });
+    this.crew.step(DT, { hours: this.hours, water: (x, z) => this.water(x, z), seat: null, waters: this.waters });
     this.stead.step(DT, this.hours, [this.crew.you.body, this.crew.mate.body]);
     if (this.crew.mate.body.swimming) this.swam += DT;
     for (const t of [...this.crew.tell.splice(0), ...this.stead.tell.splice(0)]) this.heard.push(t.text);
@@ -389,4 +392,27 @@ test('on the beach she helps with a boat, and finds something else to do when it
   assert.equal(isle.stead.launched.length, 1, JSON.stringify([isle.stead.stores, isle.crew.job]));
   for (let i = 0; i < 40; i += DT) isle.tick();
   assert.ok(isle.apart < 8, `${isle.apart}`);
+});
+
+test('she casts a line beside you, comes along when you walk on, and stops when you do', () => {
+  const isle = new Isle(30, 672);
+  const { you, mate } = isle.crew;
+  isle.waters = (a) => { const [x, z] = [a.x - Math.sin(a.yaw) * 16, a.z - Math.cos(a.yaw) * 16]; return isle.water(x, z) - height(x, z) > 0.4; };
+  let z = 672;
+  while (height(30, z) > heavens(9).sea + 0.4) z += 0.5;
+  you.body.put(30, height(30, z), z);
+  you.body.yaw = Math.PI;
+  for (let s = 0; s < 14; s += DT) isle.tick();
+  assert.equal(mate.act, 'fish');
+  assert.ok(isle.apart > 1 && isle.apart < 5);
+  for (const yaw of [Math.PI / 2, -Math.PI / 2]) {
+    you.body.yaw = yaw;
+    for (let s = 0; s < 6; s += DT) isle.tick({ ...still, forward: 1 });
+    you.body.yaw = Math.PI;
+    for (let s = 0; s < 16; s += DT) isle.tick();
+    assert.ok(isle.apart < 9, `${isle.apart.toFixed(1)} m behind`);
+  }
+  isle.waters = null;
+  for (let s = 0; s < 3; s += DT) isle.tick();
+  assert.notEqual(mate.act, 'fish');
 });
