@@ -43,7 +43,7 @@ export interface Make {
 }
 export const MAKES: Record<BuiltBoat | 'dinghy', Make> = {
   dinghy: { name: 'boat', long: 5.2, wide: 1.86, draught: 0.38, seat: { back: 1.55, eye: 1.5 }, bench: { x: -0.55, z: 0.46, y: 0.26 }, floor: -0.18, row: 3.1, sail: [2, 9.5], helm: 1, lean: 0.2 },
-  skiff: { name: 'rowing boat', long: 4.2, wide: 1.56, draught: 0.24, seat: { back: 0.35, eye: 1.32 }, bench: { x: -1.42, z: 0, y: 0.24 }, floor: -0.1, row: 4.4, sail: null, helm: 1.45, lean: 0 },
+  skiff: { name: 'rowing boat', long: 4.2, wide: 1.56, draught: 0.24, seat: { back: 0.35, eye: 1.32 }, bench: { x: 1.02, z: 0, y: 0.24 }, floor: -0.1, row: 4.4, sail: null, helm: 1.45, lean: 0 },
   cutter: { name: 'cutter', long: 8.6, wide: 2.8, draught: 0.66, seat: { back: 3.15, eye: 1.95 }, bench: { x: -1.75, z: 0.85, y: 0.42 }, floor: 0.04, row: 2, sail: [3.2, 14.5], helm: 0.8, lean: 0.13 },
 };
 export const HULL = MAKES.dinghy;
@@ -107,6 +107,12 @@ export class Boat {
     return Math.max(0, Math.min(this.make.long / 2 - Math.abs(along), this.make.wide / 2 - Math.abs(across)));
   }
 
+  /** The water at a spot without its waves: the tide, or whatever stands in the canal. */
+  private static level(w: Waters, x: number, z: number): number {
+    const canal = x > LOCK.pool.x0 - 10 && x < LOCK.cut.x1 + 6 && Math.abs(z - LOCK.z) < 9;
+    return canal ? Math.max(w.sea, w.water(x, z)) : w.sea;
+  }
+
   /** Metres of water to spare under the shallowest part of her. Below zero she touches something. */
   room(w: Waters, x: number, z: number, turn: number): number {
     const [c, s] = [Math.cos(turn), Math.sin(turn)];
@@ -116,9 +122,10 @@ export class Boat {
       const [along, across] = [(a * long) / 2, (b * wide) / 2];
       const px = x + along * c - across * s;
       const pz = z + along * s + across * c;
-      least = Math.min(least, w.sea - w.ground(px, pz) - draught);
+      const level = Boat.level(w, px, pz);
+      least = Math.min(least, level - w.ground(px, pz) - draught);
       // Feet can step over a low thing, and a hull cannot: so she asks from below the water.
-      const [qx, qz] = w.push(px, pz, w.sea - KEEL, 0.12);
+      const [qx, qz] = w.push(px, pz, level - KEEL, 0.12);
       const pushed = Math.hypot(qx - px, qz - pz);
       if (pushed > 0.001) least = Math.min(least, -1 - pushed);
       for (const o of w.others ?? []) {
@@ -197,7 +204,7 @@ export class Boat {
       this.slip = null;
       this.launching = false;
     }
-    else if (ahead < -0.05 || !s.aboard) {
+    else if (ahead < -0.05 || !s.aboard || this.launching) {
       this.speed = 0;
       this.shove(dt, this.launching ? 2.4 : s.aboard ? 1.1 : 0.5, w);
       return;
@@ -245,9 +252,11 @@ export class Boat {
   ride(dt: number, w: Waters): void {
     const { x, z, turn } = this.state;
     const [c, s] = [Math.cos(turn), Math.sin(turn)];
-    const at = (along: number, across: number): number =>
-      Math.max(w.water(x + along * c - across * s, z + along * s + across * c), w.ground(x, z) + 0.2);
-    const { long, wide, lean: tender } = this.make;
+    const { long, wide, draught, lean: tender } = this.make;
+    const at = (along: number, across: number): number => {
+      const [px, pz] = [x + along * c - across * s, z + along * s + across * c];
+      return Math.max(w.water(px, pz), w.ground(px, pz) + draught);
+    };
     const [l, b] = [long * 0.365, wide * 0.43];
     const [bow, stern, port, starboard] = [at(l, 0), at(-l, 0), at(0, -b), at(0, b)];
     const off = wrapAngle(turn - (w.wind.angle + Math.PI));
@@ -295,12 +304,13 @@ export class Boat {
       for (const more of [0.7, 1.4, 2.2]) {
         const [px, pz] = [x + Math.cos(a) * (edge + more), z + Math.sin(a) * (edge + more)];
         const y = floor(px, pz);
-        if (y < w.sea + 0.12 || y > w.sea + 3.6) continue;
+        const level = Boat.level(w, px, pz);
+        if (y < level + 0.12 || y > level + 3.6) continue;
         const [qx, qz] = w.push(px, pz, y, 0.32);
         if (Math.hypot(qx - px, qz - pz) > 0.01) continue;
         // Level enough to stand on.
         if (Math.abs(floor(px + 0.4, pz) - y) > 0.4 || Math.abs(floor(px, pz + 0.4) - y) > 0.4) continue;
-        const cost = more + Math.abs(y - w.sea) * 0.2;
+        const cost = more + Math.abs(y - level) * 0.2;
         if (cost < score) [best, score] = [{ x: px, y, z: pz }, cost];
       }
     }

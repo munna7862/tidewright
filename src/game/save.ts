@@ -141,7 +141,8 @@ export function readSave(text: string | null): Save | null {
   const fleet = array(record(raw.fleet).boats, 5).map(record)
     .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), turn: number(p.turn, -100, 100, 0), kind: BUILT_BOATS.find((k) => k === p.kind), aboard: p.aboard === true, known: true }))
     .filter((p): p is typeof p & { kind: BuiltBoat } => !!p.kind && !Number.isNaN(p.x + p.z));
-  const mine = Math.floor(number(record(raw.fleet).mine, 0, fleet.length, 0));
+  const picked = record(array(record(raw.fleet).boats, 5)[Math.floor(number(record(raw.fleet).mine, 0, 5, 0)) - 1]);
+  const mine = fleet.findIndex((p) => p.x === picked.x && p.z === picked.z && p.kind === picked.kind) + 1;
   // Nobody sits in two boats.
   fleet.forEach((p, i) => (p.aboard &&= i + 1 === mine));
   const has = (list: unknown, t: Thing): boolean => Array.isArray(list) && list.includes(t);

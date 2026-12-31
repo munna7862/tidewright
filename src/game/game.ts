@@ -287,6 +287,10 @@ export class Game {
       const { boat } = this.story;
       this.crew.step(dt, { hours: this.hours, water: (x, z) => this.waterAt(x, z), seat: boat.state.aboard ? boat.bench() : null });
       this.homestead.step(dt, this.hours, [this.player, this.crew.mate.body], { rain: this.mood.air.rain, night: G.uNight.value });
+      for (const n of this.homestead.launched.splice(0)) {
+        this.story.launch(n.kind, n.x, n.z, n.turn);
+        this.sound?.launch();
+      }
       for (const f of this.flocks) f.step(dt, this.player.x, this.player.z);
       this.listen(dt);
     }
@@ -350,10 +354,6 @@ export class Game {
     const { boat, boats } = this.story;
     if (!boat.state.aboard) this.seated = false;
     for (const b of boats) if (!b.state.aboard) b.step(dt, STILL, this.seas());
-    for (const n of this.homestead.launched.splice(0)) {
-      this.story.launch(n.kind, n.x, n.z, n.turn);
-      this.sound?.launch();
-    }
   }
 
   /** You sit at the tiller, and the boat carries you. */

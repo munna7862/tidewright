@@ -100,7 +100,7 @@ export class Story {
     this.light = new Light(save?.light);
     this.lock = new Lock(save?.lock);
     this.boats = [new Boat(save?.boat), ...(save?.fleet.boats ?? []).map((b) => new Boat(b))];
-    this.mine = save?.fleet.mine ?? 0;
+    this.mine = this.ringing = save?.fleet.mine ?? 0;
     this.dial = new Dial(save?.dial);
     this.beam = save?.beam ?? false;
     this.last = this.awake ? 0 : 7;
@@ -122,9 +122,19 @@ export class Story {
 
   /** A boat that you have just finished. She finds her own way down the beach. */
   launch(kind: BuiltBoat, x: number, z: number, turn: number): void {
-    this.boats.push(new Boat({ x, z, turn, kind, aboard: false, known: true }));
-    this.mine = this.boats.length - 1;
-    this.boat.launching = true;
+    const b = new Boat({ x, z, turn, kind, aboard: false, known: true });
+    b.launching = true;
+    this.boats.push(b);
+    // She is the one the bells call now, and yours, unless you are out in another.
+    this.ringing = this.boats.length - 1;
+    if (!this.boat.state.aboard) this.mine = this.ringing;
+  }
+
+  /** What to call a boat, when there may be several of a kind. */
+  private title(b: Boat): string {
+    const same = this.boats.filter((q) => q.state.kind === b.state.kind);
+    const i = same.indexOf(b);
+    return i === 0 ? b.make.name : `${['', 'second', 'third'][i] ?? 'last'} ${b.make.name}`;
   }
 
   get inHand(): number | null {
@@ -441,9 +451,9 @@ export class Story {
     this.boats.forEach((b, i) => {
       const { x, z } = b.state;
       list.push({
-        id: i ? `board-${i}` : 'board', x, y: b.y + 0.4, z, near: b.make.long * 0.5 + 1.6, tall: 5, label: `Climb into the ${b.make.name}`,
+        id: i ? `board-${i}` : 'board', x, y: b.y + 0.4, z, near: b.make.long * 0.5 + 1.6, tall: 5, label: `Climb into the ${this.title(b)}`,
         act: () => {
-          this.mine = i;
+          this.mine = this.ringing = i;
           b.state.aboard = true;
           if (!b.make.sail) this.say(this.rowed ? 'The oars drop into their pins.' : 'Forward rows, left and right turn her, and back slows her. She needs no wind, floats in a hand of water, and fits under any bridge.');
           else this.say(this.sailed ? `The sail${b.state.kind ? 's go' : ' goes'} up with a rattle.` : 'Forward fills the sail. Left and right steer, and back slows her. She will not sail straight into the wind, so then the oars come out.');
@@ -463,7 +473,7 @@ export class Story {
     for (const b of BERTHS) {
       if (Math.hypot(called.state.x - b.x, called.state.z - b.z) < 4 && this.boats.length < 2) continue;
       list.push({
-        id: `bell-${b.id}`, ...(next === called ? {} : { turn: () => void this.ringing++ }), x: b.bell.x + 0.3, y: (b.id === 'landing' ? JETTY.y : QUAY.y) + 1.4, z: b.bell.z, near: 2.4, label: `Ring for the ${called.make.name}${next === called ? '' : `  (Q: ${next === this.boats[0] ? 'the first boat' : next.make.name})`}`,
+        id: `bell-${b.id}`, ...(next === called ? {} : { turn: () => void this.ringing++ }), x: b.bell.x + 0.3, y: (b.id === 'landing' ? JETTY.y : QUAY.y) + 1.4, z: b.bell.z, near: 2.4, label: `Ring for the ${this.title(called)}${next === called ? '' : `  (Q: ${next === this.boats[0] ? 'the first boat' : this.title(next)})`}`,
         act: () => {
           called.call(b, this.boats);
           called.state.known = true;

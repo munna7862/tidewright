@@ -316,3 +316,31 @@ test('boats do not sail through each other, and all of them are kept in a saved 
   assert.deepEqual(readSave(JSON.stringify(base))!.fleet, { boats: [], mine: 0 });
   assert.deepEqual(readSave(JSON.stringify({ ...base, fleet: { boats: [{ x: 1, z: 1, turn: 0, kind: 'raft' }], mine: 4 } }))!.fleet, { boats: [], mine: 0 });
 });
+
+test('a boat finished while you are out sailing leaves you in the one you sail', () => {
+  const s = new Story(null);
+  s.boat.state.aboard = true;
+  s.launch('skiff', 24, 676, 0);
+  assert.equal(s.boat, s.boats[0]);
+  assert.ok(s.boat.state.aboard && s.boats[1]!.launching);
+  s.boat.leave();
+  s.launch('skiff', 24, 676, 0);
+  assert.equal(s.boat, s.boats[2]);
+  const labels = s.deeds().filter((d) => d.id.startsWith('board')).map((d) => d.label);
+  assert.deepEqual(labels, ['Climb into the boat', 'Climb into the rowing boat', 'Climb into the second rowing boat']);
+  assert.ok(s.deeds().some((d) => d.label.startsWith('Ring for the second rowing boat')), 'the bell calls the newest');
+});
+
+test('she goes on down the beach when you climb in on the way, and keeps her keel out of the sand', () => {
+  const s = new Story(null);
+  s.launch('cutter', 24, 672, 2);
+  const w = waters(0);
+  for (let i = 0; i < 20; i++) s.boat.step(DT, steer(0), w);
+  s.boat.state.aboard = true;
+  let q = 0;
+  for (; q < 60 && s.boat.room(w, s.boat.state.x, s.boat.state.z, s.boat.state.turn) < 0; q += DT) {
+    s.boat.step(DT, steer(1), w);
+    if (q > 1) assert.ok(s.boat.y > land(s.boat.state.x, s.boat.state.z) + 0.35, `${s.boat.y} over ${land(s.boat.state.x, s.boat.state.z)}`);
+  }
+  assert.ok(q < 60);
+});

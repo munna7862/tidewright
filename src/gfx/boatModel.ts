@@ -367,17 +367,17 @@ export class BoatModel {
     pennant.put(this.place.multiply(this.m.makeRotationY(-blows + 0.12 * Math.sin(time * 6) + 0.06 * Math.sin(time * 14.3))));
   }
 
-  /** The oars swing while she is rowed, and lie along her sides when nobody rows. */
+  /** The blades go aft through the water and forward through the air while she is rowed, and lie along her sides when nobody rows. */
   private pull(boat: Boat, time: number): void {
     const dt = Math.min(0.1, Math.max(0, time - this.last));
     this.last = time;
     const at = boat.state.aboard;
     if (at && boat.rowing) this.stroke += dt * 4.2;
-    const [swing, dip] = boat.rowing ? [Math.cos(this.stroke) * 0.55, Math.sin(this.stroke) * 0.16] : [0.12, 0.13];
+    const [swing, dip] = boat.rowing ? [Math.cos(this.stroke) * 0.55, Math.sin(this.stroke) * 0.15] : [0.12, -0.13];
     this.oars.forEach((o, i) => {
       const s = i ? 1 : -1;
       this.place.copy(this.pose);
-      if (at) this.place.multiply(this.m.makeTranslation(0.12, 0.47, s * 0.76)).multiply(this.m.makeRotationFromEuler(this.euler.set(s > 0 ? 0.2 - dip : -(0.2 - dip), (s > 0 ? 0 : Math.PI) + s * swing, 0, 'YXZ')));
+      if (at) this.place.multiply(this.m.makeTranslation(0.12, 0.47, s * 0.76)).multiply(this.m.makeRotationFromEuler(this.euler.set(0.2 + dip, s > 0 ? swing : Math.PI - swing, 0, 'YXZ')));
       else this.place.multiply(this.m.makeTranslation(-0.3, 0.24, s * 0.42)).multiply(this.m.makeRotationY(Math.PI / 2));
       o.put(this.place);
     });
