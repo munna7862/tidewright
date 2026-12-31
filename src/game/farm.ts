@@ -80,10 +80,14 @@ export interface Task {
   seconds: number;
   /** What there is to say about it. */
   says: 'sow' | 'water' | 'pick' | 'eggs';
-  do(): void;
+  /** True when there was still something to do. */
+  do(): boolean;
 }
 
 export type Cry = 'cluck' | 'goat' | 'purr' | 'meow' | 'splash' | 'dig' | 'pluck' | 'sizzle';
+
+/** A hen inside her house, whom nobody sees. */
+export const roosting = (b: Beast): boolean => b.kind === 'hen' && b.rest > 0.7;
 
 const HENS = 4;
 const LAY = 7;
@@ -127,6 +131,7 @@ export class Farm {
   /** Which seed and which dish are in hand. */
   private seed = 0;
   private dish = 0;
+  private meals = 0;
   private hours = -1;
   private readonly lot: Lot;
   meadow: Meadow = { height: () => 0, push: (x, z) => [x, z], wet: () => false };
@@ -181,9 +186,9 @@ export class Farm {
     this.quiet = 0;
   }
 
-  /** You have slept in a house. A cat notices such things. */
-  slept(): void {
-    if (this.cat) return;
+  /** You have slept here. A cat notices such things, and she likes the first house best. */
+  slept(h: HomeState): void {
+    if (this.cat || h !== this.lot.homes.find((q) => q.built >= whole(q))) return;
     this.cat = true;
     this.lot.say('A grey cat sits by the hearth, as if the house had always been hers.', true);
   }
@@ -255,13 +260,26 @@ export class Farm {
       if (h) {
         const lot = plan(h);
         const fence = outward(h, -1.6, lot.d + 1.0);
-        const b = want(100) ?? put('goat', 100, this.goat.tame ? outward(h, 1.5, lot.d + 2.5) : outward(h, -9, 7), h.y + 1);
         const round = (x: number, z: number): boolean => Math.hypot(x - h.x, z - h.z) < 16 && !m.wet(x, z) && !this.lot.homes.some((q) => within(q, x, z, 0.4)) && !this.lot.works.some((q) => within(q, x, z, 0.3));
+        // She comes in from open ground in front of the garden, from where the way to the fence is clear.
+        const open = (): { x: number; z: number } => {
+          for (const far of [9, 7, 5, 3]) for (const a of [-0.7, 0.7, -0.3, 0.3, -1.1, 1.1, 0]) {
+            const [x, z] = [-1.6 + Math.sin(a) * far, lot.d + 1 + Math.cos(a) * far];
+            const clear = [0.25, 0.5, 0.75, 1].every((t) => {
+              const p = outward(h, -1.6 + (x + 1.6) * t, lot.d + 1 + (z - lot.d - 1) * t);
+              const [px, pz] = m.push(p.x, p.z, m.height(p.x, p.z, h.y + 1), 0.5);
+              return round(p.x, p.z) && Math.hypot(px - p.x, pz - p.z) < 0.01;
+            });
+            if (clear) return outward(h, x, z);
+          }
+          return fence;
+        };
+        const b = want(100) ?? put('goat', 100, this.goat.tame ? fence : open(), h.y + 1);
         act(b, {
           ...base, allows: round, sleepy: dark && this.goat.tame, goal: this.goat.tame ? null : { ...fence, near: 0.8 },
           spot: (u, v) => ({ x: h.x + Math.cos(u * 6.283) * (5 + 8 * v), z: h.z + Math.sin(u * 6.283) * (5 + 8 * v) }),
         });
-        if (Math.hypot(b.x - h.x, b.z - h.z) > 30) Object.assign(b, outward(h, 1.5, lot.d + 2.5));
+        if (Math.hypot(b.x - h.x, b.z - h.z) > 30) Object.assign(b, fence);
       }
     }
     if (this.cat && house) {
@@ -344,8 +362,9 @@ export class Farm {
         },
       };
     }
-    const left = ((1 - b.grown) * CROPS[b.crop!].hours) / (b.wet > 0 ? 1 : DRY);
-    return { ...base, faint: true, label: `The ${name} ${b.grown < 0.3 ? 'have just come up' : b.grown < 0.75 ? 'are growing well' : 'are nearly ready'}`, act: () => this.lot.say(`About ${Math.max(1, Math.round(left))} more hours. A sleep in your house passes the time.`) };
+    const short = (1 - b.grown) * CROPS[b.crop!].hours;
+    const left = short <= b.wet ? short : b.wet + (short - b.wet) / DRY;
+    return { ...base, faint: true, label: `The ${name} ${b.grown < 0.3 ? 'have just come up' : b.grown < 0.75 ? 'are growing well' : 'are nearly ready'}`, act: () => this.lot.say(`About ${Math.max(1, Math.round(left))} more hours${short > b.wet ? ', or far fewer if you keep it watered' : ''}. A sleep in your house passes the time.`) };
   }
 
   /** What can be done from here. */
@@ -367,7 +386,7 @@ export class Farm {
         },
       });
     }
-    for (const b of this.beasts) if (Math.hypot(b.x - x, b.z - z) < 3.5) list.push(this.beastDeed(b));
+    for (const b of this.beasts) if (Math.hypot(b.x - x, b.z - z) < 3.5 && !roosting(b)) list.push(this.beastDeed(b));
     for (const h of this.lot.homes) if (h.built >= HAS.inside && within(h, x, z)) list.push(...this.hearth(h));
     return list;
   }
@@ -416,7 +435,8 @@ export class Farm {
 
   private hearth(h: HomeState): Deed[] {
     const ready = DISHES.filter((d) => this.can(d));
-    const at = { id: 'cook', ...outward(h, HOUSE.hearth.x - 0.3, HOUSE.hearth.z), y: h.y + 0.7, near: 2.6, aim: 0.8 };
+    // Each meal is a new press.
+    const at = { id: `cook-${this.meals}`, ...outward(h, HOUSE.hearth.x - 0.3, HOUSE.hearth.z), y: h.y + 0.7, near: 2.6, aim: 0.8 };
     if (!ready.length) {
       return [{ ...at, faint: true, label: 'Look at the hearth', act: () => this.lot.say(`Three carrots roast well over this fire, and two eggs make an omelette. ${this.done('garden').length ? '' : 'A garden would help. Press B outside to peg one out.'}`.trim()) }];
     }
@@ -432,6 +452,7 @@ export class Farm {
         const first = !this.cooked.has(d.id);
         this.cooked.add(d.id);
         this.fed = this.hours + FED;
+        this.meals++;
         this.lot.say(`${d.says}${first ? ` That is dish ${this.cooked.size} of ${DISHES.length}.` : ''} You feel quick on your feet.`, true);
       },
     }];
@@ -452,11 +473,12 @@ export class Farm {
         list.push({
           id: `bed-${i}-${need}`, ...p, seconds: need === 'water' ? 1.4 : 1.2, says: need, how: need === 'pick' ? 'lift' : need,
           do: () => {
-            if (!same()) return;
+            if (!same()) return false;
             if (need === 'sow') this.sow(b, this.wanted());
             else if (need === 'water') b.wet = WATERING;
             else this.pick(b);
             this.noises.push({ noise: need === 'sow' ? 'dig' : need === 'water' ? 'splash' : 'pluck', ...p });
+            return true;
           },
         });
       });
@@ -466,8 +488,10 @@ export class Farm {
       const p = outward(h, COOP.x, COOP.z + COOP.d + 0.7);
       if (n.eggs >= 3 && free(p) && Math.hypot(h.x - at.x, h.z - at.z) < 70) {
         list.push({ id: 'eggs', ...p, seconds: 1.2, how: 'lift', says: 'eggs', do: () => {
+          if (!n.eggs) return false;
           this.gain('egg', n.eggs);
           n.eggs = 0;
+          return true;
         } });
       }
     }

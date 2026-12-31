@@ -358,6 +358,12 @@ export class HomeModel {
       p.bad.put(site?.why ? m : null);
     }
     for (const h of stead.homes) this.show(this.views.find((v) => v.home === h) ?? this.view(h), dt, eye, people, (stead.toil.get(h) ?? 0) / TOIL);
+    for (const v of this.views.filter((q) => !stead.homes.includes(q.home))) {
+      this.settle(v);
+      this.drop(v.body);
+      this.drop(v.door);
+      this.views.splice(this.views.indexOf(v), 1);
+    }
     this.yard(stead);
     const near = [...stead.homes].sort((a, b) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(b.x - eye.x, b.z - eye.z));
     const four = (v: THREE.Vector4, h: HomeState | undefined): void => {
@@ -423,12 +429,15 @@ export class HomeModel {
 
   private settle(v: View): void {
     if (!v.rising) return;
-    const { part } = v.rising;
+    this.drop(v.rising.part);
+    v.rising = null;
+  }
+
+  private drop(part: Part): void {
     this.group.remove(part.mesh);
     this.shadows.remove(part.shadow);
     part.mesh.geometry.dispose();
     part.material.dispose();
-    v.rising = null;
   }
 
   /** The rope post, and as much wood as there is. */

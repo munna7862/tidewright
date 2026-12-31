@@ -152,7 +152,7 @@ test('every dish can be cooked at the hearth, once its parts are there, and a me
   const c = new Croft([]);
   c.pass(1);
   const hearth = { x: 0.6, z: 0 };
-  const offer = (): Deed => c.farm.deeds(hearth.x, hearth.z).find((d) => d.id === 'cook')!;
+  const offer = (): Deed => c.farm.deeds(hearth.x, hearth.z).find((d) => d.id.startsWith('cook'))!;
   assert.match(offer().label, /^Look at/);
   for (const d of DISHES) {
     Object.assign(c.farm.larder, emptyLarder(), d.takes);
@@ -162,6 +162,38 @@ test('every dish can be cooked at the hearth, once its parts are there, and a me
     assert.equal(c.farm.fed, 1 + FED);
   }
   assert.equal(c.farm.cooked.size, DISHES.length);
+});
+
+test('the goat never starts inside a house, and a roosting hen is left in peace', () => {
+  for (let k = 0; k < 24; k++) {
+    const g = garden(0, 0);
+    const c = new Croft([g], { ...newFarm(), picked: true });
+    const near = outward(g, Math.sin(k / 3.8) * 10, Math.cos(k / 3.8) * 10);
+    Object.assign(c.lot.homes[0]!, { ...near, turn: k });
+    for (let s = 0; s < 40; s += 0.05) {
+      c.farm.step(0.05, 3, 0, 0, []);
+      const goat = c.farm.beasts[0]!;
+      assert.ok(!within(c.lot.homes[0]!, goat.x, goat.z), `house ${k}`);
+    }
+  }
+  const y = yard();
+  const c = new Croft([y]);
+  for (let s = 0; s < 90; s += 0.05) c.farm.step(0.05, 30, 0, 1, []);
+  for (const b of c.farm.beasts) assert.ok(!c.farm.deeds(b.x, b.z).some((d) => /hen/.test(d.label)));
+});
+
+test('the hours a bed still needs are told truly, watered or not', () => {
+  const g = garden();
+  const c = new Croft([g]);
+  c.pass(0);
+  const b = c.farm.bedsOf(g)[0]!;
+  Object.assign(b, { crop: 'sunflower', grown: 0, wet: 0.5 });
+  c.do(bed(g, 0), /sunflowers have just come up/);
+  const told = Number(/About (\d+)/.exec(c.heard.at(-1)!)![1]);
+  let took = 0;
+  for (; b.grown < 1; took++) c.pass(1);
+  assert.ok(Math.abs(told - took) < 3, `${told} told, ${took} taken`);
+  assert.match(c.heard.at(-1)!, /far fewer/);
 });
 
 test('a farm comes back from a save, and an old save without one still opens', () => {

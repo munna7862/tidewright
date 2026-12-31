@@ -22,7 +22,7 @@ import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
 import type { Cry } from './farm.ts';
 import type { Noise } from './woods.ts';
-import { roofed } from './homes.ts';
+import { roofed, within } from './homes.ts';
 import { blockSolids, Homestead } from './homestead.ts';
 import { Flock } from './flock.ts';
 import { Input } from './input.ts';
@@ -436,7 +436,7 @@ export class Game {
       goRound(this.player, story.swing);
       story.swing = 0;
     }
-    this.watcher?.tally(this.homestead.quiet < 14 ? this.homestead.tally : null);
+    this.watcher?.tally(Math.min(this.homestead.quiet, this.homestead.farm.quiet) < 14 ? this.homestead.tally : null);
     const told = [...story.tell.splice(0), ...this.homestead.tell.splice(0)];
     this.reading -= dt;
     // A companion waits until other words have been read.
@@ -475,7 +475,8 @@ export class Game {
       this.hours = Math.max(this.hours, homestead.wake);
       this.mood = new Mood(this.hours);
       this.crew.wake(this.crew.home(), this.hours % 24 < 12);
-      this.homestead.farm.slept();
+      const bed = homestead.homes.find((h) => within(h, this.player.x, this.player.z));
+      if (bed) homestead.farm.slept(bed);
       this.store();
     }
     if (this.nap < 1.9) return;

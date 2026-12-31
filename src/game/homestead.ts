@@ -46,7 +46,7 @@ export class Homestead {
   readonly works: HomeState[] = [];
   readonly farm: Farm;
   /** You are looking for a place to build: what for, and which way it is turned from facing you. */
-  pegging: { spin: number; kind: Kind } | null = null;
+  pegging: { spin: number; kind: Kind; /** What B showed first. */ first: Kind } | null = null;
   site: Site | null = null;
   /** Set when somebody lies down: the hour to wake at. */
   wake: number | null = null;
@@ -139,18 +139,28 @@ export class Homestead {
     return this.homes.some((h) => h.built >= DONE) ? open : open.filter((k) => k === 'house');
   }
 
+  /** What B goes on to while the pegs are out, if anything. */
+  get following(): Kind | undefined {
+    const { offers, pegging } = this;
+    if (!pegging) return undefined;
+    // Round through all of them, until the one it began with would come again.
+    const next = offers[(offers.indexOf(pegging.kind) + 1) % offers.length];
+    return next === pegging.first ? undefined : next;
+  }
+
   /** Takes out the pegs and string; pressed again it goes on to the next plan, and after the last it puts them away. */
   peg(): void {
     const { offers } = this;
     const { current } = this;
     if (this.pegging) {
-      const next = offers[offers.indexOf(this.pegging.kind) + 1];
+      const next = this.following;
       this.pegging = next ? { ...this.pegging, kind: next } : null;
     } else if (current && current.built > 0) this.say(`Your ${plan(current).name} is waiting to be finished first. The map shows where.`);
     else if (!offers.length) this.say('Skerrow has as much built on it as it can carry.');
     else {
       // Whatever you have none of yet comes first.
-      this.pegging = { spin: 0, kind: offers.find((k) => this.many(k) === 0) ?? offers[0]! };
+      const first = offers.find((k) => this.many(k) === 0) ?? offers[0]!;
+      this.pegging = { spin: 0, kind: first, first };
       this.once('peg', 'Look for level ground. Walk about to move the pegs, and turn them until the way in looks the way you like.');
     }
   }
@@ -246,7 +256,7 @@ export class Homestead {
     const { site, pegging } = this;
     if (!pegging || !site) return null;
     const { name } = PLANS[pegging.kind];
-    const next = this.offers[this.offers.indexOf(pegging.kind) + 1];
+    const next = this.following;
     const keys = `(Q turns, B ${next ? `goes on to a ${PLANS[next].name}` : 'puts the pegs away'})`;
     return {
       id: 'peg', x: site.x, y: site.y, z: site.z, near: 9,

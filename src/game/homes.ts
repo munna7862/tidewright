@@ -96,7 +96,7 @@ export interface Plan {
 const piece = (id: string, name: string, wood: number, rope: number, at: readonly [number, number, number]): Piece => ({ id, name, wood, rope, at });
 export const PLANS: Record<Kind, Plan> = {
   house: {
-    name: 'house', w: HOUSE.w, d: HOUSE.d, front: 1.2, steep: 1.75, most: 12, gate: { x: HOUSE.door.x, half: HOUSE.door.half }, post: HOUSE.post, stack: HOUSE.stack, pieces: PIECES,
+    name: 'house', w: HOUSE.w, d: HOUSE.d, front: 2.6, steep: 1.75, most: 12, gate: { x: HOUSE.door.x, half: HOUSE.door.half }, post: HOUSE.post, stack: HOUSE.stack, pieces: PIECES,
     done: 'The fire takes, and smoke goes up over Skerrow. This house is yours. Press B to peg out a garden or a hen yard beside it.',
   },
   garden: {
@@ -165,11 +165,11 @@ const NEEDED: readonly { x: number; z: number; r: number }[] = [
 ];
 
 type Placed = { x: number; z: number; turn: number; kind?: Kind };
-/** Whether two plots lie too close together: no straight line passes between them. */
+/** Whether two plots lie too close together for two people to pass between them. */
 function touch(a: Placed, b: Placed): boolean {
   const corners = (h: Placed): { x: number; z: number }[] => {
     const { w, d, front } = plan(h);
-    return [[-w, -d], [w, -d], [w, d + front], [-w, d + front]].map(([x, z]) => outward(h, x! + Math.sign(x!) * 0.55, z! + Math.sign(z!) * 0.55));
+    return [[-w, -d], [w, -d], [w, d + front], [-w, d + front]].map(([x, z]) => outward(h, x! + Math.sign(x!) * 0.95, z! + Math.sign(z!) * 0.95));
   };
   const [p, q] = [corners(a), corners(b)];
   return [a.turn, a.turn + Math.PI / 2, b.turn, b.turn + Math.PI / 2].every((t) => {

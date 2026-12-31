@@ -12,7 +12,7 @@ import { dropSave, loadSave } from './game/save.ts';
 import { forecast, type WeatherName } from './game/weather.ts';
 import { Figure, IDLE, type Doing, type Who } from './gfx/figure.ts';
 import { NAMES } from './game/crew.ts';
-import { Hud } from './ui/hud.ts';
+import { Hud, plain } from './ui/hud.ts';
 import { Chart } from './ui/map.ts';
 import { loadTerrain } from './world/load.ts';
 
@@ -180,7 +180,7 @@ async function main(): Promise<void> {
     const { crew } = game;
     const mate = NAMES[crew.mate.who];
     const beside = !crew.met ? `${mate} is waving at you, close by.` : crew.order === 'stay' ? (crew.site ? `${mate} stays and works here.` : `${mate} waits where you asked.`) : `${mate} comes along with you, and works on whatever you have begun.`;
-    $('aim').replaceChildren(...[...story.aims, ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: line })));
+    $('aim').replaceChildren(...[...story.aims, ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: plain(line) })));
     const load = [
       ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(' and ')} teeth`] : []),
       ...(story.bag.includes('oil') ? ['a can of lamp oil'] : []),
@@ -232,7 +232,7 @@ async function main(): Promise<void> {
       $('t-build').hidden = !axe;
       $('t-swap').hidden = !game.crew.met || !!pegging || game.story.boat.state.aboard;
       $('t-swap').textContent = `Be ${NAMES[game.crew.mate.who]}`;
-      $('t-build').textContent = pegging ? 'Next' : 'Build';
+      $('t-build').textContent = !pegging ? 'Build' : game.homestead.following ? 'Next' : 'Put away';
       $('t-wheel').hidden = !pegging && !game.turning && game.story.carried.length < 2;
       $('t-wheel').textContent = pegging ? 'Turn' : game.turning ? 'Other kind' : 'Other wheel';
     }, 250);
@@ -353,7 +353,7 @@ async function main(): Promise<void> {
       const { x, z, turn, built, pegs, toil } = s.house;
       const h = game.homestead;
       h.homes.length = 0;
-      h.pegging = { spin: 0, kind: 'house' };
+      h.pegging = { spin: 0, kind: 'house', first: 'house' };
       h.aimPegs(x + Math.sin(turn) * 6.2, z + Math.cos(turn) * 6.2, turn);
       if (h.site!.why) console.warn(h.site!.why);
       if (!pegs) {

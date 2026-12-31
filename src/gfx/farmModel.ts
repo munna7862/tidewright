@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/math.ts';
 import { hash2, makeRng } from '../core/noise.ts';
-import { BEDS, CROP_KINDS, type Crop } from '../game/farm.ts';
+import { BEDS, CROP_KINDS, roosting, type Crop } from '../game/farm.ts';
 import { COOP, inward, outward, plan, TOIL, type HomeState } from '../game/homes.ts';
 import type { Homestead } from '../game/homestead.ts';
 import { HALF, WORLD_SIZE } from '../world/layout.ts';
@@ -229,10 +229,14 @@ export class FarmModel {
   update(dt: number, stead: Homestead, camera: THREE.Camera): void {
     const eye = camera.position;
     for (const h of stead.works) this.show(h, (stead.toil.get(h) ?? 0) / TOIL, eye);
-    for (const v of this.views) if (!stead.works.includes(v.h)) v.body.put(null);
+    for (const v of this.views.filter((q) => !stead.works.includes(q.h))) {
+      this.settle(v);
+      this.drop(v.body);
+      this.views.splice(this.views.indexOf(v), 1);
+    }
     this.paint(stead.works);
     const { farm } = stead;
-    for (const herd of this.herds) herd.set(farm.beasts.filter((b) => !(b.kind === 'hen' && b.rest > 0.7 && G.uNight.value > 0.55)), eye);
+    for (const herd of this.herds) herd.set(farm.beasts.filter((b) => !roosting(b)), eye);
     this.last -= dt;
     if (this.last <= 0 || dt === 0) {
       this.last = 0.25;
@@ -274,12 +278,15 @@ export class FarmModel {
 
   private settle(v: View): void {
     if (!v.rising) return;
-    const { part } = v.rising;
+    this.drop(v.rising.part);
+    v.rising = null;
+  }
+
+  private drop(part: Part): void {
     this.group.remove(part.mesh);
     this.shadows.remove(part.shadow);
     part.mesh.geometry.dispose();
     part.material.dispose();
-    v.rising = null;
   }
 
   /** Bare earth inside the fences. The ground shader draws it, as it draws the paths. */
@@ -316,7 +323,7 @@ export class FarmModel {
     const beds: { x: number; z: number; turn: number; w: number; d: number; wet: number }[] = [];
     const plants = Object.fromEntries(CROP_KINDS.map((c) => [c, [] as Plant[]])) as Record<Crop, Plant[]>;
     for (const h of stead.works) {
-      if (Math.hypot(h.x - eye.x, h.z - eye.z) > 170) continue;
+      if (Math.hypot(h.x - eye.x, h.z - eye.z) > 120) continue;
       const seed = Math.abs(Math.round(h.x * 7 + h.z * 13));
       if (h.kind === 'garden' && h.built >= 3) {
         farm.bedsOf(h).forEach((b, i) => {
@@ -332,7 +339,7 @@ export class FarmModel {
         });
       }
     }
-    for (const c of CROP_KINDS) this.rows[c].set(plants[c]);
+    for (const c of CROP_KINDS) this.rows[c].set(plants[c], eye);
     this.beds.set(beds);
   }
 

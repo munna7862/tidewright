@@ -386,6 +386,8 @@ export class Crew {
   /** With nothing to build there is always the garden. */
   private chores(): Job | null {
     const { you, mate, order } = this;
+    // She comes in to sit with you, unless she was asked to stay.
+    if (order === 'along' && this.home()) return null;
     const at = order === 'along' ? you.body : mate.body;
     const task = this.stead.farm.tasks(at, you.body).find((t) => (this.put.get(t.id) ?? 0) < this.clock && Math.hypot(t.x - at.x, t.z - at.z) < 45);
     return task ? { kind: 'tend', task } : null;
@@ -446,8 +448,8 @@ export class Crew {
     }
     // When you go off somewhere, the work is left for later.
     if (this.job && this.job.kind !== 'tend' && this.order === 'along' && !this.site) this.forget();
-    if (this.job?.kind === 'tend' && (this.site || Math.hypot(this.job.task.x - you.body.x, this.job.task.z - you.body.z) > (this.order === 'along' ? 50 : 1e9) || this.home())) this.forget();
-    const at = this.site ?? you.body;
+    if (this.job?.kind === 'tend' && (this.site || Math.hypot(this.job.task.x - you.body.x, this.job.task.z - you.body.z) > (this.order === 'along' ? 50 : 1e9) || (this.order === 'along' && this.home()))) this.forget();
+    const at = this.site ?? (this.job?.kind === 'tend' ? this.job.task : you.body);
     const m = mate.body;
     const strayed = this.job !== null && Math.hypot(m.x - at.x, m.z - at.z) > FAR_FIND + 25;
     this.bother = m.swimming || strayed || this.way.tries > 7 ? this.bother + dt : Math.max(0, this.bother - dt * 0.2);
@@ -461,7 +463,9 @@ export class Crew {
     const { you, mate } = this;
     const b = mate.body;
     if (this.bother < 12 && this.seen(b.x, b.z)) return false;
-    const h = this.site ?? this.home();
+    // Whoever was asked to stay is put down at the nearest plot, not beside you.
+    const far = (q: HomeState): number => Math.hypot(q.x - b.x, q.z - b.z);
+    const h = this.site ?? (this.order === 'stay' ? [...this.stead.all].sort((p, q) => far(p) - far(q))[0] ?? null : this.home());
     const to = h ? { ...outward(h, 0.8, plan(h).d + 4.1), y: h.y } : you.body;
     if (!h && (you.body.swimming || !you.body.grounded)) return false;
     const p = this.near(to.x, to.z, h ? h.turn + Math.PI : 0, this.world.height(to.x, to.z, to.y + 0.5));
@@ -742,9 +746,8 @@ export class Crew {
       if (!this.go(task.id, task.x, task.z, task.says === 'eggs' ? 0.5 : 0.95, dt)) return;
       if (!this.face(task.x, task.z, dt)) return;
       if (!start(task.how, task.seconds)) return;
-      task.do();
       this.put.set(task.id, this.clock + 3);
-      this.say(task.says, 25);
+      if (task.do()) this.say(task.says, 25);
       return this.forget();
     }
     const h = job.home;

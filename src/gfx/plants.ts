@@ -189,6 +189,9 @@ const FRAGMENT = /* glsl */ `in vec3 vPos,vNormal,vColour,vRest; in float vThin,
 void main(){ vec3 n=normalize(vNormal),v=normalize(uCamPos-vPos); if(dot(n,v)<0.&&vThin>.5) n=-n; Surface s; float a=vnoise3(vRest*90.); s.albedo=vColour*(.82+.36*a); s.normal=n; s.rough=.58; gGloss=.55; s.metal=0.; s.thin=.55*vThin; s.ao=mix(.45,1.,smoothstep(-.02,.16,vHigh)); s.glow=vec3(0.); soak(s,uWet*.6); o=vec4(shade(s,vPos,v,keyShade(vPos+n*.02,n,gl_FragCoord.xy)),1.); }`;
 const SHADOW = 'layout(location=0) out vec4 o; void main(){ o=vec4(1.); }';
 
+/** Metres within which small things throw shadows. */
+export const SHADED = 45;
+
 export interface Plant { x: number; z: number; turn: number; size: number; grown: number; seed: number }
 
 /** All the plants of one kind that are near. */
@@ -198,6 +201,7 @@ export class Rows {
   private readonly at: THREE.InstancedBufferAttribute;
   private readonly how: THREE.InstancedBufferAttribute;
   private readonly geometry: THREE.InstancedBufferGeometry;
+  private readonly near: THREE.InstancedBufferGeometry;
   private readonly room: number;
 
   constructor(crop: Crop, room: number) {
@@ -208,13 +212,19 @@ export class Rows {
     g.setAttribute('iAt', (this.at = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4)));
     g.setAttribute('iHow', (this.how = new THREE.InstancedBufferAttribute(new Float32Array(room * 2), 2)));
     this.mesh = new THREE.Mesh(g, makeMaterial({ name: crop, vertex: VERTEX, fragment: FRAGMENT, params: { side: THREE.DoubleSide } }));
-    this.shadow = new THREE.Mesh(g, makeMaterial({ name: `${crop} shadow`, vertex: VERTEX, fragment: SHADOW, params: { side: THREE.DoubleSide } }));
+    // Only what stands near throws a shadow. The near ones come first in the list.
+    const h = this.near = new THREE.InstancedBufferGeometry();
+    Object.assign(h.attributes, g.attributes);
+    h.setIndex(g.index);
+    this.shadow = new THREE.Mesh(h, makeMaterial({ name: `${crop} shadow`, vertex: VERTEX, fragment: SHADOW, params: { side: THREE.DoubleSide } }));
     this.mesh.frustumCulled = this.shadow.frustumCulled = false;
-    this.set([]);
+    this.set([], { x: 0, z: 0 });
   }
 
-  set(list: readonly Plant[]): void {
+  set(list: readonly Plant[], eye: { x: number; z: number }): void {
+    const close = (p: Plant): boolean => Math.hypot(p.x - eye.x, p.z - eye.z) < SHADED;
     const n = Math.min(list.length, this.room);
+    list = [...list.filter(close), ...list.filter((p) => !close(p))];
     for (let i = 0; i < n; i++) {
       const p = list[i]!;
       this.at.setXYZW(i, p.x, p.z, p.turn, p.size);
@@ -222,7 +232,9 @@ export class Rows {
     }
     this.at.needsUpdate = this.how.needsUpdate = true;
     this.geometry.instanceCount = n;
-    this.mesh.visible = this.shadow.visible = n > 0;
+    this.near.instanceCount = Math.min(n, list.filter(close).length);
+    this.mesh.visible = n > 0;
+    this.shadow.visible = this.near.instanceCount > 0;
   }
 }
 

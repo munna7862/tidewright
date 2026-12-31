@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { smoothstep } from '../core/math.ts';
 import type { Beast, Species } from '../game/beasts.ts';
 import { makeMaterial } from './globals.ts';
+import { SHADED } from './plants.ts';
 import { egg, limb, mesh, smax, smin, type Field3, type P3 } from './solid.ts';
 
 /** What a corner of the skin is. */
@@ -136,6 +137,7 @@ export class Herd {
   readonly shadow: THREE.Mesh;
   readonly kind: Species;
   private readonly geometry: THREE.InstancedBufferGeometry;
+  private readonly near: THREE.InstancedBufferGeometry;
   private readonly at: THREE.InstancedBufferAttribute;
   private readonly how: THREE.InstancedBufferAttribute;
   private readonly more: THREE.InstancedBufferAttribute;
@@ -156,7 +158,10 @@ export class Herd {
     g.setAttribute('iHow', (this.how = live(4)));
     g.setAttribute('iMore', (this.more = live(4)));
     this.mesh = new THREE.Mesh(g, makeMaterial({ name: kind, vertex: vertex(kind), fragment: fragment(kind) }));
-    this.shadow = new THREE.Mesh(g, makeMaterial({ name: `${kind} shadow`, vertex: vertex(kind), fragment: 'layout(location=0) out vec4 o; void main(){ o=vec4(1.); }' }));
+    const h = this.near = new THREE.InstancedBufferGeometry();
+    Object.assign(h.attributes, g.attributes);
+    h.setIndex(g.index);
+    this.shadow = new THREE.Mesh(h, makeMaterial({ name: `${kind} shadow`, vertex: vertex(kind), fragment: 'layout(location=0) out vec4 o; void main(){ o=vec4(1.); }' }));
     this.mesh.frustumCulled = this.shadow.frustumCulled = false;
     this.set([], { x: 0, z: 0 });
   }
@@ -164,8 +169,9 @@ export class Herd {
   /** `eye` is where to look for what is near enough to draw. */
   set(all: readonly Beast[], eye: { x: number; z: number }): void {
     let i = 0;
-    for (const b of all) {
-      if (b.kind !== this.kind || i >= this.room || Math.hypot(b.x - eye.x, b.z - eye.z) > 160) continue;
+    const away = (b: Beast): number => Math.hypot(b.x - eye.x, b.z - eye.z);
+    const mine = all.filter((b) => b.kind === this.kind && away(b) < (b.kind === 'goat' ? 160 : 90)).sort((a, b) => away(a) - away(b)).slice(0, this.room);
+    for (const b of mine) {
       this.at.setXYZW(i, b.x, b.y, b.z, b.yaw);
       this.how.setXYZW(i, b.gait, smoothstep(0, 1.2, b.speed), b.head, b.pitch);
       // A head turns towards whoever is close.
@@ -178,6 +184,8 @@ export class Herd {
     }
     this.at.needsUpdate = this.how.needsUpdate = this.more.needsUpdate = true;
     this.geometry.instanceCount = i;
-    this.mesh.visible = this.shadow.visible = i > 0;
+    this.near.instanceCount = mine.filter((b) => away(b) < SHADED).length;
+    this.mesh.visible = i > 0;
+    this.shadow.visible = this.near.instanceCount > 0;
   }
 }

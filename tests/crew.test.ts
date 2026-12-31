@@ -298,3 +298,47 @@ test('she builds a garden and a yard around you, goes in and out by the gate, an
     assert.ok(isle.apart < 8 || within(h, isle.crew.mate.body.x, isle.crew.mate.body.z, 1), `${isle.apart}`);
   }
 });
+
+test('asked to stay she keeps the garden while you are far away or indoors', () => {
+  const [x, z, turn] = [61, 640, 0.35];
+  const s = survey(open, x, z, turn, [], 'garden');
+  const isle = new Isle(x + 5, z + 7, { ...newHomestead(), homes: plot(70, 622, 0.35, DONE), works: [{ x, z, y: s.y, turn, built: 4, kind: 'garden' }] });
+  const h = isle.stead.works[0]!;
+  isle.crew.order = 'stay';
+  const you = isle.crew.you.body;
+  you.put(-300, height(-300, 480), 480);
+  for (let q = 0; q < 60; q += DT) isle.tick();
+  assert.ok(isle.apart > 250, 'she was carried off');
+  assert.ok(isle.stead.farm.bedsOf(h).every((b) => b.crop && b.wet > 0));
+  isle.stead.farm.bedsOf(h).forEach((b) => (b.grown = 1));
+  you.put(70, isle.stead.homes[0]!.y, 622);
+  for (let q = 0; q < 60; q += DT) isle.tick();
+  assert.ok(isle.stead.farm.bedsOf(h).every((b) => b.grown < 1), 'she stood still while you were indoors');
+});
+
+test('she finds her way between a house, a garden and a yard set as close as they may be', (t) => {
+  let done = 0;
+  let all = 0;
+  for (let k = 0; k < 6; k++) {
+    const turn = 0.35 + k * 0.5;
+    const house = { x: 70, z: 622, y: survey(open, 70, 622, turn, []).y, turn, built: DONE };
+    const works: HomesteadState['works'] = [];
+    for (const [kind, side] of [['garden', 1], ['yard', -1]] as const) {
+      for (let far = 6; far < 16; far += 0.2) {
+        const p = outward(house, side * far, 0);
+        const q = survey(open, p.x, p.z, turn, [house, ...works], kind);
+        if (q.why?.startsWith('Too close')) continue;
+        works.push({ x: p.x, z: p.z, y: q.y, turn, built: 4, kind });
+        break;
+      }
+    }
+    const at = outward(house, 0, 12);
+    const isle = new Isle(at.x, at.z, { ...newHomestead(), homes: [house], works });
+    const g = isle.stead.works.find((w) => w.kind === 'garden')!;
+    for (let q = 0; q < 110; q += DT) isle.tick();
+    all++;
+    if (isle.stead.farm.bedsOf(g).every((b) => b.crop)) done++;
+  }
+  t.diagnostic(`${done} of ${all}`);
+  assert.equal(done, all);
+});
