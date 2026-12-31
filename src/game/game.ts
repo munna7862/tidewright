@@ -391,7 +391,7 @@ export class Game {
     const w = this.seas();
     const spot = boat.ashore(w, (x, z) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, 99)));
     return {
-      id: 'leave', x: 0, y: 0, z: 0, near: 0, label: spot ? 'Step ashore' : 'Slip over the side',
+      id: 'leave', x: spot?.x ?? 0, y: 0, z: spot?.z ?? 0, near: 0, label: spot ? 'Step ashore' : 'Slip over the side',
       act: () => {
         boat.leave();
         const { x, z, turn } = boat.state;
@@ -434,7 +434,14 @@ export class Game {
   private reach(): Deed | null {
     const { boat } = this.story;
     const { angling: rod } = this.homestead;
-    if (boat.state.aboard && (rod.busy || (rod.out && Math.abs(boat.speed) < 1.2))) return rod.deed(this.angler, this.pools());
+    if (boat.state.aboard && rod.busy) return rod.deed(this.angler, this.pools());
+    if (boat.state.aboard && rod.out && Math.abs(boat.speed) < 1.2) {
+      // The shore you look at comes before the water beside it.
+      const out = this.leave();
+      const { x, z, yaw } = this.player;
+      const ashore = out.label === 'Step ashore' && Math.abs(wrapAngle(Math.atan2(x - out.x, z - out.z) - yaw)) < 0.8;
+      return ashore ? out : rod.deed(this.angler, this.pools()) ?? out;
+    }
     if (boat.state.aboard) {
       const deed = Math.abs(boat.speed) < 2.6 ? this.leave() : null;
       return deed && (deed.label === 'Step ashore' || Math.abs(boat.speed) < 0.25) ? deed : null;
@@ -446,7 +453,7 @@ export class Game {
     if (rod.busy) return rod.deed(this.angler, this.pools());
     const here = pickDeed([...this.story.deeds(), ...this.homestead.deeds(x, z), ...this.crew.deeds()], eye, look, (x, z) => this.ground.height(x, z), this.grip);
     // A rod in the hands wants water, unless you look straight at something to do.
-    return rod.out && !this.player.swimming && (!here || here.faint || here.last) ? rod.deed(this.angler, this.pools()) ?? here : here;
+    return rod.out && !this.player.swimming && (!here || here.last) && !this.crew.home() ? rod.deed(this.angler, this.pools()) ?? here : here;
   }
 
   /** You, as far as a fishing line is concerned. */
@@ -456,7 +463,14 @@ export class Game {
   }
 
   private readonly pool: Pools = {
-    water: (x, z) => this.waterAt(x, z), ground: (x, z) => this.ground.height(x, z), sea: 0, hours: 0, rain: 0,
+    water: (x, z) => this.waterAt(x, z), ground: (x, z) => this.ground.height(x, z), sea: 0,
+    still: (x, z) => {
+      const y = this.ground.height(x, z);
+      const canal = canalWater(this.story.lock, x, z);
+      const fresh = freshWaterAt(this.ground, x, z, G.uSeaLevel.value);
+      return canal > -Infinity ? canal : Math.max(fresh > y ? fresh : -Infinity, y < 2.5 ? G.uSeaLevel.value : -Infinity);
+    },
+    river: (x, z) => freshWaterAt(this.ground, x, z, G.uSeaLevel.value) > -Infinity || canalWater(this.story.lock, x, z) > -Infinity, hours: 0, rain: 0,
     covered: (x, z) => this.story.boats.some((b) => b.covers(x, z)) || this.solids.floor(x, z, 99) > this.waterAt(x, z),
   };
   private pools(): Pools {
@@ -490,7 +504,8 @@ export class Game {
     const { homestead } = this;
     if (input.took('KeyB') && !story.boat.state.aboard) homestead.peg();
     if (input.took('KeyF') && !homestead.pegging && this.nap === null) {
-      homestead.angling.toggle();
+      if (this.player.swimming) homestead.angling.tell.push({ text: 'Not while you swim. Find somewhere to stand.' });
+      else homestead.angling.toggle();
       this.sound?.knock();
     }
     if (input.took('KeyC')) this.trade();

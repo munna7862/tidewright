@@ -72,8 +72,12 @@ export const newAngling = (): AnglingState => ({ rods: false, caught: {} });
 
 /** What fishing has to know about the island. */
 export interface Pools {
-  /** The level of any water, or -Infinity. */
+  /** Where the waves stand, or the tarn or the river; -Infinity on dry land. */
   water(x: number, z: number): number;
+  /** The same without the waves. */
+  still(x: number, z: number): number;
+  /** In the river, down to where it meets the sea. */
+  river(x: number, z: number): boolean;
   ground(x: number, z: number): number;
   sea: number;
   hours: number;
@@ -98,7 +102,7 @@ const LEAST_WATER = 0.4;
 
 export function placeOf(w: Pools, x: number, z: number, level: number): Place {
   if (Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius + 18 && level > TARN.level - 1) return 'tarn';
-  if (level > w.sea + 1.6) return 'river';
+  if (level > w.sea + 1.6 || w.river(x, z)) return 'river';
   return level - w.ground(x, z) > 4.5 ? 'deep' : 'shore';
 }
 
@@ -186,7 +190,10 @@ export class Angling {
     const at = (d: number): { x: number; y: number; z: number } | null => {
       const [x, z] = [a.x + dx * d, a.z + dz * d];
       const y = w.water(x, z);
-      return y - w.ground(x, z) > LEAST_WATER && a.y - y < 9 && y < a.y && !w.covered(x, z) ? { x, y, z } : null;
+      if (w.still(x, z) - w.ground(x, z) < LEAST_WATER || a.y - y > 9 || y > a.y || w.covered(x, z)) return null;
+      // Not over the top of a dune.
+      for (let q = 1; q < d; q += 1) if (w.ground(a.x + dx * q, a.z + dz * q) > a.y + (y - a.y) * (q / d) ** 1.6 + 0.4) return null;
+      return { x, y, z };
     };
     // A first guess at the level, from any water ahead.
     let level: number | null = null;
@@ -205,7 +212,7 @@ export class Angling {
     if (!this.out) return null;
     const base = { x: 0, y: 0, z: 0, near: 0 };
     if (this.phase === 'cast') return null;
-    if (this.phase === 'wait') return { ...base, id: 'rod-in', label: 'Reel in', act: () => this.stop() };
+    if (this.phase === 'wait') return { ...base, id: 'rod-in', label: 'Reel in', act: () => this.early() };
     if (this.phase === 'bite') return { ...base, id: 'rod-line', hold: true, label: 'Now! Hold to pull it in', act: () => this.strike() };
     if (this.phase === 'fight') return { ...base, id: 'rod-line', hold: true, label: this.running ? 'It runs! Let go' : 'Hold to reel in', act: () => (this.held = true) };
     if (this.phase === 'landed' && this.t < 0.8) return null;
@@ -224,6 +231,12 @@ export class Angling {
     };
   }
 
+  /** A nibble is not a bite, and whoever is quick should not lose the cast for it. */
+  private early(): void {
+    if (Math.abs(this.t - this.nibble - 0.4) > 0.9 && this.due - this.t > 0.5) return this.stop();
+    if (this.slips++ < 3) this.tell.push({ text: 'Only a nibble. Wait until the float goes right under.' });
+  }
+
   private strike(): void {
     this.phase = 'fight';
     this.t = 0;
@@ -236,7 +249,7 @@ export class Angling {
   }
 
   private spot(w: Pools, x: number, z: number): Spot {
-    const level = w.water(x, z);
+    const level = w.still(x, z);
     return { place: placeOf(w, x, z, level), depth: level - w.ground(x, z), hour: w.hours % 24, rain: w.rain, tide: w.sea };
   }
 
@@ -272,7 +285,10 @@ export class Angling {
       f.y = level(f.x, f.z);
       this.line = Math.hypot(f.x - a.x, f.z - a.z);
       // The tide can leave a float on the sand.
-      if (w.water(f.x, f.z) - w.ground(f.x, f.z) < 0.15) return this.stop();
+      if (this.dry(w, f)) {
+        this.tell.push({ text: 'The tide has left your float on the sand. Cast again.' });
+        return this.stop();
+      }
     }
     if (this.phase === 'wait') {
       const n = this.t - this.nibble;
@@ -296,11 +312,15 @@ export class Angling {
       if (this.slips++ < 2) this.tell.push({ text: 'It let go. When the float goes under, press at once.' });
       return;
     }
-    if (this.phase === 'fight') return this.fight(dt, a, level);
+    if (this.phase === 'fight') return this.fight(dt, a, w, level);
     if (this.t > SHOW) this.stop();
   }
 
-  private fight(dt: number, a: Angler, level: (x: number, z: number) => number): void {
+  private dry(w: Pools, f: { x: number; z: number }): boolean {
+    return w.still(f.x, f.z) - w.ground(f.x, f.z) < 0.15;
+  }
+
+  private fight(dt: number, a: Angler, w: Pools, level: (x: number, z: number) => number): void {
     const fish = this.fish!;
     const { pull } = rule(fish.kind);
     const f = this.float;
@@ -345,7 +365,8 @@ export class Angling {
     f.z = a.z + Math.sin(turn) * this.line;
     f.y = level(f.x, f.z);
     this.dip = 1;
-    if (this.line > HAND) return;
+    // From a boat it is lifted in before it goes through her side.
+    if (this.line > HAND && !(this.line < 8 && w.covered(f.x, f.z))) return;
     this.phase = 'landed';
     this.t = this.tension = this.dip = 0;
     this.noises.push({ noise: 'splash', x: f.x, z: f.z });
@@ -371,7 +392,7 @@ export class Angling {
       m.show = 0;
       return null;
     }
-    if (!m.fishing || Math.hypot(m.float.x - at.x, m.float.z - at.z) > 24) {
+    if (!m.fishing || this.dry(w, m.float) || Math.hypot(m.float.x - at.x, m.float.z - at.z) > 24) {
       const to = this.landing(at, w);
       if (!to) {
         m.fishing = false;
@@ -409,7 +430,7 @@ export class Angling {
     const list = [...this.caught].map(([k, c]) => `${rule(k).name} (${c.n > 1 ? `${c.n}, best ` : ''}${weigh(c.best)})`);
     const left = FISH_KINDS.filter((k) => !this.caught.has(k));
     return [
-      list.length ? `Fish you have caught: ${list.join(', ')}.` : 'You have a rod. Any open water will do: the sea, the Harrow, or Lantern Tarn.',
+      list.length ? `Fish you have caught: ${list.join(', ')}.` : 'You have a rod. Press F to take it out. Any open water will do: the sea, the Harrow, or Lantern Tarn.',
       ...(left.length && list.length ? [`Still to catch: ${left.slice(0, 3).map((k) => `something ${rule(k).hint}`).join('; ')}.`] : []),
     ];
   }

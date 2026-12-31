@@ -72,7 +72,13 @@ export class RodModel {
     this.shadows.add(this.hold[1].shadow, this.float[0].shadow, this.float[1].shadow, this.fish[1].shadow);
   }
 
+  private idle = false;
+
   update(dt: number, a: Angling, camera: THREE.Camera, crew: Crew, people: CrewModel): void {
+    // Most of the time nobody fishes, and then this costs nothing.
+    const idle = !a.out && this.raised < 0.02 && crew.mate.act !== 'fish' && !a.mate.fishing && !this.spray.length;
+    if (idle && this.idle) return;
+    this.idle = idle;
     const wood: THREE.Matrix4[] = [];
     const line: THREE.Matrix4[] = [];
     const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);

@@ -9,7 +9,7 @@ import { buildTerrain, Ground } from '../src/world/terrain.ts';
 import { makeRng as random } from '../src/core/noise.ts';
 
 /** Sand behind z 0, and before it a sea that gets deeper. */
-const sea = (over: Partial<Pools> = {}): Pools => ({ water: (_x, z) => (z < 0 ? 0 : -Infinity), ground: (_x, z) => (z < 0 ? z * 0.3 : 0.2 + z * 0.1), sea: 0, hours: 12, rain: 0, covered: () => false, ...over });
+const sea = (over: Partial<Pools> = {}): Pools => ({ water: (_x, z) => (z < 0 ? 0 : -Infinity), still: (_x, z) => (z < 0 ? 0 : -Infinity), river: () => false, ground: (_x, z) => (z < 0 ? z * 0.3 : 0.2 + z * 0.1), sea: 0, hours: 12, rain: 0, covered: () => false, ...over });
 const you: Angler = { x: 0, y: 1.9, z: 1, yaw: 0, pitch: -0.1 };
 const DT = 1 / 30;
 const spot = (s: Partial<Spot>): Spot => ({ place: 'shore', depth: 2, hour: 12, rain: 0, tide: 0, ...s });
@@ -90,6 +90,26 @@ test('a bite that nobody answers is lost, and walking off brings the line in', (
   assert.ok(a.out);
   a.toggle();
   assert.equal(a.out, false);
+});
+
+test('a nibble costs nothing, and a float that the tide leaves dry comes in', () => {
+  const a = new Angling({ rods: true, caught: {} }, random(4));
+  a.toggle();
+  a.deed(you, sea())!.act(DT);
+  while (a.dip < 0.1) a.step(DT, you, sea());
+  a.deed(you, sea())!.act(DT);
+  assert.equal(a.phase, 'wait');
+  assert.match(a.tell.at(-1)!.text, /nibble/);
+  const low = sea({ still: () => -40 });
+  a.step(DT, you, low);
+  assert.equal(a.phase, 'idle');
+  for (let t = 0; t < 200; t += DT) assert.equal(a.beside(DT, you, low), null);
+});
+
+test('no cast goes through a dune', () => {
+  const a = new Angling({ rods: true, caught: {} });
+  const w = sea();
+  assert.equal(a.landing(you, { ...w, ground: (x, z) => (z < 0.2 && z > -1.5 ? 3 : w.ground(x, z)) }), null);
 });
 
 test('a companion catches fish beside you now and then', () => {

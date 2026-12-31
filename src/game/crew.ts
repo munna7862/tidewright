@@ -230,6 +230,8 @@ export class Crew {
 
   private forget(): void {
     this.job = null;
+    // Whatever comes next begins with getting there.
+    if (this.mate.act === 'fish') this.mate.act = 'none';
     this.spent = 0;
     this.way = { to: '', best: Infinity, since: 0, round: 0, tries: 0, bend: 0, look: 0 };
   }
