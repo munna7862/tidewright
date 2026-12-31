@@ -210,11 +210,15 @@ function scarecrow(k: Kit, lie: Lie): void {
   });
 }
 
+/** The highest ground under the shed. Its roof is measured from there. */
+const shedBase = (lie: Lie): number => Math.max(...[[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => lie(SHED.x + a! * SHED.w, SHED.z + b! * SHED.d)));
+
 /** Posts, back and sides of the cow's shed. */
 function shed(k: Kit, lie: Lie): void {
   const { x, z, w, d, tall } = SHED;
   const rng = makeRng(61);
-  const top = (dz: number): number => tall - 0.2 - 0.16 * ((d - dz) / (2 * d)) * 2;
+  const base = shedBase(lie);
+  const top = (dz: number): number => base + tall - 0.2 - 0.16 * ((d - dz) / (2 * d)) * 2;
   for (const a of [-1, 0, 1]) for (const b of [-1, 1]) {
     if (a === 0 && b === 1) continue;
     const [px, pz] = [x + a * w, z + b * d];
@@ -239,7 +243,8 @@ function shedRoof(k: Kit, lie: Lie): void {
   const { x, z, w, d, tall } = SHED;
   const V = THREE.Vector3;
   const [out, deep] = [w + 0.28, d + 0.32];
-  const y = (dz: number): number => tall - 0.1 - 0.16 * ((d - dz) / (2 * d)) * 2;
+  const base = shedBase(lie);
+  const y = (dz: number): number => base + tall - 0.1 - 0.16 * ((d - dz) / (2 * d)) * 2;
   const c = [new V(x - out, y(deep), z + deep), new V(x + out, y(deep), z + deep), new V(x + out, y(-deep), z - deep), new V(x - out, y(-deep), z - deep)];
   k.face(c, { stuff: 'shingle', tone: 0.5 }, 1);
   const u = c.map((p) => new V(p.x, p.y - 0.06, p.z));

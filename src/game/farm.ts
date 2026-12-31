@@ -102,6 +102,8 @@ export interface Task {
   id: string;
   x: number;
   z: number;
+  /** Said to whoever has to hold still for it. */
+  wait?(): void;
   how: 'sow' | 'water' | 'lift' | 'milk';
   seconds: number;
   /** What there is to say about it. */
@@ -321,12 +323,17 @@ export class Farm {
         const p = inward(h, b.x, b.z);
         return p.z > SHED.z + SHED.d + 0.3 && Math.abs(p.x - SHED.x) > 1.0 || p.x > SHED.x + SHED.w ? { ...outward(h, SHED.x, SHED.z + SHED.d + 1.3), near: 0.35 } : at;
       };
-      act(cow, { ...base, allows: inside, spot: (u, v) => outward(h, -1.0 + u * 5, -0.6 + v * 3.9), sleepy: dark, goal: home ? way(cow, shed) : null });
+      // Out of the shed they go straight ahead, clear of its walls.
+      const ahead = (b: Beast, v: number): { x: number; z: number } | null => {
+        const p = inward(h, b.x, b.z);
+        return p.z < SHED.z + SHED.d + 0.6 && Math.abs(p.x - SHED.x) < SHED.w + 0.2 ? outward(h, SHED.x + (p.x - SHED.x) * 0.4, SHED.z + SHED.d + 1.4 + v * 1.8) : null;
+      };
+      act(cow, { ...base, allows: inside, spot: (u, v) => ahead(cow, v) ?? outward(h, -1.0 + u * 5, -0.6 + v * 3.9), sleepy: home, goal: home ? way(cow, shed) : null });
       // The calf stays near her.
       const [c, s] = [Math.cos(cow.yaw), Math.sin(cow.yaw)];
       act(calf, {
-        ...base, allows: inside, spot: (u, v) => ({ x: cow.x + (c * 1.3 + s * (u - 0.3)) * (v < 0.5 ? 1 : -1), z: cow.z + (-s * 1.3 + c * (u - 0.3)) * (v < 0.5 ? 1 : -1) }),
-        sleepy: dark, goal: home ? way(calf, { ...outward(h, SHED.x + 0.95, SHED.z + 0.4), near: 0.4 }) : Math.hypot(calf.x - cow.x, calf.z - cow.z) > 3.4 ? { x: cow.x, z: cow.z, near: 2.2 } : null,
+        ...base, allows: inside, spot: (u, v) => ahead(calf, v) ?? ({ x: cow.x + (c * 1.3 + s * (u - 0.3)) * (v < 0.5 ? 1 : -1), z: cow.z + (-s * 1.3 + c * (u - 0.3)) * (v < 0.5 ? 1 : -1) }),
+        sleepy: home, goal: home ? way(calf, { ...outward(h, SHED.x + 0.95, SHED.z + 0.4), near: 0.4 }) : Math.hypot(calf.x - cow.x, calf.z - cow.z) > 3.4 ? { x: cow.x, z: cow.z, near: 2.2 } : null,
       });
       for (const [b, x, z] of [[cow, 2.4, 0.4], [calf, 2.6, 2.2]] as const) if (!within(h, b.x, b.z, -0.2)) Object.assign(b, outward(h, x, z));
     });
@@ -480,12 +487,12 @@ export class Farm {
     }
     for (const h of this.done('field')) {
       const p = outward(h, QUERN.x, QUERN.z);
-      if (Math.hypot(p.x - x, p.z - z) < 4) list.push(this.grind({ id: 'quern', ...p, y: h.y + 0.6, near: 2.1 }, 'the quern', 2, 1));
+      if (Math.hypot(p.x - x, p.z - z) < 4) list.push(this.grind({ id: 'quern', ...p, y: h.y + 0.6, near: 2.1 }, 'the quern', 2, 1, 'A hand quern. Two sheaves of wheat make a bag of flour, and Gannet Mill does it with one.'));
     }
     const stones = { x: MILL.x + SPINDLE.x, z: MILL.z + SPINDLE.z };
-    if (this.larder.wheat > 1 && Math.hypot(stones.x - x, stones.z - z) < 4) {
-      list.push(this.mill() ? this.grind({ id: 'stones', ...stones, y: MILL.y + 1.2, near: 2.6 }, 'the mill', 1, 1)
-        : { id: 'stones', ...stones, y: MILL.y + 1.2, near: 2.6, faint: true, label: 'Look at the millstone', act: () => this.lot.say('It would grind your wheat twice as well as a quern, if only it turned.') });
+    if (Math.hypot(stones.x - x, stones.z - z) < 4) {
+      list.push(this.mill() ? this.grind({ id: 'stones', ...stones, y: MILL.y + 1.2, near: 2.6 }, 'the mill', 1, 1, 'The stone turns and turns, and waits for wheat. A field would give it some.')
+        : { id: 'stones', ...stones, y: MILL.y + 1.2, near: 2.6, faint: true, label: 'Look at the millstone', act: () => this.lot.say('It grinds wheat twice as well as a quern does, whenever the sails turn.') });
     }
     for (const b of this.beasts) if (Math.hypot(b.x - x, b.z - z) < 3.5 && !roosting(b)) list.push(this.beastDeed(b));
     for (const h of this.lot.homes) if (h.built >= HAS.inside && within(h, x, z)) list.push(...this.hearth(h));
@@ -493,8 +500,8 @@ export class Farm {
   }
 
   /** Wheat into flour: so many sheaves for so many bags. */
-  private grind(at: { id: string; x: number; y: number; z: number; near: number }, where: string, takes: number, gives: number): Deed {
-    if (this.larder.wheat < takes) return { ...at, faint: true, label: `Look at ${where}`, act: () => this.lot.say(`A hand quern. ${takes} sheaves of wheat make a bag of flour, and Gannet Mill does it with one.`) };
+  private grind(at: { id: string; x: number; y: number; z: number; near: number }, where: string, takes: number, gives: number, bare: string): Deed {
+    if (this.larder.wheat < takes) return { ...at, faint: true, label: `Look at ${where}`, act: () => this.lot.say(bare) };
     return {
       ...at, hold: true, label: `Hold to grind wheat at ${where}: ${counted('wheat', takes)} for ${counted('flour', gives)}`,
       act: (dt) => {
@@ -604,7 +611,7 @@ export class Farm {
         if (!need || !free(p)) return;
         const same = (): boolean => this.needs(b) === need;
         list.push({
-          id: `${kind}-${i}-${need}`, ...p, seconds: need === 'water' ? 1.4 : 1.2, says: need, how: need === 'pick' ? 'lift' : need,
+          id: `${kind}-${h.x.toFixed(0)}-${h.z.toFixed(0)}-${i}-${need}`, ...p, seconds: need === 'water' ? 1.4 : 1.2, says: need, how: need === 'pick' ? 'lift' : need,
           do: () => {
             if (!same()) return false;
             if (need === 'sow') this.sow(b, this.wanted(kind));
@@ -620,7 +627,7 @@ export class Farm {
       const n = this.nestOf(h);
       const p = outward(h, COOP.x, COOP.z + COOP.d + 0.7);
       if (n.eggs >= 3 && free(p) && Math.hypot(h.x - at.x, h.z - at.z) < 70) {
-        list.push({ id: 'eggs', ...p, seconds: 1.2, how: 'lift', says: 'eggs', do: () => {
+        list.push({ id: `eggs-${h.x.toFixed(0)}-${h.z.toFixed(0)}`, ...p, seconds: 1.2, how: 'lift', says: 'eggs', do: () => {
           if (!n.eggs) return false;
           this.gain('egg', n.eggs);
           n.eggs = 0;
@@ -633,7 +640,7 @@ export class Farm {
       const cow = this.beasts.find((b) => b.id === 300 + this.done('byre').indexOf(h) * 2);
       // She milks when the cow stands still in the open.
       if (n.milk < MILKING || !cow || cow.rest > 0.1 || inward(h, cow.x, cow.z).z < 0 || !free(cow) || Math.hypot(h.x - at.x, h.z - at.z) > 70) continue;
-      list.push({ id: 'milk', x: cow.x, z: cow.z, seconds: 2.2, how: 'milk', says: 'milk', do: () => {
+      list.push({ id: `milk-${h.x.toFixed(0)}-${h.z.toFixed(0)}`, get x() { return cow.x; }, get z() { return cow.z; }, wait: () => (cow.glad = 0.6), seconds: 2.2, how: 'milk', says: 'milk', do: () => {
         if (n.milk < MILKING) return false;
         cow.glad = 0.5;
         n.milk = 0;

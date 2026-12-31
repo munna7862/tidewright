@@ -97,7 +97,7 @@ const piece = (id: string, name: string, wood: number, rope: number, at: readonl
 export const PLANS: Record<Kind, Plan> = {
   house: {
     name: 'house', w: HOUSE.w, d: HOUSE.d, front: 2.6, steep: 1.75, most: 12, gate: { x: HOUSE.door.x, half: HOUSE.door.half }, post: HOUSE.post, stack: HOUSE.stack, pieces: PIECES,
-    done: 'The fire takes, and smoke goes up over Skerrow. This house is yours. Press B to peg out a garden or a hen yard beside it.',
+    done: 'The fire takes, and smoke goes up over Skerrow. This house is yours. Press B to peg out a garden, a hen yard or a field beside it.',
   },
   garden: {
     name: 'garden', w: 3.5, d: 2.7, front: 0.9, steep: 1.5, most: 4, gate: { x: 0, half: 0.62 }, post: { x: -2.4, z: 3.9 }, stack: { x: 2.4, z: 4.0 },
@@ -202,9 +202,10 @@ export function survey(plot: Plot, x: number, z: number, turn: number, others: r
   let blocked: string | null = null;
   const here = { x, z, turn, kind };
   const [w, d] = [lot.w + 0.35, lot.d + 0.35];
-  for (let j = 0; j <= 6; j++) {
-    for (let i = 0; i <= 8; i++) {
-      const p = outward(here, -w + (i / 8) * 2 * w, -d + (j / 6) * 2 * d);
+  const [ni, nj] = [Math.ceil((2 * w) / 0.9), Math.ceil((2 * d) / 0.9)];
+  for (let j = 0; j <= nj; j++) {
+    for (let i = 0; i <= ni; i++) {
+      const p = outward(here, -w + (i / ni) * 2 * w, -d + (j / nj) * 2 * d);
       const y = plot.height(p.x, p.z);
       lo = Math.min(lo, y);
       hi = Math.max(hi, y);
@@ -365,6 +366,6 @@ export function fenceShape(h: HomeState): Shape {
 /** Where flour is ground by hand, beside the gate of a field. */
 export const QUERN = { x: 1.9, z: 4.95 } as const;
 /** The cow's shed, open in front, in the paddock's own metres. */
-export const SHED = { x: -2.5, z: -2.55, w: 2.1, d: 1.35, tall: 2.25 } as const;
+export const SHED = { x: -2.5, z: -2.55, w: 2.1, d: 1.35, tall: 2.45 } as const;
 /** The hen house, in the yard's own metres. */
 export const COOP = { x: -2.3, z: -1.9, w: 0.95, d: 0.75 } as const;

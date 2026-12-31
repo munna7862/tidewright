@@ -7,6 +7,7 @@ import { insideMill } from './mill.ts';
 import { Player, type Footing } from './player.ts';
 import type { Deed, Told } from './story.ts';
 import { BEAT, type Pile, type Tree } from './woods.ts';
+import { nextSpot, type Spot } from './ways.ts';
 
 /** The two who live on Skerrow. Change a name here and it changes everywhere. */
 export type Who = 'juno' | 'tam';
@@ -118,44 +119,6 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     bare: ['Nothing left to cut round here. We need to look further.'],
   },
 };
-
-type Spot = { x: number; z: number };
-/** Outside every corner of a house, in its own metres. The one by the steps lies further out. */
-const corners = (h: { kind?: HomeState['kind'] }): readonly Spot[] => {
-  const { w, d } = plan(h);
-  return [{ x: -w - 1.3, z: -d - 1.3 }, { x: w + 1.3, z: -d - 1.3 }, { x: w + 1.3, z: d + 1.3 }, { x: -w - 1.3, z: d + (h.kind ? 1.3 : 3.3) }];
-};
-
-/** Whether the straight way between two spots goes through the house. */
-function through(a: Spot, b: Spot, { w, d: deep }: { w: number; d: number }): boolean {
-  let [from, to] = [0, 1];
-  for (const [p, d, half] of [[a.x, b.x - a.x, w + 0.25], [a.z, b.z - a.z, deep + 0.25]] as const) {
-    if (Math.abs(d) < 1e-9) {
-      if (Math.abs(p) >= half) return false;
-      continue;
-    }
-    const [u, v] = [(-half - p) / d, (half - p) / d];
-    from = Math.max(from, Math.min(u, v));
-    to = Math.min(to, Math.max(u, v));
-  }
-  return from < to;
-}
-
-/** The corner to walk to first on the way round a house, or null if nothing is in the way. */
-export function around(a: Spot, b: Spot, h: { kind?: HomeState['kind'] } = {}): Spot | null {
-  const lot = plan(h);
-  if (!through(a, b, lot)) return null;
-  const all = corners(h);
-  const far = (p: Spot, q: Spot): number => Math.hypot(p.x - q.x, p.z - q.z);
-  let best: Spot | null = null;
-  let least = Infinity;
-  for (const c of all) {
-    if (far(a, c) < 0.7 || through(a, c, lot)) continue;
-    const rest = through(c, b, lot) ? Math.min(...all.filter((d) => d !== c && !through(c, d, lot) && !through(d, b, lot)).map((d) => far(c, d) + far(d, b))) : far(c, b);
-    if (far(a, c) + rest < least) [best, least] = [c, far(a, c) + rest];
-  }
-  return best;
-}
 
 /** Two people on one island: the one you are, and the one who works beside you. */
 export class Crew {
@@ -521,43 +484,27 @@ export class Crew {
     return cost;
   }
 
-  /** Houses are entered and left by the door. Gives the next spot on the way, or null if no wall lies between. */
-  private door(x: number, z: number): { x: number; z: number } | null {
-    const b = this.mate.body;
-    for (const h of this.stead.all) {
-      const { d, gate } = plan(h);
-      if (h.built < (h.kind ? 2 : 1) || Math.hypot(h.x - b.x, h.z - b.z) > 14) continue;
-      const [here, there] = [within(h, b.x, b.z, 0.1), within(h, x, z, 0)];
-      const p = inward(h, b.x, b.z);
-      if (!here && !there) {
-        const c = around(p, inward(h, x, z), h);
-        if (c) return outward(h, c.x, c.z);
-        continue;
-      }
-      if (here === there || (!h.kind && h.built < HAS.back)) continue;
-      const inLine = Math.abs(p.x - gate.x) < 0.3;
-      const [inner, outer] = [outward(h, gate.x, d - 0.75), outward(h, gate.x, d + (h.kind ? 1.2 : 3.3))];
-      if (here) return inLine ? outer : inner;
-      // Behind or beside the house, the way goes round its corners.
-      if (p.z < d + 0.5) {
-        const { w } = plan(h);
-        const side = (p.x < 0 ? -1 : 1) * (w + 1.6);
-        if (Math.abs(p.x) < w + 0.9) {
-          if (p.z < 0) return outward(h, side, -d - 1.2);
-        } else return outward(h, side, d + (h.kind ? 1.2 : 3.3));
-      }
-      // Outside: to the foot of the steps first, then up.
-      return inLine && p.z > d ? inner : outer;
-    }
-    return null;
+  /** Houses are entered by the door and gardens by the gate. Gives the next spot on the way, or null if nothing built lies between. */
+  private door(x: number, z: number): Spot & { left: number } | null {
+    const { body: b } = this.mate;
+    const { leg } = this;
+    const same = Math.hypot(leg.x - x, leg.z - z) < 0.5;
+    if (same && this.clock < leg.until && !(leg.next && Math.hypot(leg.next.x - b.x, leg.next.z - b.z) < 0.4)) return leg.next;
+    const open = (p: Spot): boolean => {
+      const [px, pz] = this.world.push?.(p.x, p.z, this.world.height(p.x, p.z, b.y + 1), 0.3) ?? [p.x, p.z];
+      return Math.hypot(px - p.x, pz - p.z) < 0.02;
+    };
+    this.leg = { x, z, until: this.clock + 0.25, next: nextSpot(this.stead.all, b, { x, z }, open) };
+    return this.leg.next;
   }
+  private leg: { x: number; z: number; until: number; next: Spot & { left: number } | null } = { x: 0, z: 0, until: 0, next: null };
 
   /** Walks towards a spot, round whatever is in the way. True once it is near enough. */
   private go(name: string, x: number, z: number, near: number, dt: number, run = false): boolean {
     const { mate, way } = this;
     const b = mate.body;
     const far = Math.hypot(x - b.x, z - b.z);
-    if (way.to !== name) Object.assign(way, { to: name, best: far, since: 0, round: 0, tries: 0, bend: 0, look: 0 });
+    if (way.to !== name) Object.assign(way, { to: name, best: Infinity, since: 0, round: 0, tries: 0, bend: 0, look: 0 });
     if (far < near) {
       this.still(dt);
       return true;
@@ -565,12 +512,15 @@ export class Crew {
     this.moving = true;
     mate.act = 'none';
     const y = this.you.body;
-    if (far < way.best - 0.4) [way.best, way.since] = [far, 0];
+    // Round a house you are getting on, though the spot itself may come no nearer.
+    const door = this.door(x, z);
+    const left = door ? door.left + Math.hypot(door.x - b.x, door.z - b.z) : far;
+    if (left < way.best - 0.4) [way.best, way.since] = [left, 0];
     else way.since += dt;
     // Somebody who walks away from you is not a wall: only your own steps count then.
     const { mark } = this;
     if (name === 'you' && Math.hypot(y.x - mark.yx, y.z - mark.yz) > 1 && way.since > 1.3) {
-      if (Math.hypot(b.x - mark.x, b.z - mark.z) > 1.2) [way.best, way.since] = [far, 0];
+      if (Math.hypot(b.x - mark.x, b.z - mark.z) > 1.2) [way.best, way.since] = [left, 0];
     }
     if (way.since === 0) this.mark = { x: b.x, z: b.z, yx: y.x, yz: y.z };
     if (way.since > 2.6) {
@@ -578,12 +528,13 @@ export class Crew {
       way.tries++;
       way.round = (way.tries % 2 ? 1 : -1) * (1.3 + 0.25 * way.tries);
       way.since = 0;
-      way.best = far + 1.5;
+      way.best = left + 1.5;
     }
     way.look -= dt;
-    const door = this.door(x, z);
-    if (door) this.aim = Math.atan2(-(door.x - b.x), -(door.z - b.z));
-    else if (way.look <= 0) {
+    if (door) {
+      way.round = 0;
+      this.aim = Math.atan2(-(door.x - b.x), -(door.z - b.z));
+    } else if (way.look <= 0) {
       way.look = 0.12;
       const straight = Math.atan2(-(x - b.x), -(z - b.z));
       if (way.round && way.since > 1.1 + 0.35 * way.tries) way.round = 0;
@@ -745,7 +696,8 @@ export class Crew {
         this.put.set(task.id, this.clock + 60);
         return this.forget();
       }
-      if (!this.go(task.id, task.x, task.z, task.says === 'eggs' ? 0.5 : 0.95, dt)) return;
+      if (task.wait && Math.hypot(task.x - b.x, task.z - b.z) < 4) task.wait();
+      if (!this.go(task.id, task.x, task.z, task.says === 'eggs' ? 0.5 : task.says === 'milk' ? 1.25 : 0.95, dt)) return;
       if (!this.face(task.x, task.z, dt)) return;
       if (!start(task.how, task.seconds)) return;
       this.put.set(task.id, this.clock + 3);

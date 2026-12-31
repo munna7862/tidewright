@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Crew, newCrew, type CrewState } from '../src/game/crew.ts';
 import { DAY_SECONDS, heavens } from '../src/game/clock.ts';
-import { SEEDS } from '../src/game/farm.ts';
+import { BEDS, SEEDS } from '../src/game/farm.ts';
 import { DONE, outward, survey, whole, within, type Plot } from '../src/game/homes.ts';
 import { blockSolids, Homestead, newHomestead, type HomesteadState } from '../src/game/homestead.ts';
 import { lightSolids } from '../src/game/light.ts';
@@ -349,4 +349,33 @@ test('she finds her way between a house, a garden and a yard set as close as the
   }
   t.diagnostic(`${done} of ${all}`);
   assert.equal(done, all);
+});
+
+test('with five plots side by side she still reaches every bed and the cow', (t) => {
+  const probe = new Homestead(plants, new Solids(plants.solids), newHomestead());
+  probe.survey(height, path);
+  for (const k of [1, 3, 4]) {
+    const turn = 0.35 + k * 0.7;
+    const house = { x: 66, z: 628, y: survey(open, 66, 628, turn, []).y, turn, built: DONE };
+    const works: HomesteadState['works'] = [];
+    for (const kind of ['garden', 'yard', 'field', 'byre'] as const) {
+      const spots = Array.from({ length: 24 * 30 }, (_, i) => ({ x: 66 + Math.cos(i * 0.2618) * (8 + Math.floor(i / 24)), z: 628 + Math.sin(i * 0.2618) * (8 + Math.floor(i / 24)), turn: turn + ((i % 24) % 4) * (Math.PI / 2) }));
+      const at = spots.find((p) => !survey(probe.plot!, p.x, p.z, p.turn, [house, ...works], kind).why);
+      if (at) works.push({ ...at, y: survey(open, at.x, at.z, at.turn, [], kind).y, built: 4, kind });
+    }
+    assert.equal(works.length, 4);
+    const from = outward(house, -1.2, 8);
+    const isle = new Isle(from.x, from.z, { ...newHomestead(), homes: [house], works });
+    const { farm } = isle.stead;
+    const you = isle.crew.you.body;
+    // What you stand beside is left to you.
+    const beds = isle.stead.works.flatMap((h) => (h.kind === 'garden' || h.kind === 'field' ? farm.bedsOf(h).filter((_, i) => {
+      const p = outward(h, BEDS[h.kind as 'garden'][i]!.x, BEDS[h.kind as 'garden'][i]!.z);
+      return Math.hypot(p.x - you.x, p.z - you.z) > 3;
+    }) : []));
+    let s = 0;
+    for (; s < 330 && !(farm.larder.milk && beds.every((b) => b.crop)); s += DT) isle.tick();
+    t.diagnostic(`layout ${k}: ${beds.length} beds and the cow in ${s.toFixed(0)} s`);
+    assert.ok(farm.larder.milk && beds.every((b) => b.crop), `layout ${k}`);
+  }
 });

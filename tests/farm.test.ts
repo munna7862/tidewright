@@ -222,7 +222,7 @@ test('a field grows its own crops, and wheat becomes flour at the quern and at t
   c.do(stones, /^Look at the millstone/);
   c.farm.mill = () => true;
   c.do(stones, /^Hold to grind wheat at the mill/);
-  assert.deepEqual([c.farm.larder.wheat, c.farm.larder.flour], [1, 3]);
+  assert.deepEqual([c.farm.larder.wheat, c.farm.larder.flour], [0, 4]);
 });
 
 test('the cow and her calf keep to the paddock, go into the shed at night, and give milk each day', () => {
@@ -241,7 +241,12 @@ test('the cow and her calf keep to the paddock, go into the shed at night, and g
       const p = inward(h, b.x, b.z);
       assert.ok(Math.abs(p.x - SHED.x) < SHED.w && p.z < SHED.z + SHED.d && b.rest > 0.8, `${b.kind} ${round}: ${p.x.toFixed(1)}, ${p.z.toFixed(1)}, ${b.rest.toFixed(1)}`);
     }
-    for (let s = 0; s < 50 + round * 37; s += 0.05) c.farm.step(0.05, 8, 0, 0, []);
+    let out = 0;
+    for (let s = 0; s < 150 + round * 37; s += 0.05) {
+      c.farm.step(0.05, 8, 0, 0, []);
+      if (inward(h, cow.x, cow.z).z > 0) out++;
+    }
+    assert.ok(out > 60, `the cow stayed in on morning ${round}`);
   }
 });
 

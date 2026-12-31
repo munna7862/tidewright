@@ -120,7 +120,7 @@ export class Homestead {
       this.works.push(h);
       this.solids.shape(fenceShape(h));
     }
-    this.woods.clear(h.x, h.z);
+    this.woods.clear(h.x, h.z, Math.hypot(plan(h).w, plan(h).d) + 0.6);
   }
 
   /** What is being built: the last thing begun, or nothing. */
@@ -201,7 +201,7 @@ export class Homestead {
     this.stores.rope -= piece.rope;
     this.quiet = 0;
     h.built++;
-    if (h.built === 1) this.woods.clear(h.x, h.z);
+    if (h.built === 1) this.woods.clear(h.x, h.z, Math.hypot(plan(h).w, plan(h).d) + 0.6);
     if (h.built === whole(h)) {
       this.tell.push({ text: plan(h).done, good: true, mended: true });
       this.farm.changes++;
