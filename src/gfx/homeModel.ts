@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, damp } from '../core/math.ts';
 import { makeRng } from '../core/noise.ts';
-import { DONE, HAS, HOUSE, inward, outward, PIECES, roofed, TOIL, within, type HomeState } from '../game/homes.ts';
+import { DONE, HAS, HOUSE, inward, KINDS, outward, PIECES, plan, PLANS, roofed, TOIL, within, type HomeState, type Kind } from '../game/homes.ts';
 import type { Homestead } from '../game/homestead.ts';
 import type { Ground } from '../world/terrain.ts';
 import { Copies, Part } from './craft.ts';
@@ -242,8 +242,9 @@ function leaf(): Kit {
 }
 
 /** Pegs with a string round them, where a house will stand. */
-function pegs(good: boolean): Kit {
+function pegs(good: boolean, kind: Kind): Kit {
   const k = new Kit();
+  const { w: W, d: D, gate: DOOR } = PLANS[kind];
   const cord: Finish = good ? { stuff: 'paint', tone: 0.9 } : { stuff: 'paint', tone: 0.5 };
   const corner = [[-W, -D], [W, -D], [W, D], [DOOR.x + DOOR.half, D], [DOOR.x - DOOR.half, D], [-W, D]] as const;
   corner.forEach(([x, z], i) => {
@@ -284,8 +285,7 @@ export class HomeModel {
   /** Smoke and flames are light and air, so they are drawn after solid things. */
   readonly airs = new THREE.Group();
   private readonly views: View[] = [];
-  private readonly good = new Part(pegs(true), 'pegs');
-  private readonly bad = new Part(pegs(false), 'pegs that cannot stay');
+  private readonly strings = KINDS.map((kind) => ({ kind, good: new Part(pegs(true, kind), 'pegs'), bad: new Part(pegs(false, kind), 'pegs that cannot stay') }));
   private readonly posts: Copies;
   private readonly heaps = new Copies(heap(), 'wood by the house', 4);
   private readonly door = leaf().build();
@@ -318,11 +318,15 @@ export class HomeModel {
       m.visible = false;
       m.renderOrder = 8;
     }
-    this.good.put(null);
-    this.bad.put(null);
+    for (const { good, bad } of this.strings) {
+      good.put(null);
+      bad.put(null);
+      this.group.add(good.mesh, bad.mesh);
+      this.shadows.add(good.shadow, bad.shadow);
+    }
     this.airs.add(this.flame, ...this.smoke);
-    this.group.add(this.good.mesh, this.bad.mesh, this.posts.mesh, this.heaps.mesh);
-    this.shadows.add(this.good.shadow, this.bad.shadow, this.posts.shadow, this.heaps.shadow);
+    this.group.add(this.posts.mesh, this.heaps.mesh);
+    this.shadows.add(this.posts.shadow, this.heaps.shadow);
   }
 
   private static place(h: { x: number; y: number; z: number; turn: number }): THREE.Matrix4 {
@@ -345,10 +349,21 @@ export class HomeModel {
     const eye = engine.camera.position;
     const { site } = stead;
     // Pegs stay in the ground until the first beams lie there.
-    const laid = stead.homes.find((h) => h.built === 0);
-    this.good.put(site ? (site.why ? null : HomeModel.place(site)) : laid ? HomeModel.place(laid) : null);
-    this.bad.put(site?.why ? HomeModel.place(site) : null);
+    const laid = stead.all.find((h) => h.built === 0);
+    const kind = site ? stead.pegging?.kind : laid ? laid.kind ?? 'house' : null;
+    for (const p of this.strings) {
+      const at = p.kind === kind ? site ?? laid! : null;
+      const m = at && HomeModel.place({ ...at, y: at.y + (kind === 'house' ? 0 : this.rise(at, p.kind)) });
+      p.good.put(site?.why ? null : m);
+      p.bad.put(site?.why ? m : null);
+    }
     for (const h of stead.homes) this.show(this.views.find((v) => v.home === h) ?? this.view(h), dt, eye, people, (stead.toil.get(h) ?? 0) / TOIL);
+    for (const v of this.views.filter((q) => !stead.homes.includes(q.home))) {
+      this.settle(v);
+      this.drop(v.body);
+      this.drop(v.door);
+      this.views.splice(this.views.indexOf(v), 1);
+    }
     this.yard(stead);
     const near = [...stead.homes].sort((a, b) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(b.x - eye.x, b.z - eye.z));
     const four = (v: THREE.Vector4, h: HomeState | undefined): void => {
@@ -364,6 +379,17 @@ export class HomeModel {
     G.uHomes.value.forEach((v, i) => four(v, floors[i]));
     four(G.uRoof.value, near.find((h) => h.built >= HAS.roof));
     this.warm(near.filter((h) => h.built === DONE), engine);
+  }
+
+  /** How far the string has to be lifted to clear the ground all round. */
+  private rise(at: { x: number; y: number; z: number; turn: number }, kind: Kind): number {
+    const { w, d } = PLANS[kind];
+    let most = -Infinity;
+    for (const [x, z] of [[-w, -d], [w, -d], [w, d], [-w, d], [0, d], [0, -d]] as const) {
+      const p = outward(at, x, z);
+      most = Math.max(most, this.ground.height(p.x, p.z));
+    }
+    return Math.max(0, most - at.y);
   }
 
   private show(v: View, dt: number, eye: THREE.Vector3, people: readonly { x: number; y: number; z: number }[], done: number): void {
@@ -403,12 +429,15 @@ export class HomeModel {
 
   private settle(v: View): void {
     if (!v.rising) return;
-    const { part } = v.rising;
+    this.drop(v.rising.part);
+    v.rising = null;
+  }
+
+  private drop(part: Part): void {
     this.group.remove(part.mesh);
     this.shadows.remove(part.shadow);
     part.mesh.geometry.dispose();
     part.material.dispose();
-    v.rising = null;
   }
 
   /** The rope post, and as much wood as there is. */
@@ -427,8 +456,9 @@ export class HomeModel {
       const p = outward(h, x, z);
       return new THREE.Matrix4().makeRotationY(h.turn + turn).setPosition(p.x, this.ground.height(p.x, p.z) + lift, p.z);
     };
-    this.posts.place([at(HOUSE.post.x, HOUSE.post.z, 0.4)]);
-    const { x, z } = HOUSE.stack;
+    const lot = plan(h);
+    this.posts.place([at(lot.post.x, lot.post.z, 0.4)]);
+    const { x, z } = lot.stack;
     this.heaps.place([at(x, z, 0), at(x + 0.05, z + 1.05, 0.06), at(x, z + 0.5, -0.05, 0.42), at(x + 2.1, z + 0.4, 0.1)].slice(0, heaps));
   }
 

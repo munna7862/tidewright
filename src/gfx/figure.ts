@@ -454,6 +454,26 @@ function strike(d: Doing, time: number): Pose {
     p.legL = [1.42, 0.12, 1.3, 0];
     p.armR = [0.5, 0.12, -0.3, 0.75];
     p.armL = [0.5, 0.12, -0.3, 0.75];
+  } else if (d.act === 'sow') {
+    // Down on one knee, pressing seeds in one after another.
+    const s = Math.sin(t * Math.PI * 4);
+    p.hips = [-0.5, 0, 0];
+    p.chest = [-0.42, 0.1 * s, 0];
+    p.head = [0.1, 0.05 * s, 0];
+    p.armR = [1.0 + 0.18 * s, 0.12, -0.2, 0.35 - 0.2 * s];
+    p.armL = [0.95 - 0.1 * s, 0.14, -0.25, 0.5];
+    p.legR = [0.15, 0.1, 1.75, 0.9];
+    p.legL = [1.55, 0.14, 1.65, 0.15];
+  } else if (d.act === 'water') {
+    // The can swings slowly from side to side.
+    const s = Math.sin(t * Math.PI * 2);
+    p.hips = [-0.08, 0.1 * s, 0];
+    p.chest = [-0.2, 0.26 * s, 0];
+    p.head = [-0.3, 0.1 * s, 0];
+    p.armR = [0.85, 0.16, -0.25, 0.55];
+    p.armL = [0.25, 0.2, -0.1, 0.35];
+    p.legR = [-0.1, 0.1, 0.1, 0];
+    p.legL = [0.2, 0.08, 0.18, 0];
   } else if (d.act === 'wave') {
     p.armR = [0.25, 2.35, 0, 0.55 + 0.35 * Math.sin(t * Math.PI * 6)];
     p.head[2] = 0.08;

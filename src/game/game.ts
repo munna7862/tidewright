@@ -7,6 +7,7 @@ import { Engine } from '../gfx/engine.ts';
 import { G } from '../gfx/globals.ts';
 import { makeLandmarks } from '../gfx/landmarks.ts';
 import { CrewModel } from '../gfx/crewModel.ts';
+import { FarmModel } from '../gfx/farmModel.ts';
 import { HomeModel } from '../gfx/homeModel.ts';
 import { LightModel } from '../gfx/lightModel.ts';
 import { BoatModel } from '../gfx/boatModel.ts';
@@ -19,7 +20,9 @@ import { Solids } from '../world/scatter.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
-import { roofed } from './homes.ts';
+import type { Cry } from './farm.ts';
+import type { Noise } from './woods.ts';
+import { roofed, within } from './homes.ts';
 import { blockSolids, Homestead } from './homestead.ts';
 import { Flock } from './flock.ts';
 import { Input } from './input.ts';
@@ -50,6 +53,8 @@ export interface Watcher {
 
 const STILL = { forward: 0, side: 0, run: false, jump: false } as const;
 
+const WOOD_NOISES: ReadonlySet<string> = new Set<Noise>(['chop', 'creak', 'crash', 'rip', 'twist', 'knock']);
+
 export class Game {
   readonly engine: Engine;
   readonly ground: Ground;
@@ -61,6 +66,7 @@ export class Game {
   readonly homestead: Homestead;
   readonly woodsModel: WoodsModel;
   readonly homeModel: HomeModel;
+  readonly farmModel: FarmModel;
   /** Seconds until the last words have been read. */
   private reading = 0;
   /** Where the eyes come from when you become the other one, and how far along they are. */
@@ -78,6 +84,8 @@ export class Game {
   private grip: string | null = null;
   /** What this press of the key was for. It does not go over to the next thing by itself. */
   private press: string | null = null;
+  /** What Q does just now, if what you look at has a say in it. */
+  turning: (() => void) | null = null;
   readonly flocks: Flock[];
   readonly life: Life;
   mood: Mood;
@@ -116,6 +124,7 @@ export class Game {
     blockSolids(this.solids, (x, z) => this.ground.height(x, z));
     this.woodsModel = new WoodsModel(this.ground, this.engine.forest);
     this.homeModel = new HomeModel(this.ground);
+    this.farmModel = new FarmModel(this.ground);
     this.millModel = new MillModel(this.ground);
     this.lightModel = new LightModel(this.ground);
     const marks = makeLandmarks(this.ground, this.solids);
@@ -139,14 +148,18 @@ export class Game {
     this.life = new Life(this.flocks, Math.min(1.5, quality.grass + 0.2));
     this.engine.built.add(this.life.group, this.woodsModel.group);
     this.engine.builtShadows.add(this.life.shadows, this.woodsModel.shadows);
-    this.engine.built.add(this.homeModel.group);
-    this.engine.builtShadows.add(this.homeModel.shadows);
+    this.engine.built.add(this.homeModel.group, this.farmModel.group);
+    this.engine.builtShadows.add(this.homeModel.shadows, this.farmModel.shadows);
     this.engine.water.scene.add(this.life.sparks, this.homeModel.airs);
     this.engine.post.beams = this.lightModel.beams;
 
     const start = place('landing');
     // The barge has to float at the right height before anyone is set down on it.
     this.story.lock.sea = heavens(save?.hours ?? this.hours).sea;
+    this.homestead.farm.meadow = {
+      height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)), push: (x, z, y, r) => this.solids.push(x, z, y, r),
+      wet: (x, z) => this.waterAt(x, z) > this.ground.height(x, z) + 0.05,
+    };
     const world: Footing = {
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
       made: (x, z, y) => this.solids.floor(x, z, y) > this.ground.height(x, z),
@@ -234,6 +247,7 @@ export class Game {
       this.player.look(dx, dy);
       if (this.story.boat.state.aboard) this.sail(dt);
       else {
+        this.player.pace = this.hours < this.homestead.farm.fed ? 1.18 : 1;
         this.player.step(dt, this.input.steer());
         this.drift(dt);
       }
@@ -269,7 +283,7 @@ export class Game {
       this.meddle(dt);
       const { boat } = this.story;
       this.crew.step(dt, { hours: this.hours, water: (x, z) => this.waterAt(x, z), seat: boat.state.aboard ? boat.bench() : null });
-      this.homestead.step(dt, this.hours, [this.player, this.crew.mate.body]);
+      this.homestead.step(dt, this.hours, [this.player, this.crew.mate.body], { rain: this.mood.air.rain, night: G.uNight.value });
       for (const f of this.flocks) f.step(dt, this.player.x, this.player.z);
       this.listen(dt);
     }
@@ -278,6 +292,7 @@ export class Game {
     this.dialModel.update(this.story.dial);
     this.woodsModel.update(dt, this.homestead, this.engine.camera);
     this.homeModel.update(dt, this.homestead, this.engine, [this.player, this.crew.mate.body]);
+    this.farmModel.update(dt, this.homestead, this.engine.camera);
     this.boatModel.update(this.story.boat, this.time);
     this.crewModel.update(dt, this.crew, this.engine.camera.position, this.crew.sailing ? this.boatModel.pose : null);
     this.lockModel.update(this.story.lock, this.story.found, this.time);
@@ -399,6 +414,7 @@ export class Game {
     if (story.boat.state.aboard) homestead.pegging = null;
     if (input.took('KeyQ')) {
       if (homestead.pegging) homestead.pegging.spin += Math.PI / 8;
+      else if (this.turning) this.turning();
       else story.hand++;
     }
     homestead.aimPegs(this.player.x, this.player.z, this.player.yaw);
@@ -407,6 +423,7 @@ export class Game {
     const deed = this.nap === null ? this.reach() : null;
     if (deed?.id !== this.grip) this.grip = null;
     this.watcher?.offer(deed?.label ?? null);
+    this.turning = deed?.turn ?? null;
     const fresh = input.took('KeyE');
     if (deed && (deed.hold ? fresh || (input.held('KeyE') && this.press === deed.id) : fresh)) {
       if (deed.hold) this.grip = this.press = deed.id;
@@ -419,7 +436,7 @@ export class Game {
       goRound(this.player, story.swing);
       story.swing = 0;
     }
-    this.watcher?.tally(this.homestead.quiet < 14 ? this.homestead.tally : null);
+    this.watcher?.tally(Math.min(this.homestead.quiet, this.homestead.farm.quiet) < 14 ? this.homestead.tally : null);
     const told = [...story.tell.splice(0), ...this.homestead.tell.splice(0)];
     this.reading -= dt;
     // A companion waits until other words have been read.
@@ -458,6 +475,8 @@ export class Game {
       this.hours = Math.max(this.hours, homestead.wake);
       this.mood = new Mood(this.hours);
       this.crew.wake(this.crew.home(), this.hours % 24 < 12);
+      const bed = homestead.homes.find((h) => within(h, this.player.x, this.player.z));
+      if (bed) homestead.farm.slept(bed);
       this.store();
     }
     if (this.nap < 1.9) return;
@@ -468,7 +487,7 @@ export class Game {
   private listen(dt: number): void {
     const { sound, player: p, mood } = this;
     if (!sound) {
-      this.homestead.woods.noises.length = 0;
+      this.homestead.woods.noises.length = this.homestead.farm.noises.length = 0;
       return;
     }
     const mill = this.story.mill;
@@ -492,10 +511,12 @@ export class Game {
       const far = Math.hypot(dx, dz);
       if (far < 90) sound.bleat(1 / (1 + far / 9), ((dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) / (far + 2)) * 0.8, bleat.size);
     }
-    for (const n of this.homestead.woods.noises.splice(0)) {
+    for (const n of [...this.homestead.woods.noises.splice(0), ...this.homestead.farm.noises.splice(0)]) {
       const [dx, dz] = [n.x - p.x, n.z - p.z];
       const far = Math.hypot(dx, dz);
-      sound.work(n.noise, 1 / (1 + (far / 7) ** 1.4), ((dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) / (far + 2)) * 0.8);
+      const [loud, side] = [1 / (1 + (far / 7) ** 1.4), ((dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) / (far + 2)) * 0.8];
+      if (WOOD_NOISES.has(n.noise)) sound.work(n.noise as Noise, loud, side);
+      else sound.farm(n.noise as Cry, loud, side);
     }
     if (mood.thunder !== null) sound.thunder(mood.thunder);
   }

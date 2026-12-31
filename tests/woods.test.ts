@@ -71,7 +71,7 @@ test('a tree comes down away from you, leaves a stump you can step over, and log
   work(home, deed!, 2.2);
   assert.ok(!home.woods.stands(tree));
   assert.equal(home.stores.wood, 0);
-  for (let i = 0; i < 80; i++) home.step(0.05, 10, [{ x, z }]);
+  for (let i = 0; i < 80; i++) home.step(0.05, 10, [{ x, y: 0, z }]);
   const [pile] = home.woods.piles;
   assert.ok(pile && Math.hypot(pile.x - x, pile.z - z) > Math.hypot(tree.x - x, tree.z - z), 'it fell towards the axe');
   assert.deepEqual(solids.push(tree.x + 0.1, tree.z, tree.y + 0.12, 0.3), [tree.x + 0.1, tree.z]);

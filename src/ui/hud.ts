@@ -4,6 +4,10 @@ const $ = <T extends HTMLElement>(id: string): T => {
   return e as T;
 };
 
+/** The same words for somebody who has buttons on the glass and no keys. */
+export const plain = (text: string): string => (document.documentElement.classList.contains('by-touch')
+  ? text.replace(/ +\(Tab\)/, '').replace(/ +\((Q: |Q turns|B puts).*\)/, '').replace(/Press [BC] (outside )?to/g, 'Use the button on the left $1to').replace(/Q changes/g, 'The button on the left changes') : text);
+
 /** The words over the picture. */
 export class Hud {
   private readonly prompt = $('prompt');
@@ -22,13 +26,11 @@ export class Hud {
     if (text === this.shown) return;
     this.shown = text;
     this.prompt.classList.toggle('on', text !== '');
-    // A touch screen has a button for the other wheel.
-    const plain = document.documentElement.classList.contains('by-touch') ? text.replace(/ +\((Q: |Q turns).*\)/, '') : text;
-    if (text) this.promptText.textContent = plain;
+    if (text) this.promptText.textContent = plain(text);
   }
 
   say(text: string, good = false): void {
-    this.said.textContent = document.documentElement.classList.contains('by-touch') ? text.replace(/ +\(Tab\)/, '').replace(/Press [BC] to/, 'Use the button on the left to') : text;
+    this.said.textContent = plain(text);
     this.said.classList.toggle('good', good);
     this.said.classList.add('on');
     clearTimeout(this.sayTimer);

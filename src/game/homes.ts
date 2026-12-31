@@ -56,7 +56,12 @@ export const DONE = PIECES.length;
 /** Seconds of work in one piece, for one pair of hands. */
 export const TOIL = 5;
 
+/** Everything that can be pegged out. A house has no kind written down, because houses came first. */
+export type Kind = 'house' | 'garden' | 'yard';
+export const KINDS = ['house', 'garden', 'yard'] as const;
+
 export interface HomeState {
+  kind?: Kind;
   x: number;
   z: number;
   /** Height of the floor. */
@@ -66,6 +71,54 @@ export interface HomeState {
   /** How many of the pieces stand. */
   built: number;
 }
+
+/** What there is to know about each kind before a single peg is in. Lengths are halves, in metres; the way in looks along +z. */
+export interface Plan {
+  /** Fits into "Peg out a … here". */
+  name: string;
+  w: number;
+  d: number;
+  /** Room kept free in front, for steps or a gate. */
+  front: number;
+  /** The most that the ground may rise across it. */
+  steep: number;
+  /** How many the island can carry. */
+  most: number;
+  gate: { x: number; half: number };
+  /** Where rope is twisted and wood is stacked while it goes up. */
+  post: { x: number; z: number };
+  stack: { x: number; z: number };
+  pieces: readonly Piece[];
+  /** Said when the last piece is in. */
+  done: string;
+}
+
+const piece = (id: string, name: string, wood: number, rope: number, at: readonly [number, number, number]): Piece => ({ id, name, wood, rope, at });
+export const PLANS: Record<Kind, Plan> = {
+  house: {
+    name: 'house', w: HOUSE.w, d: HOUSE.d, front: 2.6, steep: 1.75, most: 12, gate: { x: HOUSE.door.x, half: HOUSE.door.half }, post: HOUSE.post, stack: HOUSE.stack, pieces: PIECES,
+    done: 'The fire takes, and smoke goes up over Skerrow. This house is yours. Press B to peg out a garden or a hen yard beside it.',
+  },
+  garden: {
+    name: 'garden', w: 3.5, d: 2.7, front: 0.9, steep: 1.5, most: 4, gate: { x: 0, half: 0.62 }, post: { x: -2.4, z: 3.9 }, stack: { x: 2.4, z: 4.0 },
+    pieces: [
+      piece('posts', 'fence posts', 3, 0, [0, 0.6, 2.7]), piece('rails', 'fence rails and gate', 3, 1, [1.6, 0.6, 2.7]),
+      piece('soil', 'soil', 0, 0, [0, 0.1, 0]), piece('barrel', 'rain barrel', 2, 1, [2.6, 0.6, 2.9]),
+    ],
+    done: 'The soil is dark and ready, and a tin of seeds stands on the barrel. Look at a bed to sow it. Q changes the seed.',
+  },
+  yard: {
+    name: 'hen yard', w: 3.7, d: 3.1, front: 0.9, steep: 1.6, most: 3, gate: { x: 0, half: 0.62 }, post: { x: -2.6, z: 4.3 }, stack: { x: 2.6, z: 4.4 },
+    pieces: [
+      piece('posts', 'fence posts', 3, 0, [0, 0.6, 3.1]), piece('rails', 'fence rails and gate', 3, 1, [1.6, 0.6, 3.1]),
+      piece('coop', 'hen house', 4, 1, [-2.0, 0.8, -1.8]), piece('roof', 'hen house roof and nests', 3, 0, [-2.0, 1.2, -1.8]),
+    ],
+    done: 'Something rustles in the gorse. Four hens walk in as if they had only been waiting for a roof.',
+  },
+};
+export const plan = (h: { kind?: Kind }): Plan => PLANS[h.kind ?? 'house'];
+/** How many pieces it has when it is finished. */
+export const whole = (h: { kind?: Kind }): number => plan(h).pieces.length;
 
 /** From the house's own metres to the world. */
 export const outward = (h: { x: number; z: number; turn: number }, x: number, z: number): { x: number; z: number } => ({
@@ -78,7 +131,8 @@ export const inward = (h: { x: number; z: number; turn: number }, x: number, z: 
 
 export const within = (h: HomeState, x: number, z: number, margin = 0): boolean => {
   const p = inward(h, x, z);
-  return Math.abs(p.x) < HOUSE.w + margin && Math.abs(p.z) < HOUSE.d + margin;
+  const { w, d } = plan(h);
+  return Math.abs(p.x) < w + margin && Math.abs(p.z) < d + margin;
 };
 /** Under a roof with walls all round, for ears and rain. */
 export const roofed = (h: HomeState, x: number, y: number, z: number): boolean =>
@@ -110,12 +164,28 @@ const NEEDED: readonly { x: number; z: number; r: number }[] = [
   ...Object.values(THING_SPOTS).map((p) => ({ x: p.x, z: p.z, r: 9 })), ...Object.values(WHEEL_SPOTS).map((p) => ({ x: p.x, z: p.z, r: 9 })),
 ];
 
+type Placed = { x: number; z: number; turn: number; kind?: Kind };
+/** Whether two plots lie too close together for two people to pass between them. */
+function touch(a: Placed, b: Placed): boolean {
+  const corners = (h: Placed): { x: number; z: number }[] => {
+    const { w, d, front } = plan(h);
+    return [[-w, -d], [w, -d], [w, d + front], [-w, d + front]].map(([x, z]) => outward(h, x! + Math.sign(x!) * 0.95, z! + Math.sign(z!) * 0.95));
+  };
+  const [p, q] = [corners(a), corners(b)];
+  return [a.turn, a.turn + Math.PI / 2, b.turn, b.turn + Math.PI / 2].every((t) => {
+    const along = (c: { x: number; z: number }): number => c.x * Math.cos(t) - c.z * Math.sin(t);
+    const [u, v] = [p.map(along), q.map(along)];
+    return Math.max(...u) > Math.min(...v) && Math.max(...v) > Math.min(...u);
+  });
+}
+
 /** Looks a spot over. The floor goes just above the highest ground under it. */
-export function survey(plot: Plot, x: number, z: number, turn: number, others: readonly HomeState[]): Site {
+export function survey(plot: Plot, x: number, z: number, turn: number, others: readonly HomeState[], kind: Kind = 'house'): Site {
+  const lot = PLANS[kind];
   let [lo, hi, path] = [Infinity, -Infinity, 0];
   let blocked: string | null = null;
-  const here = { x, z, turn };
-  const [w, d] = [HOUSE.w + 0.35, HOUSE.d + 0.35];
+  const here = { x, z, turn, kind };
+  const [w, d] = [lot.w + 0.35, lot.d + 0.35];
   for (let j = 0; j <= 6; j++) {
     for (let i = 0; i <= 8; i++) {
       const p = outward(here, -w + (i / 8) * 2 * w, -d + (j / 6) * 2 * d);
@@ -129,13 +199,13 @@ export function survey(plot: Plot, x: number, z: number, turn: number, others: r
   const y = hi + 0.14;
   // Somebody has to get from the ground to the door.
   const { door, steps } = HOUSE;
-  let foot = 0;
-  for (let i = 1; i <= steps.count; i++) {
+  let foot = kind === 'house' ? 0 : 1;
+  for (let i = 1; kind === 'house' && i <= steps.count; i++) {
     const p = outward(here, door.x, HOUSE.d + (i - 0.5) * steps.run);
     blocked ??= plot.blocked(p.x, p.z, 0.5);
     if (foot === 0 && plot.height(p.x, p.z) >= y - i * steps.rise - 0.05) foot = i;
   }
-  const front = outward(here, door.x, HOUSE.d + 0.6);
+  const front = outward(here, lot.gate.x, lot.d + 0.6);
   const river = nearestOnLine(RIVER, x, z).dist;
   const canal = Math.abs(z - LOCK.z) < 20 && x > LOCK.pool.x0 - 14 && x < LOCK.cut.x1 + 12;
   let why: string | null = null;
@@ -143,11 +213,12 @@ export function survey(plot: Plot, x: number, z: number, turn: number, others: r
   else if (river < 13 || canal || nearestOnLine(CAUSEWAY.points, x, z).dist < 9) why = 'Too close to the water';
   else if (NEEDED.some((p) => Math.hypot(p.x - x, p.z - z) < p.r)) why = 'This ground is wanted for other things';
   else if (path > 0.12) why = 'The path has to stay free';
-  else if (others.some((h) => Math.hypot(h.x - x, h.z - z) < 11)) why = 'Too close to the other house';
-  else if (hi - lo > 1.75) why = 'The ground is too steep';
-  else if (foot === 0 || plot.height(front.x, front.z) > y + 0.1) why = 'There is no way up to the door from here';
+  else if (others.some((h) => touch(h, here))) why = 'Too close to what stands here already';
+  else if (hi - lo > lot.steep) why = 'The ground is too steep';
+  else if (foot === 0 || (kind === 'house' && plot.height(front.x, front.z) > y + 0.1)) why = 'There is no way up to the door from here';
   else if (blocked) why = blocked;
-  return { x, z, y, turn, why };
+  // A house has a floor. Everything else lies on the ground, and its height is only a mark for the eye.
+  return { x, z, y: kind === 'house' ? y : plot.height(x, z), turn, why };
 }
 
 interface Box {
@@ -189,6 +260,20 @@ function stair(x: number, z: number): number {
 }
 const clampUp = (v: number): number => Math.max(0, v);
 
+/** Moves a round body out of a box. Corners are round too, so that nobody catches on a door post. */
+function clear({ x, z }: { x: number; z: number }, b: Pick<Box, 'x0' | 'x1' | 'z0' | 'z1'>, r: number): { x: number; z: number } {
+  if (x <= b.x0 - r || x >= b.x1 + r || z <= b.z0 - r || z >= b.z1 + r) return { x, z };
+  const [nx, nz] = [Math.min(b.x1, Math.max(b.x0, x)), Math.min(b.z1, Math.max(b.z0, z))];
+  const far = Math.hypot(x - nx, z - nz);
+  if (far >= r) return { x, z };
+  if (far > 1e-4) return { x: nx + ((x - nx) / far) * r, z: nz + ((z - nz) / far) * r };
+  const ways = [x - b.x0 + r, b.x1 + r - x, z - b.z0 + r, b.z1 + r - z];
+  const least = ways.indexOf(Math.min(...ways));
+  if (least === 0) return { x: b.x0 - r, z };
+  if (least === 1) return { x: b.x1 + r, z };
+  return { x, z: least === 2 ? b.z0 - r : b.z1 + r };
+}
+
 /** Floor, walls and steps, for everyone who walks. The house may grow while this stands. */
 export function homeShape(h: HomeState): Shape {
   return {
@@ -207,22 +292,8 @@ export function homeShape(h: HomeState): Shape {
       const p = inward(h, px, pz);
       const feet = y - h.y;
       let { x, z } = p;
-      const out = (b: { x0: number; x1: number; z0: number; z1: number }): void => {
-        if (x <= b.x0 - r || x >= b.x1 + r || z <= b.z0 - r || z >= b.z1 + r) return;
-        // Round corners, so that nobody catches on a door post.
-        const [nx, nz] = [Math.min(b.x1, Math.max(b.x0, x)), Math.min(b.z1, Math.max(b.z0, z))];
-        const far = Math.hypot(x - nx, z - nz);
-        if (far >= r) return;
-        if (far > 1e-4) {
-          x = nx + ((x - nx) / far) * r;
-          z = nz + ((z - nz) / far) * r;
-          return;
-        }
-        const ways = [x - b.x0 + r, b.x1 + r - x, z - b.z0 + r, b.z1 + r - z];
-        const least = ways.indexOf(Math.min(...ways));
-        if (least === 0) x = b.x0 - r;
-        else if (least === 1) x = b.x1 + r;
-        else z = least === 2 ? b.z0 - r : b.z1 + r;
+      const out = (b: Pick<Box, 'x0' | 'x1' | 'z0' | 'z1'>): void => {
+        ({ x, z } = clear({ x, z }, b, r));
       };
       if (h.built >= 1 && feet < -STEP) {
         // Nobody crawls under the floor, or through the side of the steps.
@@ -243,3 +314,31 @@ export function homeShape(h: HomeState): Shape {
 }
 
 export const homeSolids = (solids: Solids, h: HomeState): void => solids.shape(homeShape(h));
+
+/** A fence with a gate in front, which stands open for people and shut for hens. */
+export function fenceShape(h: HomeState): Shape {
+  const { w, d, gate } = plan(h);
+  const thin = 0.05;
+  const rails: readonly Box[] = [
+    { x0: -w, x1: w, z0: -d - thin, z1: -d + thin }, { x0: -w - thin, x1: -w + thin, z0: -d, z1: d }, { x0: w - thin, x1: w + thin, z0: -d, z1: d },
+    { x0: -w, x1: gate.x - gate.half - 0.05, z0: d - thin, z1: d + thin }, { x0: gate.x + gate.half + 0.05, x1: w, z0: d - thin, z1: d + thin },
+  ].map((b) => ({ ...b, from: 2, y0: -9, y1: 9 }));
+  const coop: Box = { x0: COOP.x - COOP.w, x1: COOP.x + COOP.w, z0: COOP.z - COOP.d, z1: COOP.z + COOP.d, from: 3, y0: -9, y1: 9 };
+  const boxes = h.kind === 'yard' ? [...rails, coop] : rails;
+  return {
+    get x() { return h.x; },
+    get z() { return h.z; },
+    reach: Math.hypot(w, d) + 0.7,
+    floor: () => -Infinity,
+    push: (px, pz, y, r) => {
+      // Nobody jumps this high.
+      if (h.built < 2 || y > h.y + 4 || y < h.y - 4) return [px, pz];
+      const p = inward(h, px, pz);
+      let q = { x: p.x, z: p.z };
+      for (const b of boxes) if (h.built >= b.from) q = clear(q, b, r);
+      return q.x === p.x && q.z === p.z ? [px, pz] : (({ x: a, z: b }) => [a, b])(outward(h, q.x, q.z));
+    },
+  };
+}
+/** The hen house, in the yard's own metres. */
+export const COOP = { x: -2.3, z: -1.9, w: 0.95, d: 0.75 } as const;

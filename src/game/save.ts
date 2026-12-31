@@ -4,7 +4,8 @@ import { newDial, REACH, type DialState } from './dial.ts';
 import { newBoat, type BoatState } from './boat.ts';
 import { MOORED, newLock, type LockState } from './lock.ts';
 import { newCrew, type CrewState } from './crew.ts';
-import { DONE } from './homes.ts';
+import { CROP_KINDS, BEDS, DISHES, emptyLarder, WATERING, type Crop, type FarmState } from './farm.ts';
+import { KINDS, PLANS, type HomeState } from './homes.ts';
 import { MOST_HOMES, type HomesteadState } from './homestead.ts';
 import { newMill, type MillState } from './mill.ts';
 
@@ -51,6 +52,24 @@ const number = (v: unknown, lo: number, hi: number, other: number): number =>
 const record = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? v as Record<string, unknown> : {});
 const array = (v: unknown, most: number): unknown[] => (Array.isArray(v) ? v.slice(0, most) : []);
 
+function readFarm(v: unknown): FarmState {
+  const f = record(v);
+  const goat = record(f.goat);
+  const larder = record(f.larder);
+  const crop = (c: unknown): Crop | null => CROP_KINDS.find((k) => k === c) ?? null;
+  return {
+    larder: Object.fromEntries(Object.keys(emptyLarder()).map((k) => [k, Math.floor(number(larder[k], 0, 999, 0))])) as FarmState['larder'],
+    gardens: array(f.gardens, PLANS.garden.most).map((g) => {
+      const beds = array(record(g).beds, BEDS.length).map(record);
+      return { beds: BEDS.map((_, i) => ({ crop: crop(beds[i]?.crop), grown: number(beds[i]?.grown, 0, 1, 0), wet: number(beds[i]?.wet, 0, WATERING, 0) })) };
+    }),
+    yards: array(f.yards, PLANS.yard.most).map(record).map((y) => ({ eggs: Math.floor(number(y.eggs, 0, 99, 0)), next: number(y.next, 0, 99, 0) })),
+    goat: { tame: goat.tame === true, milk: number(goat.milk, 0, 99, 0) },
+    cat: f.cat === true, picked: f.picked === true, fed: number(f.fed, 0, 1e7, 0),
+    cooked: DISHES.map((d) => d.id).filter((d) => array(f.cooked, 99).includes(d)),
+  };
+}
+
 function readHomestead(v: unknown): HomesteadState {
   const h = record(v);
   const s = record(h.stores);
@@ -62,11 +81,14 @@ function readHomestead(v: unknown): HomesteadState {
   const piles = array(w.piles, 9000).map(record)
     .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), turn: number(p.turn, -10, 10, 0), logs: Math.floor(number(p.logs, 1, 9, 0)) }))
     .filter((p) => p.logs > 0 && !Number.isNaN(p.x + p.z));
-  const homes = array(h.homes, MOST_HOMES).map(record)
-    .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), y: number(p.y, 0, 500, NaN), turn: number(p.turn, -100, 100, 0), built: Math.floor(number(p.built, 0, DONE, 0)) }))
-    .filter((p) => !Number.isNaN(p.x + p.z + p.y));
+  const lots = (list: unknown, most: number): HomeState[] => array(list, most).map(record)
+    .map((p) => ({ kind: KINDS.find((k) => k === p.kind) ?? 'house', x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), y: number(p.y, 0, 500, NaN), turn: number(p.turn, -100, 100, 0), built: Math.floor(number(p.built, 0, 99, 0)) }))
+    .filter((p) => !Number.isNaN(p.x + p.z + p.y))
+    .map(({ kind, ...p }) => ({ ...p, built: Math.min(p.built, PLANS[kind].pieces.length), ...(kind === 'house' ? {} : { kind }) }));
+  const homes = lots(h.homes, MOST_HOMES).filter((p) => !p.kind);
+  const works = lots(h.works, 60).filter((p) => p.kind);
   return {
-    homes, axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope) },
+    homes, works, farm: readFarm(h.farm), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope) },
     woods: { felled: marks(w.felled), bare: marks(w.bare), piles },
   };
 }
