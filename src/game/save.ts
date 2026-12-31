@@ -4,6 +4,7 @@ import { newDial, REACH, type DialState } from './dial.ts';
 import { BUILT_BOATS, newBoat, type BoatState, type BuiltBoat } from './boat.ts';
 import { MOORED, newLock, type LockState } from './lock.ts';
 import { newCrew, type CrewState } from './crew.ts';
+import { FISH, FISH_KINDS, type AnglingState } from './angling.ts';
 import { CROP_KINDS, BEDS, DISHES, emptyLarder, WATERING, type Crop, type FarmState } from './farm.ts';
 import { KINDS, PLANS, type HomeState } from './homes.ts';
 import { MOST_HOMES, type HomesteadState } from './homestead.ts';
@@ -73,6 +74,19 @@ function readFarm(v: unknown): FarmState {
   };
 }
 
+function readAngling(v: unknown): AnglingState {
+  const a = record(v);
+  const caught = record(a.caught);
+  return {
+    rods: a.rods === true,
+    caught: Object.fromEntries(FISH_KINDS.flatMap((k) => {
+      const c = record(caught[k]);
+      const n = Math.floor(number(c.n, 1, 1e6, 0));
+      return n ? [[k, { n, best: number(c.best, 0, FISH[k].kg[1], FISH[k].kg[0]) }]] : [];
+    })),
+  };
+}
+
 function readHomestead(v: unknown): HomesteadState {
   const h = record(v);
   const s = record(h.stores);
@@ -91,7 +105,7 @@ function readHomestead(v: unknown): HomesteadState {
   const homes = lots(h.homes, MOST_HOMES).filter((p) => !p.kind);
   const works = lots(h.works, 60).filter((p) => p.kind);
   return {
-    homes, works, farm: readFarm(h.farm), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope) },
+    homes, works, farm: readFarm(h.farm), angling: readAngling(h.angling), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope) },
     woods: { felled: marks(w.felled), bare: marks(w.bare), piles },
   };
 }

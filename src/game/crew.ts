@@ -1,5 +1,6 @@
 import { clamp, wrapAngle } from '../core/math.ts';
 import { LIGHT } from '../world/layout.ts';
+import type { Angler, Catch } from './angling.ts';
 import type { Task } from './farm.ts';
 import { floats, HAS, HOUSE, inward, outward, plan, whole, within, type HomeState } from './homes.ts';
 import { VINES_A_ROPE, type Homestead } from './homestead.ts';
@@ -14,7 +15,7 @@ export type Who = 'juno' | 'tam';
 export const NAMES: Record<Who, string> = { juno: 'Juno', tam: 'Tam' };
 export const other = (who: Who): Who => (who === 'juno' ? 'tam' : 'juno');
 
-export type Act = 'none' | 'chop' | 'hammer' | 'pull' | 'lift' | 'twist' | 'measure' | 'sit' | 'wave' | 'talk' | 'sow' | 'water' | 'milk';
+export type Act = 'none' | 'chop' | 'hammer' | 'pull' | 'lift' | 'twist' | 'measure' | 'sit' | 'wave' | 'talk' | 'sow' | 'water' | 'milk' | 'fish';
 
 export interface CrewState {
   /** Whose eyes you look through. */
@@ -49,7 +50,8 @@ type Job =
   | { kind: 'vine'; tree: Tree }
   | { kind: 'rope'; home: HomeState }
   | { kind: 'build'; home: HomeState }
-  | { kind: 'tend'; task: Task };
+  | { kind: 'tend'; task: Task }
+  | { kind: 'fish'; x: number; z: number; yaw: number };
 
 /** What the island tells a companion each moment. */
 export interface Around {
@@ -58,6 +60,8 @@ export interface Around {
   water(x: number, z: number): number;
   /** The seat in the bow, while you sail together. */
   seat: { x: number; y: number; z: number } | null;
+  /** While you fish: whether somebody standing there could cast. */
+  waters?: ((a: Angler) => boolean) | null;
 }
 
 /** How far from the two of you work is looked for, and from the house. */
@@ -87,6 +91,9 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     fence: ['That will keep the sheep out. Mostly.', 'A good fence. I measured the gaps.'],
     hull: ['Measured twice. She will not leak. Much.', 'A plank here, a plank there. She is getting a shape.', 'I want the seat at the front.'],
     boat: ['Room for two. I will watch the bow.'],
+    fish: ['Measured. Longer than yours.', 'Got one! Quiet now, there are more.', 'Into the basket with you.', 'I will not tell you what I use for bait.'],
+    line: ['Room for a second line?', 'Hush. They can hear you thinking.'],
+    first_fish: ['Now that is a fish. Let me get the rule.'],
     morning: ['Morning. The kettle is on.', 'Morning. I let you sleep.'],
     evening: ['There you are. I kept the fire in.'],
     inside: ['Boots off. We have a floor now.', 'I will sit by the fire a while.'],
@@ -113,6 +120,9 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     fence: ['Solid. I leaned on it.'],
     hull: ['Tight as a drum.', 'She will float. Wood does.'],
     boat: ['I will sit still, I promise.'],
+    fish: ['Supper.', 'One more for the pan.', 'Nearly had my hat off.'],
+    line: ['I will take this side.', 'Good spot. Quiet.'],
+    first_fish: ['Well held. That one had opinions.'],
     morning: ['Morning. Slept like a log pile.'],
     evening: ['Evening. You did not miss much.'],
     inside: ['Dry feet. I like it here.'],
@@ -305,7 +315,7 @@ export class Crew {
       stead.gain('wood', mate.logs);
       mate.logs = 0;
     }
-    if (!h) return this.chores();
+    if (!h) return this.lines() ?? this.chores();
     // The first beam is yours to lay: until then the pegs can still be moved.
     if (!stead.lacks(h)) {
       // And so is the last piece, which makes it a home.
@@ -350,6 +360,27 @@ export class Crew {
     return job;
   }
 
+  /** While you fish, a place beside you with water in front of it. */
+  private lines(): Job | null {
+    const { you: { body: y }, waters } = this;
+    if (!waters || this.order !== 'along') return null;
+    for (const [side, back] of [[2.3, 0.2], [-2.3, 0.2], [3.4, 0.6], [-3.4, 0.6], [1.9, 1.4], [-1.9, 1.4], [0, 2.2]] as const) {
+      const x = y.x + Math.cos(y.yaw) * side + Math.sin(y.yaw) * back;
+      const z = y.z - Math.sin(y.yaw) * side + Math.cos(y.yaw) * back;
+      if (!this.open(x, z, y.y)) continue;
+      if (waters({ x, z, y: this.world.height(x, z, y.y + 0.5) + 1.5, yaw: y.yaw, pitch: -0.12 })) return { kind: 'fish', x, z, yaw: y.yaw };
+    }
+    return null;
+  }
+  private waters: Around['waters'] = null;
+
+  /** A fish on somebody's line. */
+  caught(c: Catch | null, yours: boolean): void {
+    if (!c || !this.met) return;
+    if (yours) this.quiet = Math.min(this.quiet, 1.5);
+    this.say(yours ? 'first_fish' : 'fish', 6);
+  }
+
   /** With nothing to build there is always the garden. */
   private chores(): Job | null {
     const { you, mate, order } = this;
@@ -375,6 +406,7 @@ export class Crew {
     if (job.kind === 'rope') return stores.vine < VINES_A_ROPE;
     if (job.kind === 'deliver') return this.mate.logs === 0;
     if (job.kind === 'tend') return false;
+    if (job.kind === 'fish') return !this.waters || this.order !== 'along' || this.site !== null || Math.hypot(job.x - this.you.body.x, job.z - this.you.body.z) > 8;
     if (!this.stead.all.includes(job.home)) return true;
     return this.stead.lacks(job.home) !== null || job.home.built >= whole(job.home) - (job.home.kind ? 0 : 1);
   }
@@ -383,6 +415,7 @@ export class Crew {
     this.clock += dt;
     this.quiet = Math.max(0, this.quiet - dt);
     const { you, mate } = this;
+    this.waters = around.waters ?? null;
     if (around.seat) {
       if (!this.sailing && this.order === 'along' && this.met && Math.hypot(mate.body.x - you.body.x, mate.body.z - you.body.z) < 30) {
         this.sailing = true;
@@ -415,7 +448,9 @@ export class Crew {
       if (this.job) this.way.to = '';
     }
     // When you go off somewhere, the work is left for later.
-    if (this.job && this.job.kind !== 'tend' && this.order === 'along' && !this.site) this.forget();
+    if (this.job && this.job.kind !== 'tend' && this.job.kind !== 'fish' && this.order === 'along' && !this.site) this.forget();
+    // You have cast a line, so the weeding can wait.
+    if (this.job?.kind === 'tend' && this.waters && this.order === 'along') this.forget();
     if (this.job?.kind === 'tend' && (this.site || Math.hypot(this.job.task.x - you.body.x, this.job.task.z - you.body.z) > (this.order === 'along' ? 50 : 1e9) || (this.order === 'along' && this.home()))) this.forget();
     const at = this.site ?? (this.job?.kind === 'tend' ? this.job.task : you.body);
     const m = mate.body;
@@ -652,6 +687,18 @@ export class Crew {
       return this.spent >= seconds;
     };
     const lostWay = this.way.tries > 6;
+    if (job.kind === 'fish') {
+      if (lostWay) return this.forget();
+      // Standing with a line out takes as long as it takes.
+      if (mate.act !== 'fish' && !this.go('line', job.x, job.z, 0.5, dt)) return;
+      this.still(dt);
+      const out = { x: b.x - Math.sin(job.yaw) * 5, z: b.z - Math.cos(job.yaw) * 5 };
+      if (!this.face(out.x, out.z, dt) && mate.act !== 'fish') return;
+      if (mate.act !== 'fish') this.say('line');
+      mate.act = 'fish';
+      mate.phase = (this.clock / 4) % 1;
+      return;
+    }
     if (job.kind === 'fell' || job.kind === 'vine') {
       const t = job.tree;
       if (lostWay) this.shunned.set(t.id, this.clock + 240);

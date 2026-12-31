@@ -6,17 +6,17 @@ import { SPINDLE } from './mill.ts';
 import type { Deed } from './story.ts';
 
 /** Things to eat, and to cook with. */
-export const FOODS = ['carrot', 'cabbage', 'strawberry', 'sunflower', 'wheat', 'potato', 'pumpkin', 'egg', 'milk', 'flour'] as const;
+export const FOODS = ['carrot', 'cabbage', 'strawberry', 'sunflower', 'wheat', 'potato', 'pumpkin', 'egg', 'milk', 'flour', 'fish'] as const;
 export type Food = (typeof FOODS)[number];
 export type Larder = Record<Food, number>;
 /** One of it, and many. */
 export const FOOD_NAMES: Record<Food, readonly [string, string]> = {
   carrot: ['carrot', 'carrots'], cabbage: ['cabbage', 'cabbages'], strawberry: ['strawberry', 'strawberries'], sunflower: ['sunflower', 'sunflowers'],
   wheat: ['sheaf of wheat', 'sheaves of wheat'], potato: ['potato', 'potatoes'], pumpkin: ['pumpkin', 'pumpkins'],
-  egg: ['egg', 'eggs'], milk: ['jug of milk', 'jugs of milk'], flour: ['bag of flour', 'bags of flour'],
+  egg: ['egg', 'eggs'], milk: ['jug of milk', 'jugs of milk'], flour: ['bag of flour', 'bags of flour'], fish: ['helping of fish', 'helpings of fish'],
 };
 const SHORT: Record<Food, string> = {
-  carrot: 'Carrots', cabbage: 'Cabbages', strawberry: 'Strawberries', sunflower: 'Sunflowers', wheat: 'Wheat', potato: 'Potatoes', pumpkin: 'Pumpkins', egg: 'Eggs', milk: 'Milk', flour: 'Flour',
+  carrot: 'Carrots', cabbage: 'Cabbages', strawberry: 'Strawberries', sunflower: 'Sunflowers', wheat: 'Wheat', potato: 'Potatoes', pumpkin: 'Pumpkins', egg: 'Eggs', milk: 'Milk', flour: 'Flour', fish: 'Fish',
 };
 export const emptyLarder = (): Larder => Object.fromEntries(FOODS.map((f) => [f, 0])) as Larder;
 
@@ -75,6 +75,9 @@ export const DISHES: readonly Dish[] = [
   { id: 'bread', name: 'a loaf of bread', takes: { flour: 2 }, says: 'Bread from your own field. The whole house smells of it.' },
   { id: 'pie', name: 'a potato pie', takes: { potato: 4, flour: 1, milk: 1 }, says: 'A potato pie with a lid that cracks when you cut it.' },
   { id: 'pancakes', name: 'pancakes', takes: { flour: 1, egg: 1, milk: 1 }, says: 'Pancakes. The first one always sticks, and somebody always eats it.' },
+  { id: 'grilled', name: 'fish on the coals', takes: { fish: 2 }, says: 'Fish on the coals, with the skin crackling.' },
+  { id: 'chowder', name: 'chowder', takes: { fish: 2, potato: 2, milk: 1 }, says: 'Chowder. You could sail a small boat across it.' },
+  { id: 'fishpie', name: 'a fish pie', takes: { fish: 3, flour: 1, egg: 1 }, says: 'Fish pie. The cat has suddenly remembered that you are friends.' },
   { id: 'cream', name: 'strawberries and cream', takes: { strawberry: 4, milk: 1 }, says: 'Strawberries and cream, and nobody speaks until the bowls are empty.' },
 ];
 /** Hours that a good meal keeps you quick on your feet. */
@@ -577,7 +580,7 @@ export class Farm {
     // Each meal is a new press.
     const at = { id: `cook-${this.meals}`, ...outward(h, HOUSE.hearth.x - 0.3, HOUSE.hearth.z), y: h.y + 0.7, near: 2.6, aim: 0.8 };
     if (!ready.length) {
-      return [{ ...at, faint: true, label: 'Look at the hearth', act: () => this.lot.say(`Three carrots roast well over this fire, and two eggs make an omelette. ${this.done('garden').length ? '' : 'A garden would help. Press B outside to peg one out.'}`.trim()) }];
+      return [{ ...at, faint: true, label: 'Look at the hearth', act: () => this.lot.say(`Three carrots roast well over this fire, two eggs make an omelette, and fish is good straight off the coals. ${this.done('garden').length ? '' : 'A garden would help. Press B outside to peg one out.'}`.trim()) }];
     }
     const d = ready[this.dish % ready.length]!;
     const next = ready[(this.dish + 1) % ready.length]!;

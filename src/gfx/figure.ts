@@ -454,6 +454,16 @@ function strike(d: Doing, time: number): Pose {
     p.legL = [1.42, 0.12, 1.3, 0];
     p.armR = [0.5, 0.12, -0.3, 0.75];
     p.armL = [0.5, 0.12, -0.3, 0.75];
+  } else if (d.act === 'fish') {
+    // Both hands on the rod, and the weight shifting now and then.
+    const s = Math.sin(t * Math.PI * 2);
+    p.chest = [0.02 + breath * 0.012, -0.12, 0];
+    p.head = [-0.1, 0.12, 0];
+    p.armR = [0.62 + 0.03 * s, 0.1, -0.2, 1.05];
+    p.armL = [0.88 + 0.03 * s, 0.02, -0.42, 0.72];
+    p.legR = [-0.06, 0.08, 0.08, 0];
+    p.legL = [0.14, 0.07, 0.12, 0];
+    p.hand = [-0.1, -0.1];
   } else if (d.act === 'sow') {
     // Down on one knee, pressing seeds in one after another.
     const s = Math.sin(t * Math.PI * 4);
