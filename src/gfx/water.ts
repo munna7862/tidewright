@@ -73,7 +73,7 @@ in vec3 vPos; in vec2 vFlat; in float vCrest; in vec2 vSurf; layout(location=0) 
 uniform sampler2D uSlope0,uSlope1,uSlope2; uniform vec3 uTiles,uSteep; ${SURF} ${WATER_COMMON}
 void main(){ vec2 hq=vPos.xz-uHull.xy,hull=vec2(hq.x*uHull.z+hq.y*uHull.w,hq.y*uHull.z-hq.x*uHull.w);
   /* No sea inside the boat. */
-  float along=hull.x/2.6; if(abs(along)<.99&&abs(hull.y)<(along>0.?.90*(1.-pow(along,2.3)):.90*(1.-.3*pow(-along,2.4)))) discard;
+  for(int i=0;i<6;i++){ vec2 q=vPos.xz-uHulls[i].xy; vec2 h=vec2(q.x*uHulls[i].z+q.y*uHulls[i].w,q.y*uHulls[i].z-q.x*uHulls[i].w)/uHullSize[i]; if(abs(h.x)<.99&&abs(h.y)<(h.x>0.?1.-pow(h.x,2.3):1.-.3*pow(-h.x,2.4))) discard; }
   float dist=distance(vPos,uCamPos); vec2 w=vFlat; bool inside=max(abs(w.x),abs(w.y))<HALFW; float ground=inside?groundHeight(w):-40.; float depth=uSeaLevel-ground; float calm=smoothstep(.0,5.5,depth);
   vec4 a=texture(uSlope0,w/uTiles.x),b=texture(uSlope1,w/uTiles.y),c=texture(uSlope2,w/uTiles.z),c2=texture(uSlope2,mat2(.8,.6,-.6,.8)*w/(uTiles.z*2.7)+.3);
   float fb=smoothstep(2600.,500.,dist),fc=smoothstep(420.,30.,dist); vec2 s=a.xy*smoothstep(-.2,9.,depth)+b.xy*calm*fb+(c.xy+c2.xy*.6)*mix(.45,1.,calm)*fc;
@@ -85,7 +85,7 @@ void main(){ vec2 hq=vPos.xz-uHull.xy,hull=vec2(hq.x*uHull.z+hq.y*uHull.w,hq.y*u
   if(uRain>.01&&dist<60.){ vec2 q=w*2.2; vec2 i=floor(q),f=fract(q)-.5; vec3 h=hash32(i); float t=fract(uTime*(.8+h.z*.5)+h.x*7.); float rr=length(f-(h.xy-.5)*.4); float ring=sin((rr-t*.45)*42.)*exp(-pow((rr-t*.45)*11.,2.))*(1.-t); n=normalize(n+vec3(f.x,0.,f.y)/max(rr,.02)*ring*.35*uRain*step(h.z,uRain)); }
   float rocks=inside?smoothstep(7.,.0,d+2.5*vnoise(w*.35+uTime*.05))*steep*(.45+.55*sin(uTime*.8+vnoise(w*.06)*9.)):0.;
   float amount=foamy*1.05+(a.w*.35+b.w*.55)*calm*smoothstep(.35,.8,uWind.z)*1.1+rocks*.5*step(d,150.)+smoothstep(.35,.0,depth)*.28*step(-3.,d);
-  float way=abs(uWake); if(way>.3&&hull.x<3.6&&hull.x>-42.&&abs(hull.y)<18.){ float aft=2.4-hull.x,arm=abs(hull.y)-(.12+min(aft,2.2)*.42+max(aft-2.2,0.)*.30); float wide=.22+aft*.035; float vee=exp(-arm*arm/(wide*wide))*exp(-aft*.075)*step(0.,aft); float churn=exp(-hull.y*hull.y/(.35+aft*.02))*exp(-max(aft-4.6,0.)*.16)*step(4.6,aft); amount+=(vee*.86+churn*.74)*smoothstep(.3,4.5,way); }
+  float way=abs(uWake); hull.x-=uAstern-2.6; hull.y*=2.6/uAstern; if(way>.3&&hull.x<3.6&&hull.x>-42.&&abs(hull.y)<18.){ float aft=2.4-hull.x,arm=abs(hull.y)-(.12+min(aft,2.2)*.42+max(aft-2.2,0.)*.30); float wide=.22+aft*.035; float vee=exp(-arm*arm/(wide*wide))*exp(-aft*.075)*step(0.,aft); float churn=exp(-hull.y*hull.y/(.35+aft*.02))*exp(-max(aft-4.6,0.)*.16)*step(4.6,aft); amount+=(vee*.86+churn*.74)*smoothstep(.3,4.5,way); }
   float foam=dist<700.?lace(w,clamp(amount,0.,1.15)):clamp(amount,0.,1.)*.35;
   o=vec4(waterColour(vPos,n,rough,clamp(foam,0.,.95),vCrest*.9+.1,0.),1.); }`;
 

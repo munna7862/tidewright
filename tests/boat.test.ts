@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Boat, drive, HULL, newBoat, type Waters } from '../src/game/boat.ts';
+import { Homestead, newHomestead } from '../src/game/homestead.ts';
+import { plan, survey, whole, type Site } from '../src/game/homes.ts';
+import { Boat, BUILT_BOATS, drive, HULL, MAKES, newBoat, type Waters } from '../src/game/boat.ts';
 import { lockSolids, MOORED, newLock, Lock } from '../src/game/lock.ts';
 import { readSave } from '../src/game/save.ts';
 import { pickDeed, Story } from '../src/game/story.ts';
@@ -211,4 +213,106 @@ test('the boat is kept in a saved game, and old games find her at the stage', ()
   const boat = { x: 300, z: 900, turn: 1, aboard: true, known: true };
   assert.deepEqual(readSave(JSON.stringify({ ...base, boat }))!.boat, boat);
   assert.deepEqual(readSave(JSON.stringify({ ...base, boat: { x: 1e9, z: null, aboard: true } }))!.boat, newBoat());
+});
+
+const plants = scatter(ground);
+/** Beaches all round the island where a boat may be built. */
+function slips(kind: (typeof BUILT_BOATS)[number]): Site[] {
+  const h = new Homestead(plants, new Solids(plants.solids), newHomestead());
+  h.survey((x, z) => ground.height(x, z), (x, z) => ground.mask(x, z, 0));
+  const list: Site[] = [];
+  for (let x = -900; x <= 900; x += 9) for (let z = -900; z <= 900; z += 9) {
+    if (ground.height(x, z) < 0.9 || ground.height(x, z) > 7) continue;
+    for (const turn of [0, 1.57]) {
+      const s = survey(h.plot!, x, z, turn, [], kind);
+      if (!s.why) list.push(s);
+    }
+  }
+  return list;
+}
+
+test('there are beaches to build on, one of them at the bay, and every new boat gets down to the water and floats', (t) => {
+  for (const kind of BUILT_BOATS) {
+    const all = slips(kind);
+    const near = all.filter((s) => Math.hypot(s.x - 50, s.z - 670) < 90);
+    t.diagnostic(`${kind}: ${all.length} spots, ${near.length} by the bay`);
+    assert.ok(all.length > 40 && near.length > 3);
+    const some = all.filter((_, i) => i % Math.ceil(all.length / 40) === 0);
+    for (const s of some) for (const sea of [kind === 'skiff' ? -1 : -0.6, 1]) {
+      const b = new Boat({ x: s.x, z: s.z, turn: Math.atan2(-Math.cos(s.turn), -Math.sin(s.turn)), kind, aboard: false, known: true });
+      const w = waters(sea);
+      b.launching = true;
+      let seconds = 0;
+      for (; seconds < 150 && b.room(w, b.state.x, b.state.z, b.state.turn) < 0; seconds += DT) b.step(DT, steer(0), w);
+      assert.ok(seconds < 150, `${kind} stuck on ${s.x},${s.z} at ${sea}`);
+    }
+  }
+});
+
+test('a boat that is finished leaves her plot, and nothing solid stays there', () => {
+  const s = new Solids(new Float32Array(0));
+  const h = new Homestead(plants, s, { ...newHomestead(), stores: { wood: 99, vine: 0, rope: 99 }, works: [{ x: 36, z: 670, y: 2.5, turn: 3.3, built: 0, kind: 'cutter' }] });
+  const lot = h.works[0]!;
+  for (let i = 1; i < whole(lot); i++) while (lot.built < i) h.build(lot, 0.5);
+  assert.ok(Math.hypot(...((p) => [p[0] - 36, p[1] - 670] as const)(s.push(36, 670, 2.5, 0.3))) > 0.5, 'you can walk through her side');
+  while (h.works.length) h.build(lot, 0.5);
+  assert.deepEqual(s.push(36, 670, 2.5, 0.3), [36, 670]);
+  assert.equal(h.launched.length, 1);
+  assert.equal(h.launched[0]!.kind, 'cutter');
+  assert.equal(h.stores.wood, 99 - plan({ kind: 'cutter' }).pieces.reduce((n, p) => n + p.wood, 0));
+  // Her bow points away from the way in, which is the plot's front.
+  const { turn } = h.launched[0]!;
+  assert.ok(Math.hypot(Math.cos(turn) + Math.sin(3.3), Math.sin(turn) + Math.cos(3.3)) < 1e-6);
+});
+
+test('the bells bring any boat, each to a berth of her own where she floats at any tide and you can step on and off', () => {
+  for (const berth of BERTHS) {
+    const s = new Story(null);
+    for (const kind of ['cutter', 'skiff', 'cutter', 'skiff', 'skiff'] as const) s.launch(kind, 400, 1000, 0);
+    for (const b of s.boats) b.call(berth, s.boats);
+    s.boats[1]!.call(berth, s.boats);
+    s.boats.at(-1)!.call(berth, s.boats);
+    for (const sea of [-1.02, 0, 1.02]) {
+      const w = { ...waters(sea), others: s.boats };
+      for (const [i, b] of s.boats.entries()) {
+        const room = b.room(w, b.state.x, b.state.z, b.state.turn);
+        assert.ok(room > 0, `${berth.id}, ${i} (${b.make.name}) at ${sea}: ${room.toFixed(2)} at ${b.state.x.toFixed(1)},${b.state.z.toFixed(1)}`);
+      }
+      s.boats.at(-1)!.ride(0, w);
+      assert.ok(s.boats.at(-1)!.ashore(w, floor), `${berth.id}: no way off the one just called`);
+    }
+  }
+});
+
+test('the cutter is the fastest, the rowing boat turns best and needs no wind, and only she fits under the bridge', () => {
+  const run = (kind: 'skiff' | 'cutter' | undefined, turn: number, force: number): Boat => {
+    const b = new Boat({ x: 0, z: 1100, turn, aboard: true, known: true, ...(kind ? { kind } : {}) });
+    for (let i = 0; i < 400; i++) b.step(DT, steer(1), waters(0, 0, force));
+    return b;
+  };
+  const speeds = [run('cutter', 1.57, 0.6), run(undefined, 1.57, 0.6), run('skiff', 1.57, 0.6)].map((b) => b.speed);
+  assert.ok(speeds[0]! > speeds[1]! * 1.3 && speeds[1]! > speeds[2]!, speeds.join(' '));
+  assert.ok(run('skiff', Math.PI, 0.9).speed > run('cutter', Math.PI, 0.9).speed + 1.5);
+  assert.ok(MAKES.skiff.helm > MAKES.dinghy.helm);
+  const w = waters(0);
+  const under = (kind: 'skiff' | 'cutter'): number => new Boat({ x: 540, z: 436, turn: Math.PI, aboard: true, known: true, kind }).room(w, 527, 435.5, Math.PI);
+  assert.ok(under('cutter') < -2);
+});
+
+test('boats do not sail through each other, and all of them are kept in a saved game', () => {
+  const s = new Story(null);
+  s.launch('skiff', 20, 1000, 0);
+  s.launch('cutter', 0, 1000, 0);
+  s.boat.state.aboard = true;
+  const w = { ...waters(0, -0.8, 0.8), others: s.boats };
+  for (let i = 0; i < 400; i++) {
+    s.boat.step(DT, steer(1), w);
+    for (const [px, pz] of [[s.boat.state.x + 4.1, s.boat.state.z]] as const) assert.equal(s.boats[1]!.covers(px, pz), 0);
+  }
+  const base = { version: 1, hours: 9, x: 1, y: 0, z: 2, yaw: 0, carried: [], taken: [], places: [], mill: s.mill.state, found: [], bag: [], light: s.light.state, boat: s.boats[0]!.state };
+  const back = readSave(JSON.stringify({ ...base, fleet: s.fleet }))!;
+  assert.deepEqual(back.fleet, s.fleet);
+  assert.equal(new Story(back).boat.make.name, 'cutter');
+  assert.deepEqual(readSave(JSON.stringify(base))!.fleet, { boats: [], mine: 0 });
+  assert.deepEqual(readSave(JSON.stringify({ ...base, fleet: { boats: [{ x: 1, z: 1, turn: 0, kind: 'raft' }], mine: 4 } }))!.fleet, { boats: [], mine: 0 });
 });

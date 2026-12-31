@@ -3,7 +3,7 @@ import { BERTHS, JETTY, LIGHT, LOCK, MERROW, PADS, MILL, QUAY, PLACES, THING_SPO
 import { insideMill, Mill, NUT_ROOM, SPINDLE, TAIL, WORKING } from './mill.ts';
 import { CHARTED, Light, NOTCHES, TOWER } from './light.ts';
 import { Dial, mark } from './dial.ts';
-import { Boat } from './boat.ts';
+import { Boat, type BoatState, type BuiltBoat } from './boat.ts';
 import { ADRIFT, BARGE, EQUAL, Lock, QUAY_LADDER } from './lock.ts';
 import { WHEELS, type Save, type Thing } from './save.ts';
 
@@ -55,7 +55,13 @@ export class Story {
   readonly mill: Mill;
   readonly light: Light;
   readonly lock: Lock;
-  readonly boat: Boat;
+  /** Every boat there is. The first was here before you. */
+  readonly boats: Boat[];
+  /** The one you sail, or sailed last. */
+  mine = 0;
+  /** Which of them the bells call. */
+  private ringing = 0;
+  private rowed = false;
   readonly dial: Dial;
   /** Set when a deed puts you somewhere else, like up a ladder. */
   lift: { x: number; y: number; z: number } | null = null;
@@ -93,7 +99,8 @@ export class Story {
     this.mill = new Mill(save?.mill);
     this.light = new Light(save?.light);
     this.lock = new Lock(save?.lock);
-    this.boat = new Boat(save?.boat);
+    this.boats = [new Boat(save?.boat), ...(save?.fleet.boats ?? []).map((b) => new Boat(b))];
+    this.mine = save?.fleet.mine ?? 0;
     this.dial = new Dial(save?.dial);
     this.beam = save?.beam ?? false;
     this.last = this.awake ? 0 : 7;
@@ -103,6 +110,21 @@ export class Story {
     this.carried = save?.carried ?? [];
     this.taken = save?.taken ?? [];
     this.places = new Set(save?.places ?? []);
+  }
+
+  get boat(): Boat {
+    return this.boats[this.mine] ?? this.boats[0]!;
+  }
+
+  get fleet(): { boats: BoatState[]; mine: number } {
+    return { boats: this.boats.slice(1).map((b) => b.state), mine: this.mine };
+  }
+
+  /** A boat that you have just finished. She finds her own way down the beach. */
+  launch(kind: BuiltBoat, x: number, z: number, turn: number): void {
+    this.boats.push(new Boat({ x, z, turn, kind, aboard: false, known: true }));
+    this.mine = this.boats.length - 1;
+    this.boat.launching = true;
   }
 
   get inHand(): number | null {
@@ -415,28 +437,36 @@ export class Story {
 
   private moorings(list: Deed[]): void {
     const { boat } = this;
-    const { x, z, aboard } = boat.state;
-    if (aboard) return;
-    list.push({
-      id: 'board', x, y: boat.y + 0.4, z, near: 4.2, tall: 5, label: 'Climb into the boat',
-      act: () => {
-        boat.state.aboard = true;
-        this.say(this.sailed ? 'The sail goes up with a rattle.' : 'Forward fills the sail. Left and right steer, and back slows her. She will not sail straight into the wind, so then the oars come out.');
-        this.sailed = boat.state.known = true;
-      },
+    if (boat.state.aboard) return;
+    this.boats.forEach((b, i) => {
+      const { x, z } = b.state;
+      list.push({
+        id: i ? `board-${i}` : 'board', x, y: b.y + 0.4, z, near: b.make.long * 0.5 + 1.6, tall: 5, label: `Climb into the ${b.make.name}`,
+        act: () => {
+          this.mine = i;
+          b.state.aboard = true;
+          if (!b.make.sail) this.say(this.rowed ? 'The oars drop into their pins.' : 'Forward rows, left and right turn her, and back slows her. She needs no wind, floats in a hand of water, and fits under any bridge.');
+          else this.say(this.sailed ? `The sail${b.state.kind ? 's go' : ' goes'} up with a rattle.` : 'Forward fills the sail. Left and right steer, and back slows her. She will not sail straight into the wind, so then the oars come out.');
+          if (b.make.sail) this.sailed = true;
+          else this.rowed = true;
+          b.state.known = true;
+        },
+      });
     });
     const rungs = (JETTY.x0 + JETTY.x1) / 2;
     list.push({
       id: 'stage', x: rungs, y: Math.max(this.lock.sea + 0.9, 0.9), z: JETTY.z1 - 9, near: 4.4, below: JETTY.y + 0.9, label: 'Climb onto the landing stage',
       act: () => (this.lift = { x: rungs, y: JETTY.y, z: JETTY.z1 - 9 }),
     });
+    const called = this.boats[this.ringing % this.boats.length]!;
+    const next = this.boats[(this.ringing + 1) % this.boats.length]!;
     for (const b of BERTHS) {
-      if (Math.hypot(x - b.x, z - b.z) < 4) continue;
+      if (Math.hypot(called.state.x - b.x, called.state.z - b.z) < 4 && this.boats.length < 2) continue;
       list.push({
-        id: `bell-${b.id}`, x: b.bell.x + 0.3, y: (b.id === 'landing' ? JETTY.y : QUAY.y) + 1.4, z: b.bell.z, near: 2.4, label: 'Ring for the boat',
+        id: `bell-${b.id}`, ...(next === called ? {} : { turn: () => void this.ringing++ }), x: b.bell.x + 0.3, y: (b.id === 'landing' ? JETTY.y : QUAY.y) + 1.4, z: b.bell.z, near: 2.4, label: `Ring for the ${called.make.name}${next === called ? '' : `  (Q: ${next === this.boats[0] ? 'the first boat' : next.make.name})`}`,
         act: () => {
-          boat.call(b);
-          boat.state.known = true;
+          called.call(b, this.boats);
+          called.state.known = true;
           this.say('The bell carries a long way over the water. She comes in on her line as if she had been waiting.');
         },
       });

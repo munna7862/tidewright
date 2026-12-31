@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/math.ts';
 import { hash2, makeRng } from '../core/noise.ts';
 import { BEDS, CROP_KINDS, roosting, tilled, TROUGH, type Crop } from '../game/farm.ts';
-import { COOP, inward, outward, plan, QUERN, SHED, TOIL, type HomeState } from '../game/homes.ts';
+import { MAKES, type BuiltBoat } from '../game/boat.ts';
+import { COOP, floats, inward, outward, plan, QUERN, SHED, TOIL, type HomeState } from '../game/homes.ts';
 import type { Homestead } from '../game/homestead.ts';
 import { HALF, WORLD_SIZE } from '../world/layout.ts';
 import type { Ground } from '../world/terrain.ts';
+import { boatPiece } from './boatModel.ts';
 import { Herd } from './beastModel.ts';
 import { Part } from './craft.ts';
 import { G } from './globals.ts';
@@ -274,7 +276,28 @@ function shedRoof(k: Kit, lie: Lie): void {
   });
 }
 
+/** A boat going up on her blocks, her bow away from the way in. */
+function hullPiece(k: Kit, kind: BuiltBoat, id: string, lie: Lie): void {
+  const { long, wide, draught } = MAKES[kind];
+  const half = long / 2;
+  const spots = [-0.8, -0.4, 0, 0.4, 0.8].map((t) => t * half);
+  const base = Math.max(...spots.flatMap((z) => [lie(0, z), lie(wide * 0.3, z), lie(-wide * 0.3, z)])) + 0.34;
+  if (id === 'keel') {
+    for (const z of spots) {
+      const g = lie(0, z);
+      for (let y = g - 0.05, i = 0; y < base - 0.03; y += 0.13, i++) k.turn('y', (i % 2) * 0.14 - 0.07, () => k.box(0, Math.min(y + 0.065, base - 0.07), z, 0.62 + 0.07 * ((i * 7) % 3), 0.13, 0.2, wood(0.35 + 0.1 * (i % 3))));
+    }
+    // Props hold her upright, and logs lie ready to roll her down.
+    for (const s of [-1, 1]) for (const z of [-0.45, 0.45]) {
+      const [x, zz] = [s * (wide / 2 + 0.35), z * half];
+      k.beam([x, lie(x, zz), zz], [s * wide * 0.4, base + draught + 0.12, zz], 0.07, 0.07, wood(0.5));
+    }
+  }
+  k.move(0, base + draught + 0.02, 0, () => k.turn('y', Math.PI / 2, () => boatPiece(k, kind, id)));
+}
+
 function piece(k: Kit, h: HomeState, id: string, lie: Lie): void {
+  if (floats(h.kind)) return hullPiece(k, h.kind, id, lie);
   if (id === 'posts') posts(k, h, lie);
   else if (id === 'rails') rails(k, h, lie);
   else if (id === 'barrel') barrel(k, h, lie);
@@ -353,7 +376,7 @@ export class FarmModel {
   private show(h: HomeState, done: number, eye: THREE.Vector3): void {
     let v = this.views.find((q) => q.h === h);
     if (!v) {
-      v = { h, built: h.built, body: new Part(this.shape(h, h.built), h.kind!, {}), rising: null };
+      v = { h, built: h.built, body: new Part(this.shape(h, h.built), h.kind!, { twoSided: floats(h.kind) }), rising: null };
       this.group.add(v.body.mesh);
       this.shadows.add(v.body.shadow);
       this.views.push(v);
@@ -369,7 +392,7 @@ export class FarmModel {
     if (done > 0 && next && !v.rising) {
       const k = new Kit();
       piece(k, h, next.id, this.lie(h));
-      const part = new Part(k, 'piece going up');
+      const part = new Part(k, 'piece going up', { twoSided: floats(h.kind) });
       this.group.add(part.mesh);
       this.shadows.add(part.shadow);
       v.rising = { part, full: part.mesh.geometry.index?.count ?? 0 };
@@ -396,7 +419,7 @@ export class FarmModel {
 
   /** Bare earth inside the fences. The ground shader draws it, as it draws the paths. */
   private paint(works: readonly HomeState[]): void {
-    const lots = works.filter((h) => h.built >= 2);
+    const lots = works.filter((h) => h.built >= 2 && !floats(h.kind));
     const now = lots.map((h) => `${h.x},${h.z},${h.built >= 3}`).join(' ');
     if (now === this.painted) return;
     this.painted = now;

@@ -41,7 +41,11 @@ export const G = {
   uWet: u(0),
   uRain: u(0),
   /** The boat: where she floats, and the way she points as a direction; then her speed. */
+  /** Where up to six boats float and which way they point, and half their length and width. The wake belongs to `uHull`. */
   uHull: u(new THREE.Vector4(0, 1e6, 1, 0)),
+  uHulls: u(Array.from({ length: 6 }, () => new THREE.Vector4(0, 1e6, 1, 0))),
+  uHullSize: u(Array.from({ length: 6 }, () => new THREE.Vector2(1, 1))),
+  uAstern: u(2.6),
   uWake: u(0),
   uSeaLevel: u(0),
   /** The nearest houses: where, and the cosine and sine of their turn. Nothing grows under them. */
@@ -76,9 +80,10 @@ export const PRELUDE = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DShadow; precision highp sampler2DArray; precision highp sampler3D;
 #define WORLD ${WORLD_SIZE.toFixed(1)}
 #define HALFW ${HALF.toFixed(1)}
-uniform float uTime,uNight,uHaze,uWet,uRain,uSeaLevel,uCsmSize,uWake;
+uniform float uTime,uNight,uHaze,uWet,uRain,uSeaLevel,uCsmSize,uWake,uAstern;
 uniform vec3 uCamPos,uKeyDir,uKeyColor,uSunDir,uSunColor,uMoonDir,uMoonColor,uCsmTexel;
-uniform vec4 uMist,uWind,uCloudShadowRect,uCloud,uFlash,uHull;
+uniform vec4 uMist,uWind,uCloudShadowRect,uCloud,uFlash,uHull,uHulls[6];
+uniform vec2 uHullSize[6];
 uniform vec2 uResolution,uRun,uCloudMove;
 uniform sampler2D uSkyLut,uPano,uIrradiance,uHeightMap,uNormalMap,uMaskMap,uCoastMap,uGroundShadow,uCloudShadow;
 uniform sampler2DShadow uCsm0,uCsm1,uCsm2;

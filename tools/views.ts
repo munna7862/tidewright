@@ -134,4 +134,13 @@ export const VIEWS: Record<string, Shot> = {
   'field-low': { x: 64.2, z: 640.4, at: [62, 3.0, 638], up: 1.2, hours: 9.5, grown: 0.93, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'field' }] },
   'byre': { x: 67, z: 649, at: [60, 3.7, 639], up: 1.9, hours: 9.5, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'byre' }] },
   'cow': { x: 64.6, z: 643.2, at: [62.6, 3.6, 640], up: 1.5, fov: 45, hours: 9.5, works: [{ x: 61, z: 640, y: 0, turn: 0.35, built: 4, kind: 'byre' }] },
+  'skiff-ribs': { x: 40.5, z: 676.5, at: [36, 2.3, 673], up: 1.6, hours: 9.5, works: [{ x: 36, z: 672, y: 0, turn: 3.3, built: 2, kind: 'skiff', toil: 2 }] },
+  'skiff-done': { x: 40.5, z: 675.5, at: [36, 2.3, 672], up: 1.7, hours: 9.5, works: [{ x: 36, z: 672, y: 0, turn: 3.3, built: 4, kind: 'skiff' }] },
+  'cutter-ribs': { x: 44, z: 678, at: [36, 2.9, 671], up: 1.8, hours: 9.5, works: [{ x: 36, z: 670, y: 0, turn: 3.3, built: 2, kind: 'cutter' }] },
+  'cutter-done': { x: 46, z: 676, at: [36, 3.6, 670], up: 2.0, hours: 16.5, works: [{ x: 36, z: 670, y: 0, turn: 3.3, built: 6, kind: 'cutter' }] },
+  'rowing': { x: 86.6, z: 803.6, at: [82, 0.9, 800], up: 2.0, hours: 9.5, boat: { x: 82, z: 800, turn: 0.4, speed: 3, kind: 'skiff' } },
+  'rowing-close': { x: 85.6, z: 803.0, at: [83, 0.2, 800.8], up: 1.2, fov: 40, hours: 9.5, boat: { x: 82, z: 800, turn: 0.4, speed: 3, kind: 'skiff' } },
+  'cutter-sail': { x: 78, z: 816, at: [82, 3.4, 800], up: 2.6, hours: 17, weather: 'breezy', boat: { x: 82, z: 800, turn: 0.4, speed: 8, kind: 'cutter' } },
+  'cutter-helm': { x: 79.1, z: 798.8, at: [100, 3.4, 807], up: 1.9, hours: 10.5, weather: 'breezy', boat: { x: 82, z: 800, turn: 0.4, speed: 6, kind: 'cutter' } },
+  'fleet': { x: 58, z: 716, at: [66, 1, 722], up: 2.4, hours: 9.5, moored: [{ x: 66, z: 726, turn: 1.57, kind: 'skiff' }, { x: 74, z: 716, turn: 1.8, kind: 'cutter' }] },
 };

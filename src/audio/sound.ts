@@ -379,7 +379,17 @@ export class Sound {
     this.burst(now, this.pink, 'bandpass', 520, 4, 0.22 * loud, 0.014, 0.1, this.room);
   }
 
-  /** Oak on oak. */
+  /** A new boat goes down the beach. */
+  launch(): void {
+    const now = this.ctx.currentTime;
+    const out = this.outside;
+    // Wedges knocked out, wood over wood, and then the splash.
+    for (const t of [0, 0.22, 0.4]) this.burst(now + t, this.pink, 'bandpass', 700, 2, 0.5, 0.02, 0, out);
+    for (let i = 0; i < 16; i++) this.burst(now + 0.6 + i * 0.11, this.pink, 'bandpass', this.between(240, 420), 3, 0.35, 0.06, 0, out);
+    this.burst(now + 2.4, this.pink, 'lowpass', 900, 0.7, 0.9, 0.5, 0, out);
+    this.burst(now + 2.5, this.pink, 'highpass', 2400, 0.6, 0.35, 0.6, 0, out);
+  }
+
   knock(): void {
     const now = this.ctx.currentTime;
     for (const [t, hz] of [[0, 260], [0.09, 210]] as const) {

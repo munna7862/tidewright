@@ -1,3 +1,4 @@
+import { BUILT_BOATS, type BuiltBoat } from './boat.ts';
 import { nearestOnLine } from '../core/spline.ts';
 import { CAUSEWAY, HALF, JETTY, LOCK, MERROW, PADS, PLACES, RIVER, STONES, TARN, THING_SPOTS, WHEEL_SPOTS } from '../world/layout.ts';
 import { STEP, type Shape, type Solids } from '../world/scatter.ts';
@@ -57,8 +58,10 @@ export const DONE = PIECES.length;
 export const TOIL = 5;
 
 /** Everything that can be pegged out. A house has no kind written down, because houses came first. */
-export type Kind = 'house' | 'garden' | 'yard' | 'field' | 'byre';
-export const KINDS = ['house', 'garden', 'yard', 'field', 'byre'] as const;
+export type Kind = 'house' | 'garden' | 'yard' | 'field' | 'byre' | BuiltBoat;
+export const KINDS = ['house', 'garden', 'yard', 'field', 'byre', ...BUILT_BOATS] as const;
+/** Boats go up on the beach like houses, and leave it when they are done. */
+export const floats = (kind: Kind | undefined): kind is BuiltBoat => kind === 'skiff' || kind === 'cutter';
 
 export interface HomeState {
   kind?: Kind;
@@ -94,7 +97,7 @@ export interface Plan {
 }
 
 const piece = (id: string, name: string, wood: number, rope: number, at: readonly [number, number, number]): Piece => ({ id, name, wood, rope, at });
-export const PLANS: Record<Kind, Plan> = {
+const LOTS: Record<Exclude<Kind, BuiltBoat>, Plan> = {
   house: {
     name: 'house', w: HOUSE.w, d: HOUSE.d, front: 2.6, steep: 1.75, most: 12, gate: { x: HOUSE.door.x, half: HOUSE.door.half }, post: HOUSE.post, stack: HOUSE.stack, pieces: PIECES,
     done: 'The fire takes, and smoke goes up over Skerrow. This house is yours. Press B to peg out a garden, a hen yard or a field beside it.',
@@ -132,6 +135,26 @@ export const PLANS: Record<Kind, Plan> = {
     done: 'A brown and white cow looks over the gate, finds the manger full, and walks in with her calf behind her.',
   },
 };
+const BOATS: Record<BuiltBoat, Plan> = {
+  skiff: {
+    name: 'rowing boat', w: 1.05, d: 2.4, front: 0.9, steep: 1.7, most: 3, gate: { x: 0, half: 0.6 }, post: { x: -1.7, z: 3.4 }, stack: { x: 2.0, z: 3.6 },
+    pieces: [
+      piece('keel', 'keel', 2, 0, [0, 0.4, 1.2]), piece('ribs', 'ribs', 2, 0, [0, 0.7, 1.2]),
+      piece('planks', 'planks', 4, 1, [0, 0.7, 1.6]), piece('fit', 'benches and oars', 2, 0, [0, 0.8, 1.2]),
+    ],
+    done: 'She slides down the beach on her own logs and floats, light as a leaf. Walk down to her and climb in.',
+  },
+  cutter: {
+    name: 'cutter', w: 1.75, d: 4.6, front: 0.9, steep: 2.6, most: 2, gate: { x: 0, half: 0.6 }, post: { x: -2.6, z: 5.6 }, stack: { x: 2.6, z: 5.8 },
+    pieces: [
+      piece('keel', 'keel', 5, 0, [0, 0.5, 2.6]), piece('ribs', 'ribs', 5, 0, [0, 1.0, 2.6]),
+      piece('planks', 'planks', 8, 1, [0, 1.0, 3.2]), piece('deck', 'deck and cabin', 5, 0, [0, 1.4, 2.6]),
+      piece('mast', 'mast', 3, 3, [0, 1.6, 1.6]), piece('fit', 'sails and rigging', 2, 4, [0, 1.6, 2.2]),
+    ],
+    done: 'The wedges come out, and the cutter goes down the beach like something that always knew the way. She is the fastest thing on this sea.',
+  },
+};
+export const PLANS: Record<Kind, Plan> = { ...LOTS, ...BOATS };
 export const plan = (h: { kind?: Kind }): Plan => PLANS[h.kind ?? 'house'];
 /** How many pieces it has when it is finished. */
 export const whole = (h: { kind?: Kind }): number => plan(h).pieces.length;
@@ -226,6 +249,18 @@ export function survey(plot: Plot, x: number, z: number, turn: number, others: r
   const river = nearestOnLine(RIVER, x, z).dist;
   const canal = Math.abs(z - LOCK.z) < 20 && x > LOCK.pool.x0 - 14 && x < LOCK.cut.x1 + 12;
   let why: string | null = null;
+  if (floats(kind)) {
+    // She has to get down to the sea by herself.
+    const reach = Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2).some((a) => [10, 18, 26, 34, 42, 50, 58].some((far) => [0, 5].every((more) => plot.height(x + Math.cos(a) * (far + more), z + Math.sin(a) * (far + more)) < (kind === 'skiff' ? -1.3 : -1.5))));
+    if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 30 || lo < 0.85) why = 'The tide would float her before she is done';
+    else if (!reach || hi > 8 || river < 40 || (Math.abs(z - LOCK.z) < 60 && x > LOCK.pool.x0 - 60 && x < LOCK.cut.x1 + 20)) why = 'A boat is built on the beach, close to deep water';
+    else if (hi - lo > lot.steep) why = 'Too steep to build her here';
+    else if (blocked) why = blocked;
+    else if (NEEDED.some((p) => Math.hypot(p.x - x, p.z - z) < Math.min(p.r, 8))) why = 'This ground is wanted for other things';
+    else if (path > 0.12) why = 'The path has to stay free';
+    else if (others.some((h) => touch(h, here))) why = 'Too close to what stands here already';
+    return { x, z, y, turn, why };
+  }
   if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 30 || lo < 2.2) why = 'The sea would come in here';
   else if (river < 13 || canal || nearestOnLine(CAUSEWAY.points, x, z).dist < 9) why = 'Too close to the water';
   else if (NEEDED.some((p) => Math.hypot(p.x - x, p.z - z) < p.r)) why = 'This ground is wanted for other things';
@@ -336,6 +371,11 @@ export const homeSolids = (solids: Solids, h: HomeState): void => solids.shape(h
 export function fenceShape(h: HomeState): Shape {
   const { w, d, gate } = plan(h);
   const thin = 0.05;
+  if (floats(h.kind)) {
+    // A hull on its blocks.
+    const hull: Box = { x0: -w * 0.8, x1: w * 0.8, z0: -d * 0.94, z1: d * 0.94, from: 2, y0: -9, y1: 9 };
+    return solidShape(h, [hull], Math.hypot(w, d) + 0.7);
+  }
   const rails: readonly Box[] = [
     { x0: -w, x1: w, z0: -d - thin, z1: -d + thin }, { x0: -w - thin, x1: -w + thin, z0: -d, z1: d }, { x0: w - thin, x1: w + thin, z0: -d, z1: d },
     { x0: -w, x1: gate.x - gate.half - 0.05, z0: d - thin, z1: d + thin }, { x0: gate.x + gate.half + 0.05, x1: w, z0: d - thin, z1: d + thin },
@@ -348,10 +388,14 @@ export function fenceShape(h: HomeState): Shape {
   // The quern stands outside the gate of a field.
   const quern: Box = { x0: QUERN.x - 0.35, x1: QUERN.x + 0.35, z0: QUERN.z - 0.35, z1: QUERN.z + 0.35, from: 4, y0: -9, y1: 9 };
   const boxes = h.kind === 'yard' ? [...rails, coop] : h.kind === 'byre' ? [...rails, ...shed] : h.kind === 'field' ? [...rails, quern] : rails;
+  return solidShape(h, boxes, Math.hypot(w, d) + 1.2);
+}
+
+function solidShape(h: HomeState, boxes: readonly Box[], reach: number): Shape {
   return {
     get x() { return h.x; },
     get z() { return h.z; },
-    reach: Math.hypot(w, d) + 1.2,
+    reach,
     floor: () => -Infinity,
     push: (px, pz, y, r) => {
       // Nobody jumps this high.

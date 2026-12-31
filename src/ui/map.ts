@@ -66,7 +66,7 @@ export class Chart {
   }
 
   /** Draws the chart with the places you know and an arrow where you stand. */
-  draw(x: number, z: number, yaw: number, known: ReadonlySet<string>, boat: { x: number; z: number; aboard: boolean },
+  draw(x: number, z: number, yaw: number, known: ReadonlySet<string>, boats: readonly { x: number; z: number; aboard: boolean }[],
     homes: readonly { x: number; z: number; built: number; kind?: string; turn?: number }[] = [], mate: { x: number; z: number; name: string } | null = null): void {
     this.chart ??= drawChart(this.ground);
     const c = this.canvas.getContext('2d')!;
@@ -89,7 +89,7 @@ export class Chart {
       c.strokeText(p.name, side, up);
       c.fillText(p.name, side, up);
     }
-    // The two stages, and the boat wherever she lies.
+    // The two stages, and every boat wherever she lies.
     c.strokeStyle = '#4a2d1c';
     c.lineWidth = 3;
     c.beginPath();
@@ -106,7 +106,7 @@ export class Chart {
         c.rotate(-(h.turn ?? 0));
         c.strokeStyle = '#4a2d1c';
         c.lineWidth = 1.5;
-        c.fillStyle = h.built > 0 ? ({ yard: '#c9a15a', field: '#d9b23c', byre: '#a0643a' }[h.kind] ?? '#5d7a35') : 'rgba(0,0,0,0)';
+        c.fillStyle = h.built > 0 ? ({ yard: '#c9a15a', field: '#d9b23c', byre: '#a0643a', skiff: '#b4532a', cutter: '#b4532a' }[h.kind] ?? '#5d7a35') : 'rgba(0,0,0,0)';
         c.fillRect(-5, -4, 10, 8);
         c.strokeRect(-5, -4, 10, 8);
         c.restore();
@@ -127,7 +127,8 @@ export class Chart {
       c.fill();
       c.stroke();
     }
-    if (!boat.aboard) {
+    for (const boat of boats) {
+      if (boat.aboard) continue;
       const [bx, bz] = [at(boat.x) + 5, at(boat.z)];
       c.fillStyle = '#b4532a';
       c.strokeStyle = '#f4ead2';

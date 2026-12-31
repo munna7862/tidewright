@@ -1,7 +1,7 @@
 import { HALF, place } from '../world/layout.ts';
 import { newLight, NOTCHES, type LightState } from './light.ts';
 import { newDial, REACH, type DialState } from './dial.ts';
-import { newBoat, type BoatState } from './boat.ts';
+import { BUILT_BOATS, newBoat, type BoatState, type BuiltBoat } from './boat.ts';
 import { MOORED, newLock, type LockState } from './lock.ts';
 import { newCrew, type CrewState } from './crew.ts';
 import { CROP_KINDS, BEDS, DISHES, emptyLarder, WATERING, type Crop, type FarmState } from './farm.ts';
@@ -29,6 +29,8 @@ export interface Save {
   light: LightState;
   lock: LockState;
   boat: BoatState;
+  /** Boats you have built, and which of all of them is yours just now: 0 is the first. */
+  fleet: { boats: BoatState[]; mine: number };
   dial: DialState;
   /** You have read what is cut into the beam of the mill. */
   beam: boolean;
@@ -136,6 +138,12 @@ export function readSave(text: string | null): Save | null {
   const windlass = k.windlass === true;
   const b = (typeof raw.boat === 'object' && raw.boat !== null ? raw.boat : newBoat()) as Partial<BoatState>;
   const afloat = [b.x, b.z, b.turn].every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < HALF);
+  const fleet = array(record(raw.fleet).boats, 5).map(record)
+    .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), turn: number(p.turn, -100, 100, 0), kind: BUILT_BOATS.find((k) => k === p.kind), aboard: p.aboard === true, known: true }))
+    .filter((p): p is typeof p & { kind: BuiltBoat } => !!p.kind && !Number.isNaN(p.x + p.z));
+  const mine = Math.floor(number(record(raw.fleet).mine, 0, fleet.length, 0));
+  // Nobody sits in two boats.
+  fleet.forEach((p, i) => (p.aboard &&= i + 1 === mine));
   const has = (list: unknown, t: Thing): boolean => Array.isArray(list) && list.includes(t);
   const used = { ...placed, windlass };
   const bag = THINGS.filter((t) => has(raw.bag, t) && !used[t]);
@@ -153,7 +161,8 @@ export function readSave(text: string | null): Save | null {
     homestead: readHomestead(raw.homestead),
     crew: readCrew(raw.crew),
     dial: { hand: number(d.hand, -REACH, REACH, newDial().hand), mended: d.mended === true },
-    boat: afloat ? { x: b.x!, z: b.z!, turn: b.turn!, aboard: b.aboard === true, known: b.known === true } : newBoat(),
+    boat: afloat ? { x: b.x!, z: b.z!, turn: b.turn!, aboard: b.aboard === true && mine === 0, known: b.known === true } : newBoat(),
+    fleet: { boats: fleet, mine },
     lock: {
       windlass, upper: windlass && k.upper === true, lower: windlass && k.lower === true,
       upperGate: number(k.upperGate, 0, 1, 0), lowerGate: number(k.lowerGate, 0, 1, 0),
