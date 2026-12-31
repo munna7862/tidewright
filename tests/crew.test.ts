@@ -416,3 +416,21 @@ test('she casts a line beside you, comes along when you walk on, and stops when 
   for (let s = 0; s < 3; s += DT) isle.tick();
   assert.notEqual(mate.act, 'fish');
 });
+
+test('asked to stay, she goes on building while you are far away', () => {
+  const isle = new Isle(79, 631, { ...newHomestead(), axe: true, homes: plot(70, 622, 0.35, 1) }, { ...newCrew(), met: true, order: 'stay', x: 78, z: 632, y: null });
+  isle.crew.you.body.put(-300, height(-300, 480), 480);
+  for (let s = 0; s < 600; s += DT) isle.tick();
+  assert.ok(isle.stead.homes[0]!.built > 4, `${isle.stead.homes[0]!.built} pieces`);
+});
+
+test('pegs that nobody has begun on do not keep her from fishing, and B takes them up', () => {
+  const isle = new Isle(30, 672, { ...newHomestead(), axe: true, stores: { wood: 60, vine: 0, rope: 9 }, homes: plot(70, 622, 0.35, 0) });
+  isle.waters = () => true;
+  for (let s = 0; s < 12; s += DT) isle.tick();
+  assert.equal(isle.crew.mate.act, 'fish');
+  isle.stead.peg();
+  isle.stead.peg();
+  assert.equal(isle.stead.pegging, null);
+  assert.equal(isle.stead.homes.length, 0);
+});

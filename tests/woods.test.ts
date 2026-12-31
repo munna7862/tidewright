@@ -123,7 +123,9 @@ test('trees and vines grow back when nobody is near, and not where something sta
   woods.strip(b, 10);
   woods.step(5, 10 + REGROW - 1, []);
   assert.ok(!woods.stands(a) && woods.hangs(b) === (VINE_REGROW < REGROW));
-  woods.step(5, 11 + REGROW, [{ x: a.x + 120, z: a.z }]);
+  const near = [{ x: a.x + 60, z: a.z }];
+  woods.step(5, 10 + REGROW, near);
+  woods.step(5, 11 + REGROW, near);
   assert.ok(!woods.stands(a), 'it grew while you looked');
   woods.taken = () => true;
   woods.step(5, 11 + REGROW, []);
@@ -155,4 +157,16 @@ test('older saves and rubbish give an untouched wood', () => {
   assert.deepEqual(odd.stores, { wood: 0, vine: 0, rope: 0 });
   assert.deepEqual(odd.woods, { felled: [], bare: [], piles: [{ x: 1, z: 1, turn: 0, logs: 4 }] });
   assert.ok(new Woods(plants, new Solids(plants.solids), { felled: [[123456789, 1]], bare: [[-1, 1]], piles: [] }).felled.size === 0);
+});
+
+test('a night asleep lets the wood round the house grow back', () => {
+  const woods = new Woods(plants, new Solids(plants.solids));
+  const t = [...woods.trees.values()][0]!;
+  while (woods.stands(t)) woods.chop(t, 0.5, { x: t.x + 1, z: t.z }, 10);
+  woods.step(5, 10, []);
+  const here = [{ x: t.x + 20, z: t.z }];
+  for (let h = 10; h < 13 + REGROW; h += 0.5) woods.step(4, h, here);
+  assert.ok(!woods.stands(t), 'it grew while you looked');
+  woods.step(0.1, 22 + REGROW, here);
+  assert.ok(woods.stands(t));
 });

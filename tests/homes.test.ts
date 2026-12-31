@@ -221,3 +221,16 @@ test('a tree in the way is named, and gone once it is felled', () => {
   home.aimPegs(tree.x, tree.z + 6.2, 0);
   assert.ok(!/tree/.test(home.site!.why ?? ''));
 });
+
+test('whoever comes back to a finished house hears once what can come next', () => {
+  // The island is the same for everybody.
+  const at = { x: 70, z: 622, y: 12, turn: 0.35, built: DONE };
+  const said = (over: Partial<ReturnType<typeof newHomestead>>): string[] => {
+    const h = new Homestead(plants, new Solids(plants.solids), { ...newHomestead(), axe: true, homes: [at], ...over });
+    for (let t = 0; t < 40; t += 0.1) h.step(0.1, 9, []);
+    return h.tell.map((t) => t.text).filter((t) => t.startsWith('There is more'));
+  };
+  assert.equal(said({}).length, 1);
+  assert.equal(said({ homes: [{ ...at, built: 3 }] }).length, 0);
+  assert.equal(said({ works: [{ x: 90, z: 622, y: 12, turn: 0, built: 4, kind: 'garden' }] }).length, 0);
+});
