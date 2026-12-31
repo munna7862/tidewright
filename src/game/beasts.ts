@@ -2,14 +2,15 @@ import { clamp, damp, wrapAngle } from '../core/math.ts';
 import { hash2 } from '../core/noise.ts';
 
 /** The animals that live with you. */
-export type Species = 'hen' | 'goat' | 'cat';
-export const SPECIES = ['hen', 'goat', 'cat'] as const;
+export type Species = 'hen' | 'goat' | 'cat' | 'cow' | 'calf';
 
 /** How each kind moves: metres a second at a stroll and in a hurry, and the room its body needs. */
 const GAITS: Record<Species, { walk: number; run: number; body: number; stride: number }> = {
   hen: { walk: 0.55, run: 2.6, body: 0.14, stride: 0.22 },
   goat: { walk: 0.8, run: 3.6, body: 0.34, stride: 0.7 },
   cat: { walk: 0.7, run: 3.8, body: 0.13, stride: 0.42 },
+  cow: { walk: 0.6, run: 1.6, body: 0.6, stride: 1.05 },
+  calf: { walk: 0.75, run: 3.2, body: 0.32, stride: 0.6 },
 };
 
 type Mind = 'eat' | 'look' | 'walk' | 'run' | 'rest';

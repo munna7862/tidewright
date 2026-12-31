@@ -106,7 +106,7 @@ export class Chart {
         c.rotate(-(h.turn ?? 0));
         c.strokeStyle = '#4a2d1c';
         c.lineWidth = 1.5;
-        c.fillStyle = h.built > 0 ? (h.kind === 'yard' ? '#c9a15a' : '#5d7a35') : 'rgba(0,0,0,0)';
+        c.fillStyle = h.built > 0 ? ({ yard: '#c9a15a', field: '#d9b23c', byre: '#a0643a' }[h.kind] ?? '#5d7a35') : 'rgba(0,0,0,0)';
         c.fillRect(-5, -4, 10, 8);
         c.strokeRect(-5, -4, 10, 8);
         c.restore();

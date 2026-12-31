@@ -57,8 +57,8 @@ export const DONE = PIECES.length;
 export const TOIL = 5;
 
 /** Everything that can be pegged out. A house has no kind written down, because houses came first. */
-export type Kind = 'house' | 'garden' | 'yard';
-export const KINDS = ['house', 'garden', 'yard'] as const;
+export type Kind = 'house' | 'garden' | 'yard' | 'field' | 'byre';
+export const KINDS = ['house', 'garden', 'yard', 'field', 'byre'] as const;
 
 export interface HomeState {
   kind?: Kind;
@@ -114,6 +114,22 @@ export const PLANS: Record<Kind, Plan> = {
       piece('coop', 'hen house', 4, 1, [-2.0, 0.8, -1.8]), piece('roof', 'hen house roof and nests', 3, 0, [-2.0, 1.2, -1.8]),
     ],
     done: 'Something rustles in the gorse. Four hens walk in as if they had only been waiting for a roof.',
+  },
+  field: {
+    name: 'field', w: 5.7, d: 4.3, front: 0.9, steep: 2.4, most: 3, gate: { x: 0, half: 0.75 }, post: { x: -3.4, z: 5.5 }, stack: { x: 3.4, z: 5.6 },
+    pieces: [
+      piece('posts', 'fence posts', 5, 0, [0, 0.6, 4.3]), piece('rails', 'fence rails and gate', 5, 1, [1.8, 0.6, 4.3]),
+      piece('soil', 'furrows', 0, 0, [0, 0.1, 0]), piece('scare', 'scarecrow and the quern', 3, 1, [1.9, 0.8, 4.9]),
+    ],
+    done: 'Eight long strips, ready for seed. Wheat, potatoes and pumpkins grow here, and the quern by the gate grinds wheat into flour.',
+  },
+  byre: {
+    name: 'cow paddock', w: 5.0, d: 4.2, front: 0.9, steep: 2.2, most: 2, gate: { x: 0.9, half: 0.75 }, post: { x: -2.9, z: 5.4 }, stack: { x: 3.8, z: 5.5 },
+    pieces: [
+      piece('posts', 'fence posts', 5, 0, [0.9, 0.6, 4.2]), piece('rails', 'fence rails and gate', 5, 1, [2.4, 0.6, 4.2]),
+      piece('shed', 'shed', 6, 1, [-2.5, 1.2, -2.5]), piece('roof', 'shed roof and manger', 5, 1, [-2.5, 2.0, -2.5]),
+    ],
+    done: 'A brown and white cow looks over the gate, finds the manger full, and walks in with her calf behind her.',
   },
 };
 export const plan = (h: { kind?: Kind }): Plan => PLANS[h.kind ?? 'house'];
@@ -324,11 +340,17 @@ export function fenceShape(h: HomeState): Shape {
     { x0: -w, x1: gate.x - gate.half - 0.05, z0: d - thin, z1: d + thin }, { x0: gate.x + gate.half + 0.05, x1: w, z0: d - thin, z1: d + thin },
   ].map((b) => ({ ...b, from: 2, y0: -9, y1: 9 }));
   const coop: Box = { x0: COOP.x - COOP.w, x1: COOP.x + COOP.w, z0: COOP.z - COOP.d, z1: COOP.z + COOP.d, from: 3, y0: -9, y1: 9 };
-  const boxes = h.kind === 'yard' ? [...rails, coop] : rails;
+  const { x: sx, z: sz, w: sw, d: sd } = SHED;
+  const shed = [
+    { x0: sx - sw, x1: sx + sw, z0: sz - sd - 0.06, z1: sz - sd + 0.06 }, { x0: sx - sw - 0.06, x1: sx - sw + 0.06, z0: sz - sd, z1: sz + sd }, { x0: sx + sw - 0.06, x1: sx + sw + 0.06, z0: sz - sd, z1: sz + sd },
+  ].map((b) => ({ ...b, from: 3, y0: -9, y1: 9 }));
+  // The quern stands outside the gate of a field.
+  const quern: Box = { x0: QUERN.x - 0.35, x1: QUERN.x + 0.35, z0: QUERN.z - 0.35, z1: QUERN.z + 0.35, from: 4, y0: -9, y1: 9 };
+  const boxes = h.kind === 'yard' ? [...rails, coop] : h.kind === 'byre' ? [...rails, ...shed] : h.kind === 'field' ? [...rails, quern] : rails;
   return {
     get x() { return h.x; },
     get z() { return h.z; },
-    reach: Math.hypot(w, d) + 0.7,
+    reach: Math.hypot(w, d) + 1.2,
     floor: () => -Infinity,
     push: (px, pz, y, r) => {
       // Nobody jumps this high.
@@ -340,5 +362,9 @@ export function fenceShape(h: HomeState): Shape {
     },
   };
 }
+/** Where flour is ground by hand, beside the gate of a field. */
+export const QUERN = { x: 1.9, z: 4.95 } as const;
+/** The cow's shed, open in front, in the paddock's own metres. */
+export const SHED = { x: -2.5, z: -2.55, w: 2.1, d: 1.35, tall: 2.25 } as const;
 /** The hen house, in the yard's own metres. */
 export const COOP = { x: -2.3, z: -1.9, w: 0.95, d: 0.75 } as const;

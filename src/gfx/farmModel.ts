@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/math.ts';
 import { hash2, makeRng } from '../core/noise.ts';
-import { BEDS, CROP_KINDS, roosting, type Crop } from '../game/farm.ts';
-import { COOP, inward, outward, plan, TOIL, type HomeState } from '../game/homes.ts';
+import { BEDS, CROP_KINDS, roosting, tilled, TROUGH, type Crop } from '../game/farm.ts';
+import { COOP, inward, outward, plan, QUERN, SHED, TOIL, type HomeState } from '../game/homes.ts';
 import type { Homestead } from '../game/homestead.ts';
 import { HALF, WORLD_SIZE } from '../world/layout.ts';
 import type { Ground } from '../world/terrain.ts';
@@ -29,9 +29,12 @@ function stakes(h: HomeState, gap: number): [number, number][] {
   return [...run([r, d], [w, d]), ...run([w, d], [w, -d]), ...run([w, -d], [-w, -d]), ...run([-w, -d], [-w, d]), ...run([-w, d], [l, d]), [l, d]];
 }
 
+/** Metres between the posts. Big plots have open fences of long rails. */
+const spacing = (h: HomeState): number => (h.kind === 'field' || h.kind === 'byre' ? 2.25 : 1.45);
+
 function posts(k: Kit, h: HomeState, lie: Lie): void {
   const rng = makeRng(31);
-  const list = stakes(h, 1.45);
+  const list = stakes(h, spacing(h));
   list.forEach(([x, z], i) => {
     const y = lie(x, z);
     const tall = (i === 0 || i === list.length - 1 ? 1.28 : 1.02) + rng() * 0.05;
@@ -41,7 +44,7 @@ function posts(k: Kit, h: HomeState, lie: Lie): void {
 
 function rails(k: Kit, h: HomeState, lie: Lie): void {
   const rng = makeRng(47);
-  const list = stakes(h, 1.45);
+  const list = stakes(h, spacing(h));
   const hens = h.kind === 'yard';
   for (let i = 0; i < list.length - 1; i++) {
     const [a, b] = [list[i]!, list[i + 1]!];
@@ -59,6 +62,10 @@ function rails(k: Kit, h: HomeState, lie: Lie): void {
       }
       continue;
     }
+    if (spacing(h) > 2) {
+      for (const y of [0.3, 0.62, 0.92]) k.beam(at(-0.05, y + (rng() - 0.5) * 0.05, 1), at(1.05, y + (rng() - 0.5) * 0.05, 1), 0.05, 0.1 + rng() * 0.03, wood(0.42 + rng() * 0.2));
+      continue;
+    }
     for (const y of [0.34, 0.74]) k.beam(at(-0.02, y, 1), at(1.02, y, 1), 0.045, 0.085, wood(0.45 + rng() * 0.12));
     const n = Math.max(3, Math.round(long / 0.185));
     for (let j = 0; j < n; j++) {
@@ -72,9 +79,10 @@ function rails(k: Kit, h: HomeState, lie: Lie): void {
   const { d, gate } = plan(h);
   const y = lie(gate.x - gate.half, d - 0.5);
   k.move(gate.x - gate.half - 0.02, y, d - 0.08, () => k.turn('y', 1.95, () => {
-    for (const up of [0.24, 0.78]) k.box(0.55, up, 0, 1.06, 0.07, 0.035, wood(0.5));
-    for (let i = 0; i < 6; i++) k.box(0.09 + i * 0.185, 0.52, 0.03, 0.08, 0.86 + 0.09 * Math.sin((i / 5) * Math.PI), 0.022, wood(0.5 + (i % 3) * 0.1));
-    k.beam([0.06, 0.24, -0.02], [1.02, 0.78, -0.02], 0.03, 0.06, wood(0.45));
+    const wide = gate.half * 1.7;
+    for (const up of [0.24, 0.78]) k.box(wide / 2 + 0.02, up, 0, wide, 0.07, 0.035, wood(0.5));
+    for (let i = 0; i < 6; i++) k.box(0.09 + (i * (wide - 0.13)) / 5, 0.52, 0.03, 0.08, 0.86 + 0.09 * Math.sin((i / 5) * Math.PI), 0.022, wood(0.5 + (i % 3) * 0.1));
+    k.beam([0.06, 0.24, -0.02], [wide - 0.03, 0.78, -0.02], 0.03, 0.06, wood(0.45));
   }));
   for (const s of [-1, 1]) {
     for (let i = 0; i < 4; i++) k.move(gate.x + s * gate.half, lie(gate.x + s * gate.half, d) + 0.72 + i * 0.028, d, () => k.turn('y', i * 0.8, () => k.lathe([[0.066, 0], [0.084, 0.014], [0.066, 0.028]], 8, ROPE)));
@@ -162,7 +170,7 @@ function coopRoof(k: Kit, lie: Lie): void {
   k.box(x + w + 0.19, y + 0.3, z, 0.38, 0.36, d * 1.5, { stuff: 'paint', tone: 0.46 });
   k.move(x + w + 0.2, y + 0.5, z, () => k.turn('z', -0.22, () => k.box(0, 0, 0, 0.5, 0.035, d * 1.5 + 0.1, wood(0.6))));
   // A trough of grain in the open.
-  const [tx, tz] = [1.5, 0.4];
+  const { x: tx, z: tz } = TROUGH;
   k.move(tx, lie(tx, tz), tz, () => {
     for (const s of [-1, 1]) k.beam([-0.45, 0.13, s * 0.1], [0.45, 0.13, s * 0.1], 0.03, 0.16, wood(0.45));
     k.box(0, 0.075, 0, 0.9, 0.03, 0.2, wood(0.5));
@@ -171,12 +179,104 @@ function coopRoof(k: Kit, lie: Lie): void {
   });
 }
 
+/** Two crossed poles in somebody's old coat, and the quern under the fence. */
+function scarecrow(k: Kit, lie: Lie): void {
+  k.move(0, lie(0, -0.2), -0.2, () => {
+    k.box(0, 0.95, 0, 0.075, 2.1, 0.075, wood(0.35));
+    k.beam([-0.85, 1.48, 0], [0.85, 1.42, 0], 0.05, 0.05, wood(0.35));
+    // The coat hangs open, its sleeves stuffed with straw.
+    k.lathe([[0.27, 0.72], [0.235, 1.1], [0.22, 1.42], [0.09, 1.58], [0.04, 1.6]], 9, { stuff: 'cloth', tone: 0.05 });
+    for (const s of [-1, 1]) {
+      k.beam([s * 0.16, 1.47, 0], [s * 0.72, 1.45 - 0.03 * s, 0], 0.15, 0.13, { stuff: 'cloth', tone: 0.05 });
+      for (let i = 0; i < 5; i++) k.beam([s * 0.72, 1.43, 0], [s * (0.86 + 0.02 * i), 1.4 - 0.05 * i, 0.06 * (i - 2)], 0.014, 0.014, { stuff: 'rope' });
+    }
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      k.beam([Math.cos(a) * 0.23, 0.76, Math.sin(a) * 0.23], [Math.cos(a) * 0.27, 0.58, Math.sin(a) * 0.27], 0.018, 0.018, { stuff: 'rope' });
+    }
+    k.lathe([[0.001, 1.58], [0.11, 1.63], [0.14, 1.74], [0.11, 1.86], [0.001, 1.9]], 12, { stuff: 'cloth', tone: 0.6 });
+    k.lathe([[0.3, 1.83], [0.31, 1.845], [0.14, 1.87], [0.12, 2.02], [0.001, 2.05]], 14, { stuff: 'rope' });
+    for (const s of [-1, 1]) k.box(s * 0.05, 1.77, 0.128, 0.026, 0.026, 0.02, { stuff: 'iron' });
+    k.beam([-0.05, 1.69, 0.128], [0.06, 1.7, 0.128], 0.012, 0.014, { stuff: 'iron' });
+  });
+  const { x, z } = QUERN;
+  k.move(x, lie(x, z), z, () => {
+    for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(a * 0.22, 0.2, b * 0.22, 0.09, 0.62, 0.09, wood(0.4));
+    k.box(0, 0.5, 0, 0.66, 0.06, 0.66, wood(0.5));
+    k.lathe([[0.001, 0.53], [0.27, 0.53], [0.27, 0.63], [0.26, 0.64], [0.001, 0.64]], 22, { stuff: 'stone', tone: 0.6 });
+    k.lathe([[0.001, 0.645], [0.25, 0.645], [0.25, 0.73], [0.23, 0.76], [0.06, 0.745], [0.05, 0.7], [0.001, 0.7]], 22, { stuff: 'stone', tone: 0.8 });
+    k.box(0.18, 0.84, 0, 0.032, 0.2, 0.032, wood(0.7));
+    k.lathe([[0.001, 0], [0.1, 0.01], [0.13, 0.14], [0.11, 0.24], [0.05, 0.29], [0.075, 0.34]], 10, { stuff: 'cloth', tone: 0.7 });
+  });
+}
+
+/** Posts, back and sides of the cow's shed. */
+function shed(k: Kit, lie: Lie): void {
+  const { x, z, w, d, tall } = SHED;
+  const rng = makeRng(61);
+  const top = (dz: number): number => tall - 0.2 - 0.16 * ((d - dz) / (2 * d)) * 2;
+  for (const a of [-1, 0, 1]) for (const b of [-1, 1]) {
+    if (a === 0 && b === 1) continue;
+    const [px, pz] = [x + a * w, z + b * d];
+    const g = lie(px, pz);
+    k.box(px, (g + top(b * d)) / 2 - 0.1, pz, 0.14, top(b * d) - g + 0.2, 0.14, wood(0.35));
+  }
+  for (const b of [-1, 1]) k.beam([x - w - 0.12, top(b * d), z + b * d], [x + w + 0.12, top(b * d), z + b * d], 0.13, 0.15, wood(0.38));
+  const board = (px: number, pz: number, wide: number, deep: number, to: number): void => {
+    const g = lie(px, pz) - 0.05;
+    k.box(px, (g + to) / 2, pz, wide, to - g, deep, wood(0.5 + rng() * 0.3));
+  };
+  const n = 19;
+  for (let i = 0; i < n; i++) board(x - w + ((i + 0.5) * 2 * w) / n, z - d - 0.05, (2 * w) / n - 0.012, 0.028, top(-d) - 0.04 * rng());
+  const m = 12;
+  for (let i = 0; i < m; i++) {
+    const dz = -d + ((i + 0.5) * 2 * d) / m;
+    for (const s of [-1, 1]) board(x + s * (w + 0.05), z + dz, 0.028, (2 * d) / m - 0.012, top(dz) - 0.03 * rng());
+  }
+}
+
+function shedRoof(k: Kit, lie: Lie): void {
+  const { x, z, w, d, tall } = SHED;
+  const V = THREE.Vector3;
+  const [out, deep] = [w + 0.28, d + 0.32];
+  const y = (dz: number): number => tall - 0.1 - 0.16 * ((d - dz) / (2 * d)) * 2;
+  const c = [new V(x - out, y(deep), z + deep), new V(x + out, y(deep), z + deep), new V(x + out, y(-deep), z - deep), new V(x - out, y(-deep), z - deep)];
+  k.face(c, { stuff: 'shingle', tone: 0.5 }, 1);
+  const u = c.map((p) => new V(p.x, p.y - 0.06, p.z));
+  k.face([...u].reverse(), wood(0.4));
+  for (let i = 0; i < 4; i++) k.face([u[i]!, u[(i + 1) % 4]!, c[(i + 1) % 4]!, c[i]!], wood(0.42));
+  for (let i = 0; i < 5; i++) k.beam([x - w + (i * w) / 2, y(deep) - 0.12, z + deep - 0.03], [x - w + (i * w) / 2, y(-deep) - 0.12, z - deep + 0.03], 0.07, 0.1, wood(0.36));
+  // Straw underfoot, a manger full of hay, and a milking stool with its pail.
+  k.move(x, Math.max(lie(x, z), lie(x + w, z), lie(x - w, z)) + 0.015, z, () => k.lathe([[0.001, 0.05], [0.8, 0.035], [1.25, 0]], 16, { stuff: 'rope' }));
+  const [mx, mz] = [x, z - d + 0.42];
+  k.move(mx, lie(mx, mz), mz, () => {
+    for (const s of [-1, 1]) {
+      k.box(s * 1.3, 0.3, 0, 0.08, 0.62, 0.42, wood(0.4));
+      k.beam([-1.3, 0.52, s * 0.2], [1.3, 0.52, s * 0.2], 0.035, 0.24, wood(0.5));
+    }
+    k.box(0, 0.42, 0, 2.6, 0.04, 0.38, wood(0.45));
+    for (let i = 0; i < 26; i++) k.beam([-1.2 + i * 0.096, 0.55, (i % 5) * 0.07 - 0.14], [-1.12 + i * 0.09 + (i % 3) * 0.1, 0.68 + (i % 4) * 0.035, ((i * 3) % 5) * 0.08 - 0.16], 0.03, 0.02, { stuff: 'rope' });
+  });
+  const [sx, sz] = [x + w + 0.75, z + d - 0.2];
+  k.move(sx, lie(sx, sz), sz, () => {
+    k.lathe([[0.001, 0.27], [0.16, 0.27], [0.16, 0.31], [0.001, 0.31]], 12, wood(0.6));
+    for (let i = 0; i < 3; i++) k.beam([Math.cos(i * 2.1) * 0.08, 0.28, Math.sin(i * 2.1) * 0.08], [Math.cos(i * 2.1) * 0.15, 0, Math.sin(i * 2.1) * 0.15], 0.03, 0.03, wood(0.4));
+    k.move(0.42, 0, 0.1, () => {
+      k.lathe([[0.001, 0], [0.12, 0], [0.155, 0.27], [0.14, 0.27], [0.13, 0.2]], 14, wood(0.55));
+      k.lathe([[0.13, 0.2], [0.001, 0.2]], 14, { stuff: 'limewash', tone: 1 });
+      for (const yy of [0.05, 0.21]) k.move(0, yy, 0, () => k.lathe([[0.125 + yy * 0.13, 0], [0.13 + yy * 0.13, 0.025]], 14, { stuff: 'iron' }));
+    });
+  });
+}
+
 function piece(k: Kit, h: HomeState, id: string, lie: Lie): void {
   if (id === 'posts') posts(k, h, lie);
   else if (id === 'rails') rails(k, h, lie);
   else if (id === 'barrel') barrel(k, h, lie);
   else if (id === 'coop') coop(k, lie);
-  else if (id === 'roof') coopRoof(k, lie);
+  else if (id === 'scare') scarecrow(k, lie);
+  else if (id === 'shed') shed(k, lie);
+  else if (id === 'roof') (h.kind === 'byre' ? shedRoof : coopRoof)(k, lie);
 }
 
 interface View { h: HomeState; built: number; body: Part; rising: { part: Part; full: number } | null }
@@ -188,7 +288,7 @@ export class FarmModel {
   private readonly views: View[] = [];
   private readonly rows: Record<Crop, Rows>;
   private readonly beds = new Beds(64);
-  private readonly herds = [new Herd('hen', 16), new Herd('goat', 2), new Herd('cat', 2)];
+  private readonly herds = [new Herd('hen', 16), new Herd('goat', 2), new Herd('cat', 2), new Herd('cow', 4), new Herd('calf', 4)];
   private readonly inHand: Part;
   private readonly ground: Ground;
   private readonly base: Uint8Array;
@@ -200,7 +300,7 @@ export class FarmModel {
   constructor(ground: Ground) {
     this.ground = ground;
     this.base = ground.terrain.mask;
-    this.rows = Object.fromEntries(CROP_KINDS.map((c) => [c, new Rows(c, 600)])) as Record<Crop, Rows>;
+    this.rows = Object.fromEntries(CROP_KINDS.map((c) => [c, new Rows(c, c === 'wheat' ? 2600 : 600)])) as Record<Crop, Rows>;
     const c = new Kit();
     can(c);
     this.inHand = new Part(c, 'can in the hand');
@@ -308,7 +408,7 @@ export class FarmModel {
         const p = inward(h, i * cell - HALF, j * cell - HALF);
         const edge = Math.min(w - Math.abs(p.x), d - Math.abs(p.z));
         // Hens leave some grass standing. A gardener does not.
-        const worn = h.kind === 'yard' ? 0.42 + 0.3 * hash2(i, j, 5) : h.built >= 3 ? 1 : 0.35;
+        const worn = !tilled(h) ? (h.kind === 'byre' ? 0.18 : 0.42) + 0.3 * hash2(i, j, 5) : h.built >= 3 ? 1 : 0.35;
         const at = (j * n + i) * 4;
         data[at] = Math.max(data[at]!, 255 * worn * smoothstep(-0.25, 0.7, edge));
       }
@@ -324,14 +424,17 @@ export class FarmModel {
     const plants = Object.fromEntries(CROP_KINDS.map((c) => [c, [] as Plant[]])) as Record<Crop, Plant[]>;
     for (const h of stead.works) {
       if (Math.hypot(h.x - eye.x, h.z - eye.z) > 120) continue;
+      const sparse = Math.hypot(h.x - eye.x, h.z - eye.z) > 45;
       const seed = Math.abs(Math.round(h.x * 7 + h.z * 13));
-      if (h.kind === 'garden' && h.built >= 3) {
+      if (tilled(h) && h.built >= 3) {
         farm.bedsOf(h).forEach((b, i) => {
-          const at = BEDS[i]!;
+          const at = BEDS[h.kind as 'garden' | 'field'][i]!;
           beds.push({ ...outward(h, at.x, at.z), turn: h.turn, w: at.w, d: at.d, wet: smoothstep(0, 1.5, b.wet) });
           if (!b.crop) return;
           const { across, along, size } = ROWS[b.crop];
           for (let r = 0; r < across; r++) for (let q = 0; q < along; q++) {
+            // From further off half the wheat looks like all of it.
+            if (sparse && b.crop === 'wheat' && (r + q) % 2) continue;
             const luck = hash2(seed + i * 31 + r, q, 91);
             const p = outward(h, at.x + ((r + 0.5) / across * 2 - 1) * at.w * 0.86 + (luck - 0.5) * 0.07, at.z + ((q + 0.5) / along * 2 - 1) * at.d * 0.88 + (hash2(seed + i, r * 9 + q, 92) - 0.5) * 0.08);
             plants[b.crop].push({ ...p, turn: b.crop === 'sunflower' ? 0.35 * (luck - 0.5) : luck * 6.28, size: size * (0.86 + 0.28 * luck), grown: clamp(b.grown * (0.9 + 0.2 * luck)), seed: luck });

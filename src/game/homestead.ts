@@ -418,7 +418,7 @@ export class Homestead {
       list.push('You have an axe. Press B to peg out a house on level ground. Oaks, pines and birches give logs, and vines with yellow flowers twist into rope. The nearest trees stand in the little wood north-east of the bay.');
     } else {
       const none = this.offers.filter((k) => k !== 'house' && this.many(k) === 0).map((k) => `a ${PLANS[k].name}`);
-      list.push(`Your house stands, and the bed in it lets you sleep through a night or a storm.${none.length ? ` Press B to peg out ${none.join(' or ')}.` : ''}`);
+      list.push(`Your house stands, and the bed in it lets you sleep through a night or a storm.${none.length ? ` Press B to peg out ${none.length > 1 ? `${none.slice(0, -1).join(', ')} or ${none.at(-1)}` : none[0]}.` : ''}`);
     }
     list.push(...this.farm.aims);
     return list;

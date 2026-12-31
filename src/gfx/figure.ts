@@ -464,6 +464,16 @@ function strike(d: Doing, time: number): Pose {
     p.armL = [0.95 - 0.1 * s, 0.14, -0.25, 0.5];
     p.legR = [0.15, 0.1, 1.75, 0.9];
     p.legL = [1.55, 0.14, 1.65, 0.15];
+  } else if (d.act === 'milk') {
+    // Low beside the cow, one hand after the other.
+    const s = Math.sin(t * Math.PI * 6);
+    p.hips = [-0.35, 0, 0];
+    p.chest = [-0.3, 0, 0];
+    p.head = [0.1, 0.35, 0];
+    p.armR = [1.05, 0.08, -0.2, 0.35 + 0.22 * s];
+    p.armL = [1.05, 0.08, -0.2, 0.35 - 0.22 * s];
+    p.legR = [1.5, 0.25, 2.0, 0.45];
+    p.legL = [1.4, 0.25, 1.95, 0.5];
   } else if (d.act === 'water') {
     // The can swings slowly from side to side.
     const s = Math.sin(t * Math.PI * 2);

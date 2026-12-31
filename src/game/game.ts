@@ -156,6 +156,7 @@ export class Game {
     const start = place('landing');
     // The barge has to float at the right height before anyone is set down on it.
     this.story.lock.sea = heavens(save?.hours ?? this.hours).sea;
+    this.homestead.farm.mill = () => this.story.mill.state.mended && !this.story.mill.state.brake;
     this.homestead.farm.meadow = {
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)), push: (x, z, y, r) => this.solids.push(x, z, y, r),
       wet: (x, z) => this.waterAt(x, z) > this.ground.height(x, z) + 0.05,

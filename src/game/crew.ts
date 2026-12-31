@@ -13,7 +13,7 @@ export type Who = 'juno' | 'tam';
 export const NAMES: Record<Who, string> = { juno: 'Juno', tam: 'Tam' };
 export const other = (who: Who): Who => (who === 'juno' ? 'tam' : 'juno');
 
-export type Act = 'none' | 'chop' | 'hammer' | 'pull' | 'lift' | 'twist' | 'measure' | 'sit' | 'wave' | 'talk' | 'sow' | 'water';
+export type Act = 'none' | 'chop' | 'hammer' | 'pull' | 'lift' | 'twist' | 'measure' | 'sit' | 'wave' | 'talk' | 'sow' | 'water' | 'milk';
 
 export interface CrewState {
   /** Whose eyes you look through. */
@@ -82,6 +82,7 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     water: ['Drink up, you lot.', 'There. Better than rain.'],
     pick: ['Look at the size of this!', 'Supper is looking up.'],
     eggs: ['Still warm, these.'],
+    milk: ['Hold still, you.', 'Three jugs. Good girl.'],
     fence: ['That will keep the sheep out. Mostly.', 'A good fence. I measured the gaps.'],
     boat: ['Room for two. I will watch the bow.'],
     morning: ['Morning. The kettle is on.', 'Morning. I let you sleep.'],
@@ -106,6 +107,7 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     water: ['A drop for everyone.'],
     pick: ['That is dinner.', 'Good ground, this.'],
     eggs: ['Thank you, ladies.'],
+    milk: ['Easy now. There.'],
     fence: ['Solid. I leaned on it.'],
     boat: ['I will sit still, I promise.'],
     morning: ['Morning. Slept like a log pile.'],

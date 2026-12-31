@@ -1,21 +1,31 @@
 import { hash2 } from '../core/noise.ts';
 import { live, newBeast, type Beast, type Range } from './beasts.ts';
-import { COOP, HAS, HOUSE, inward, outward, plan, whole, within, type HomeState } from './homes.ts';
+import { MILL } from '../world/layout.ts';
+import { COOP, HAS, HOUSE, inward, outward, plan, QUERN, SHED, whole, within, type HomeState } from './homes.ts';
+import { SPINDLE } from './mill.ts';
 import type { Deed } from './story.ts';
 
 /** Things to eat, and to cook with. */
-export const FOODS = ['carrot', 'cabbage', 'strawberry', 'sunflower', 'egg', 'milk'] as const;
+export const FOODS = ['carrot', 'cabbage', 'strawberry', 'sunflower', 'wheat', 'potato', 'pumpkin', 'egg', 'milk', 'flour'] as const;
 export type Food = (typeof FOODS)[number];
 export type Larder = Record<Food, number>;
 /** One of it, and many. */
 export const FOOD_NAMES: Record<Food, readonly [string, string]> = {
   carrot: ['carrot', 'carrots'], cabbage: ['cabbage', 'cabbages'], strawberry: ['strawberry', 'strawberries'], sunflower: ['sunflower', 'sunflowers'],
-  egg: ['egg', 'eggs'], milk: ['jug of milk', 'jugs of milk'],
+  wheat: ['sheaf of wheat', 'sheaves of wheat'], potato: ['potato', 'potatoes'], pumpkin: ['pumpkin', 'pumpkins'],
+  egg: ['egg', 'eggs'], milk: ['jug of milk', 'jugs of milk'], flour: ['bag of flour', 'bags of flour'],
+};
+const SHORT: Record<Food, string> = {
+  carrot: 'Carrots', cabbage: 'Cabbages', strawberry: 'Strawberries', sunflower: 'Sunflowers', wheat: 'Wheat', potato: 'Potatoes', pumpkin: 'Pumpkins', egg: 'Eggs', milk: 'Milk', flour: 'Flour',
 };
 export const emptyLarder = (): Larder => Object.fromEntries(FOODS.map((f) => [f, 0])) as Larder;
 
-export type Crop = 'carrot' | 'cabbage' | 'strawberry' | 'sunflower';
+export type Crop = 'carrot' | 'cabbage' | 'strawberry' | 'sunflower' | 'wheat' | 'potato' | 'pumpkin';
+/** Kinds of plot that have beds. */
+export type Tilled = 'garden' | 'field';
 export interface CropRule {
+  /** Where it is sown. */
+  on: Tilled;
   /** Many of them, as in "Sow carrots". */
   name: string;
   /** Island hours from seed to ripe when it never runs dry. */
@@ -25,12 +35,16 @@ export interface CropRule {
   again?: number;
 }
 export const CROPS: Record<Crop, CropRule> = {
-  carrot: { name: 'carrots', hours: 20, gives: 3 },
-  cabbage: { name: 'cabbages', hours: 28, gives: 2 },
-  strawberry: { name: 'strawberries', hours: 26, gives: 4, again: 0.55 },
-  sunflower: { name: 'sunflowers', hours: 32, gives: 1 },
+  carrot: { on: 'garden', name: 'carrots', hours: 20, gives: 3 },
+  cabbage: { on: 'garden', name: 'cabbages', hours: 28, gives: 2 },
+  strawberry: { on: 'garden', name: 'strawberries', hours: 26, gives: 4, again: 0.55 },
+  sunflower: { on: 'garden', name: 'sunflowers', hours: 32, gives: 2 },
+  wheat: { on: 'field', name: 'wheat', hours: 30, gives: 6 },
+  potato: { on: 'field', name: 'potatoes', hours: 24, gives: 6 },
+  pumpkin: { on: 'field', name: 'pumpkins', hours: 40, gives: 3 },
 };
 export const CROP_KINDS = Object.keys(CROPS) as readonly Crop[];
+export const SEEDS: Record<Tilled, readonly Crop[]> = { garden: CROP_KINDS.filter((c) => CROPS[c].on === 'garden'), field: CROP_KINDS.filter((c) => CROPS[c].on === 'field') };
 
 /** One bed: what grows in it, how far along it is, 0 to 1, and island hours of water left. */
 export interface Bed { crop: Crop | null; grown: number; wet: number }
@@ -39,10 +53,16 @@ export const newBed = (): Bed => ({ crop: null, grown: 0, wet: 0 });
 export const WATERING = 12;
 const DRY = 0.35;
 
-/** Where the beds of a garden lie, in its own metres: middle, and half its size. */
-export const BEDS: readonly { x: number; z: number; w: number; d: number }[] = [-2.45, -0.82, 0.82, 2.45].flatMap((x) => [{ x, z: -1.45, w: 0.62, d: 0.92 }, { x, z: 1.2, w: 0.62, d: 0.92 }]);
+/** Where the beds of a garden and the strips of a field lie, in their own metres: middle, and half their size. */
+export const BEDS: Record<Tilled, readonly { x: number; z: number; w: number; d: number }[]> = {
+  garden: [-2.45, -0.82, 0.82, 2.45].flatMap((x) => [{ x, z: -1.45, w: 0.62, d: 0.92 }, { x, z: 1.2, w: 0.62, d: 0.92 }]),
+  field: [-4.15, -1.6, 1.6, 4.15].flatMap((x) => [{ x, z: -2.15, w: 1.05, d: 1.65 }, { x, z: 1.75, w: 1.05, d: 1.65 }]),
+};
+export const tilled = (h: { kind?: string }): h is { kind: Tilled } => h.kind === 'garden' || h.kind === 'field';
 
 export interface GardenState { beds: Bed[] }
+/** Hours since the cow was last milked. */
+export interface ByreState { milk: number }
 export interface YardState { eggs: number; /** Hours until the next egg. */ next: number }
 
 /** Dishes for the hearth. */
@@ -51,6 +71,10 @@ export const DISHES: readonly Dish[] = [
   { id: 'roast', name: 'roast carrots', takes: { carrot: 3 }, says: 'Roast carrots, sweet and a little burnt at the ends.' },
   { id: 'soup', name: 'cabbage soup', takes: { cabbage: 1, carrot: 2 }, says: 'Cabbage soup. It steams up both windows.' },
   { id: 'omelette', name: 'an omelette', takes: { egg: 2 }, says: 'An omelette, folded over and golden.' },
+  { id: 'pumpkin', name: 'pumpkin soup', takes: { pumpkin: 1, milk: 1 }, says: 'Pumpkin soup, thick enough for the spoon to stand in.' },
+  { id: 'bread', name: 'a loaf of bread', takes: { flour: 2 }, says: 'Bread from your own field. The whole house smells of it.' },
+  { id: 'pie', name: 'a potato pie', takes: { potato: 4, flour: 1, milk: 1 }, says: 'A potato pie with a lid that cracks when you cut it.' },
+  { id: 'pancakes', name: 'pancakes', takes: { flour: 1, egg: 1, milk: 1 }, says: 'Pancakes. The first one always sticks, and somebody always eats it.' },
   { id: 'cream', name: 'strawberries and cream', takes: { strawberry: 4, milk: 1 }, says: 'Strawberries and cream, and nobody speaks until the bowls are empty.' },
 ];
 /** Hours that a good meal keeps you quick on your feet. */
@@ -60,6 +84,8 @@ export interface FarmState {
   larder: Larder;
   gardens: GardenState[];
   yards: YardState[];
+  fields: GardenState[];
+  byres: ByreState[];
   goat: { tame: boolean; milk: number };
   cat: boolean;
   /** Dishes that have been cooked, by name. */
@@ -69,28 +95,31 @@ export interface FarmState {
   /** Something has been picked. */
   picked: boolean;
 }
-export const newFarm = (): FarmState => ({ larder: emptyLarder(), gardens: [], yards: [], goat: { tame: false, milk: 0 }, cat: false, cooked: [], fed: 0, picked: false });
+export const newFarm = (): FarmState => ({ larder: emptyLarder(), gardens: [], yards: [], fields: [], byres: [], goat: { tame: false, milk: 0 }, cat: false, cooked: [], fed: 0, picked: false });
 
 /** Work that a companion can take off your hands. */
 export interface Task {
   id: string;
   x: number;
   z: number;
-  how: 'sow' | 'water' | 'lift';
+  how: 'sow' | 'water' | 'lift' | 'milk';
   seconds: number;
   /** What there is to say about it. */
-  says: 'sow' | 'water' | 'pick' | 'eggs';
+  says: 'sow' | 'water' | 'pick' | 'eggs' | 'milk';
   /** True when there was still something to do. */
   do(): boolean;
 }
 
-export type Cry = 'cluck' | 'goat' | 'purr' | 'meow' | 'splash' | 'dig' | 'pluck' | 'sizzle';
+export type Cry = 'cluck' | 'goat' | 'purr' | 'meow' | 'splash' | 'dig' | 'pluck' | 'sizzle' | 'moo' | 'grind';
 
 /** A hen inside her house, whom nobody sees. */
 export const roosting = (b: Beast): boolean => b.kind === 'hen' && b.rest > 0.7;
 
+const CALLS: Record<Beast['kind'], Cry> = { hen: 'cluck', goat: 'goat', cat: 'meow', cow: 'moo', calf: 'moo' };
 const HENS = 4;
 const LAY = 7;
+/** Where the hens are fed, in the yard's own metres. */
+export const TROUGH = { x: 1.5, z: 0.4 } as const;
 const MOST_EGGS = 6;
 const MILKING = 20;
 const listed = (words: readonly string[]): string => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0] ?? '');
@@ -117,6 +146,9 @@ export class Farm {
   readonly larder: Larder;
   readonly beds = new Map<HomeState, Bed[]>();
   readonly nests = new Map<HomeState, YardState>();
+  readonly byres = new Map<HomeState, ByreState>();
+  /** Whether the stones of Gannet Mill are turning. */
+  mill = (): boolean => false;
   readonly goat: { tame: boolean; milk: number };
   cat: boolean;
   readonly cooked: Set<string>;
@@ -124,12 +156,13 @@ export class Farm {
   picked: boolean;
   readonly beasts: Beast[] = [];
   readonly noises: { noise: Cry; x: number; z: number }[] = [];
+  private last: Food[] = [];
   /** Seconds since the larder last changed. */
   quiet = 1e6;
   /** Counts what is sown and picked, for the picture. */
   changes = 1;
   /** Which seed and which dish are in hand. */
-  private seed = 0;
+  private readonly seed: Record<Tilled, number> = { garden: 0, field: 0 };
   private dish = 0;
   private meals = 0;
   private hours = -1;
@@ -144,18 +177,20 @@ export class Farm {
     this.cooked = new Set(state.cooked);
     this.fed = state.fed;
     this.picked = state.picked;
-    let [g, y] = [0, 0];
+    const turn = { garden: 0, field: 0, yard: 0, byre: 0 };
     for (const h of lot.works) {
-      if (h.kind === 'garden') this.beds.set(h, state.gardens[g++]?.beds.map((b) => ({ ...b })) ?? BEDS.map(newBed));
-      if (h.kind === 'yard') this.nests.set(h, { ...(state.yards[y++] ?? { eggs: 0, next: LAY }) });
+      if (tilled(h)) this.beds.set(h, (h.kind === 'garden' ? state.gardens : state.fields)[turn[h.kind]++]?.beds.map((b) => ({ ...b })) ?? BEDS[h.kind].map(newBed));
+      if (h.kind === 'yard') this.nests.set(h, { ...(state.yards[turn.yard++] ?? { eggs: 0, next: LAY }) });
+      if (h.kind === 'byre') this.byres.set(h, { ...(state.byres[turn.byre++] ?? { milk: MILKING }) });
     }
   }
 
   get state(): FarmState {
     const { works } = this.lot;
+    const beds = (kind: Tilled): GardenState[] => works.filter((h) => h.kind === kind).map((h) => ({ beds: this.bedsOf(h).map((b) => ({ ...b })) }));
     return {
       larder: { ...this.larder }, goat: { ...this.goat }, cat: this.cat, cooked: [...this.cooked], fed: this.fed, picked: this.picked,
-      gardens: works.filter((h) => h.kind === 'garden').map((h) => ({ beds: this.bedsOf(h).map((b) => ({ ...b })) })),
+      gardens: beds('garden'), fields: beds('field'), byres: works.filter((h) => h.kind === 'byre').map((h) => ({ ...this.byreOf(h) })),
       yards: works.filter((h) => h.kind === 'yard').map((h) => ({ ...this.nestOf(h) })),
     };
   }
@@ -167,7 +202,7 @@ export class Farm {
 
   bedsOf(h: HomeState): Bed[] {
     let b = this.beds.get(h);
-    if (!b) this.beds.set(h, b = BEDS.map(newBed));
+    if (!b) this.beds.set(h, b = BEDS[h.kind === 'field' ? 'field' : 'garden'].map(newBed));
     return b;
   }
 
@@ -177,11 +212,23 @@ export class Farm {
     return n;
   }
 
+  byreOf(h: HomeState): ByreState {
+    let n = this.byres.get(h);
+    if (!n) this.byres.set(h, n = { milk: MILKING });
+    return n;
+  }
+
+  /** Gardens and fields that are finished. */
+  private get ground(): HomeState[] {
+    return [...this.done('garden'), ...this.done('field')];
+  }
+
   private done(kind: HomeState['kind']): HomeState[] {
     return this.lot.works.filter((h) => h.kind === kind && h.built >= whole(h));
   }
 
   gain(f: Food, n: number): void {
+    this.last = [f, ...(this.quiet < 14 ? this.last.filter((q) => q !== f) : [])].slice(0, 5);
     this.larder[f] = Math.min(999, this.larder[f] + n);
     this.quiet = 0;
   }
@@ -198,7 +245,7 @@ export class Farm {
     this.quiet += dt;
     const past = this.hours < 0 ? 0 : Math.max(0, hours - this.hours);
     this.hours = hours;
-    for (const h of this.done('garden')) {
+    for (const h of this.ground) {
       for (const b of this.bedsOf(h)) {
         if (rain > 0.15) b.wet = Math.max(b.wet, 6);
         const wet = Math.min(b.wet, past);
@@ -214,6 +261,10 @@ export class Farm {
         n.next += LAY;
       }
       n.next = Math.max(0, n.next);
+    }
+    for (const h of this.done('byre')) {
+      const n = this.byreOf(h);
+      n.milk = Math.min(MILKING, n.milk + past);
     }
     if (this.goat.tame) this.goat.milk = Math.min(MILKING, this.goat.milk + past);
     this.herd(dt, night, rain, who);
@@ -238,7 +289,7 @@ export class Farm {
     };
     const base = { height: m.height, push: m.push, goal: null };
     const act = (b: Beast, range: Range): void => {
-      if (live(b, dt, range, who)) this.noises.push({ noise: b.kind === 'hen' ? 'cluck' : b.kind === 'goat' ? 'goat' : 'meow', x: b.x, z: b.z });
+      if (live(b, dt, range, who)) this.noises.push({ noise: CALLS[b.kind], x: b.x, z: b.z });
     };
     const dark = night > 0.55;
     yards.forEach((h, k) => {
@@ -254,6 +305,30 @@ export class Farm {
         act(b, { ...base, allows: inside, spot: (u, v) => outward(h, (u * 2 - 1) * (lot.w - 0.5), (v * 2 - 1) * (lot.d - 0.5)), sleepy: dark, goal: dark ? roost : null });
         if (!inside(b.x, b.z, 0)) Object.assign(b, outward(h, 0.5, 0.5));
       }
+    });
+    this.done('byre').forEach((h, k) => {
+      const lot = plan(h);
+      const inside = (x: number, z: number): boolean => {
+        const p = inward(h, x, z);
+        return Math.abs(p.x) < lot.w - 0.75 && Math.abs(p.z) < lot.d - 0.75 && !(Math.abs(p.x - SHED.x) > SHED.w - 0.75 && Math.abs(p.x - SHED.x) < SHED.w + 0.75 && p.z < SHED.z + SHED.d + 0.5);
+      };
+      const cow = want(300 + k * 2) ?? put('cow', 300 + k * 2, outward(h, 2.4, 0.4), h.y + 1);
+      const calf = want(301 + k * 2) ?? put('calf', 301 + k * 2, outward(h, 2.6, 2.2), h.y + 1);
+      const shed = { ...outward(h, SHED.x - 0.75, SHED.z + 0.35), near: 0.4 };
+      const home = dark || rain > 0.3;
+      // To the front of the shed first, then in under the roof.
+      const way = (b: Beast, at: typeof shed): typeof shed => {
+        const p = inward(h, b.x, b.z);
+        return p.z > SHED.z + SHED.d + 0.3 && Math.abs(p.x - SHED.x) > 1.0 || p.x > SHED.x + SHED.w ? { ...outward(h, SHED.x, SHED.z + SHED.d + 1.3), near: 0.35 } : at;
+      };
+      act(cow, { ...base, allows: inside, spot: (u, v) => outward(h, -1.0 + u * 5, -0.6 + v * 3.9), sleepy: dark, goal: home ? way(cow, shed) : null });
+      // The calf stays near her.
+      const [c, s] = [Math.cos(cow.yaw), Math.sin(cow.yaw)];
+      act(calf, {
+        ...base, allows: inside, spot: (u, v) => ({ x: cow.x + (c * 1.3 + s * (u - 0.3)) * (v < 0.5 ? 1 : -1), z: cow.z + (-s * 1.3 + c * (u - 0.3)) * (v < 0.5 ? 1 : -1) }),
+        sleepy: dark, goal: home ? way(calf, { ...outward(h, SHED.x + 0.95, SHED.z + 0.4), near: 0.4 }) : Math.hypot(calf.x - cow.x, calf.z - cow.z) > 3.4 ? { x: cow.x, z: cow.z, near: 2.2 } : null,
+      });
+      for (const [b, x, z] of [[cow, 2.4, 0.4], [calf, 2.6, 2.2]] as const) if (!within(h, b.x, b.z, -0.2)) Object.assign(b, outward(h, x, z));
     });
     if (this.goat.tame || this.visiting) {
       const h = gardens[0] ?? yards[0];
@@ -319,17 +394,19 @@ export class Farm {
   }
 
   private bedDeed(h: HomeState, b: Bed, i: number): Deed {
-    const at = BEDS[i]!;
+    const kind = h.kind === 'field' ? 'field' : 'garden';
+    const seeds = SEEDS[kind];
+    const at = BEDS[kind][i]!;
     const p = outward(h, at.x, at.z);
     const id = `bed-${h.x.toFixed(1)}-${i}`;
     const need = this.needs(b);
-    const base = { id: `${id}-${need}`, ...p, y: NaN, near: 2.3, tall: 5 };
+    const base = { id: `${id}-${need}`, ...p, y: NaN, near: kind === 'field' ? 2.9 : 2.3, tall: 5 };
     const sound = (noise: Cry): void => void this.noises.push({ noise, ...p });
     if (need === 'sow') {
-      const crop = CROP_KINDS[this.seed % CROP_KINDS.length]!;
-      const next = CROP_KINDS[(this.seed + 1) % CROP_KINDS.length]!;
+      const crop = seeds[this.seed[kind] % seeds.length]!;
+      const next = seeds[(this.seed[kind] + 1) % seeds.length]!;
       return {
-        ...base, hold: true, label: `Hold to sow ${CROPS[crop].name}  (Q: ${CROPS[next].name})`, turn: () => this.seed++,
+        ...base, hold: true, label: `Hold to sow ${CROPS[crop].name}  (Q: ${CROPS[next].name})`, turn: () => void this.seed[kind]++,
         act: (dt) => {
           if (!this.lot.labour(id, dt, 0.8, 'hands')) return;
           this.sow(b, crop);
@@ -364,13 +441,14 @@ export class Farm {
     }
     const short = (1 - b.grown) * CROPS[b.crop!].hours;
     const left = short <= b.wet ? short : b.wet + (short - b.wet) / DRY;
-    return { ...base, faint: true, label: `The ${name} ${b.grown < 0.3 ? 'have just come up' : b.grown < 0.75 ? 'are growing well' : 'are nearly ready'}`, act: () => this.lot.say(`About ${Math.max(1, Math.round(left))} more hours${short > b.wet ? ', or far fewer if you keep it watered' : ''}. A sleep in your house passes the time.`) };
+    const [has, is] = b.crop === 'wheat' ? ['has', 'is'] : ['have', 'are'];
+    return { ...base, faint: true, label: `The ${name} ${b.grown < 0.3 ? `${has} just come up` : b.grown < 0.75 ? `${is} growing well` : `${is} nearly ready`}`, act: () => this.lot.say(`About ${Math.max(1, Math.round(left))} more hours${short > b.wet ? ', or far fewer if you keep it watered' : ''}. A sleep in your house passes the time.`) };
   }
 
   /** What can be done from here. */
   deeds(x: number, z: number): Deed[] {
     const list: Deed[] = [];
-    for (const h of this.done('garden')) if (Math.hypot(h.x - x, h.z - z) < 9) this.bedsOf(h).forEach((b, i) => list.push(this.bedDeed(h, b, i)));
+    for (const h of this.ground) if (Math.hypot(h.x - x, h.z - z) < 11) this.bedsOf(h).forEach((b, i) => list.push(this.bedDeed(h, b, i)));
     for (const h of this.done('yard')) {
       if (Math.hypot(h.x - x, h.z - z) > 9) continue;
       const n = this.nestOf(h);
@@ -386,19 +464,73 @@ export class Farm {
         },
       });
     }
+    for (const h of this.done('yard')) {
+      const n = this.nestOf(h);
+      const p = outward(h, TROUGH.x, TROUGH.z);
+      if (this.larder.sunflower < 1 || n.eggs >= MOST_EGGS || Math.hypot(p.x - x, p.z - z) > 3) continue;
+      list.push({
+        id: `trough-${h.x.toFixed(1)}`, ...p, y: h.y + 0.2, near: 2.2, label: 'Give the hens a sunflower',
+        act: () => {
+          this.gain('sunflower', -1);
+          n.next -= LAY * 2;
+          this.noises.push({ noise: 'cluck', ...p });
+          this.lot.say('Nothing makes a hen lay like sunflower seeds.');
+        },
+      });
+    }
+    for (const h of this.done('field')) {
+      const p = outward(h, QUERN.x, QUERN.z);
+      if (Math.hypot(p.x - x, p.z - z) < 4) list.push(this.grind({ id: 'quern', ...p, y: h.y + 0.6, near: 2.1 }, 'the quern', 2, 1));
+    }
+    const stones = { x: MILL.x + SPINDLE.x, z: MILL.z + SPINDLE.z };
+    if (this.larder.wheat > 1 && Math.hypot(stones.x - x, stones.z - z) < 4) {
+      list.push(this.mill() ? this.grind({ id: 'stones', ...stones, y: MILL.y + 1.2, near: 2.6 }, 'the mill', 1, 1)
+        : { id: 'stones', ...stones, y: MILL.y + 1.2, near: 2.6, faint: true, label: 'Look at the millstone', act: () => this.lot.say('It would grind your wheat twice as well as a quern, if only it turned.') });
+    }
     for (const b of this.beasts) if (Math.hypot(b.x - x, b.z - z) < 3.5 && !roosting(b)) list.push(this.beastDeed(b));
     for (const h of this.lot.homes) if (h.built >= HAS.inside && within(h, x, z)) list.push(...this.hearth(h));
     return list;
   }
 
+  /** Wheat into flour: so many sheaves for so many bags. */
+  private grind(at: { id: string; x: number; y: number; z: number; near: number }, where: string, takes: number, gives: number): Deed {
+    if (this.larder.wheat < takes) return { ...at, faint: true, label: `Look at ${where}`, act: () => this.lot.say(`A hand quern. ${takes} sheaves of wheat make a bag of flour, and Gannet Mill does it with one.`) };
+    return {
+      ...at, hold: true, label: `Hold to grind wheat at ${where}: ${counted('wheat', takes)} for ${counted('flour', gives)}`,
+      act: (dt) => {
+        if (!this.lot.labour(at.id, dt, 1.1, 'hands')) return;
+        this.gain('wheat', -takes);
+        this.gain('flour', gives);
+        this.noises.push({ noise: 'grind', x: at.x, z: at.z });
+        this.lot.once('flour', 'Flour. Two bags bake a loaf at the hearth.');
+      },
+    };
+  }
+
   private beastDeed(b: Beast): Deed {
-    const at = { id: `beast-${b.id}`, x: b.x, y: b.y + (b.kind === 'goat' ? 0.7 : 0.2), z: b.z, near: 2.1 };
+    const at = { id: `beast-${b.id}`, x: b.x, y: b.y + (b.kind === 'cow' ? 0.95 : b.kind === 'goat' || b.kind === 'calf' ? 0.7 : 0.2), z: b.z, near: b.kind === 'cow' ? 2.6 : 2.1 };
     const fond = (noise: Cry): void => {
       b.glad = 2.2;
       this.noises.push({ noise, x: b.x, z: b.z });
     };
     if (b.kind === 'cat') return { ...at, faint: true, label: 'Stroke the cat', act: () => fond('purr') };
     if (b.kind === 'hen') return { ...at, near: 1.7, faint: true, label: 'Talk to the hen', act: () => fond('cluck') };
+    if (b.kind === 'calf') return { ...at, faint: true, label: 'Pat the calf', act: () => fond('moo') };
+    if (b.kind === 'cow') {
+      const h = this.done('byre')[(b.id - 300) / 2];
+      const n = h && this.byreOf(h);
+      if (!n || n.milk < MILKING) return { ...at, faint: true, label: 'Pat the cow', act: () => fond('moo') };
+      return {
+        ...at, hold: true, label: 'Hold to milk the cow',
+        act: (dt) => {
+          b.glad = 0.6;
+          if (!this.lot.labour('milk-cow', dt, 2, 'hands')) return;
+          n.milk = 0;
+          this.gain('milk', 3);
+          this.noises.push({ noise: 'splash', x: b.x, z: b.z });
+        },
+      };
+    }
     if (!this.goat.tame) {
       const treat = (['carrot', 'cabbage'] as const).find((f) => this.larder[f] > 0);
       return {
@@ -462,19 +594,20 @@ export class Farm {
   tasks(at: { x: number; z: number }, you: { x: number; z: number }): Task[] {
     const list: Task[] = [];
     const free = (p: { x: number; z: number }): boolean => Math.hypot(p.x - you.x, p.z - you.z) > 2.4;
-    for (const h of this.done('garden')) {
+    for (const h of this.ground) {
       if (Math.hypot(h.x - at.x, h.z - at.z) > 70) continue;
+      const kind = h.kind === 'field' ? 'field' : 'garden';
       const beds = this.bedsOf(h);
       beds.forEach((b, i) => {
-        const p = outward(h, BEDS[i]!.x, BEDS[i]!.z);
+        const p = outward(h, BEDS[kind][i]!.x, BEDS[kind][i]!.z);
         const need = this.needs(b);
         if (!need || !free(p)) return;
         const same = (): boolean => this.needs(b) === need;
         list.push({
-          id: `bed-${i}-${need}`, ...p, seconds: need === 'water' ? 1.4 : 1.2, says: need, how: need === 'pick' ? 'lift' : need,
+          id: `${kind}-${i}-${need}`, ...p, seconds: need === 'water' ? 1.4 : 1.2, says: need, how: need === 'pick' ? 'lift' : need,
           do: () => {
             if (!same()) return false;
-            if (need === 'sow') this.sow(b, this.wanted());
+            if (need === 'sow') this.sow(b, this.wanted(kind));
             else if (need === 'water') b.wet = WATERING;
             else this.pick(b);
             this.noises.push({ noise: need === 'sow' ? 'dig' : need === 'water' ? 'splash' : 'pluck', ...p });
@@ -495,33 +628,46 @@ export class Farm {
         } });
       }
     }
+    for (const h of this.done('byre')) {
+      const n = this.byreOf(h);
+      const cow = this.beasts.find((b) => b.id === 300 + this.done('byre').indexOf(h) * 2);
+      // She milks when the cow stands still in the open.
+      if (n.milk < MILKING || !cow || cow.rest > 0.1 || inward(h, cow.x, cow.z).z < 0 || !free(cow) || Math.hypot(h.x - at.x, h.z - at.z) > 70) continue;
+      list.push({ id: 'milk', x: cow.x, z: cow.z, seconds: 2.2, how: 'milk', says: 'milk', do: () => {
+        if (n.milk < MILKING) return false;
+        cow.glad = 0.5;
+        n.milk = 0;
+        this.gain('milk', 3);
+        return true;
+      } });
+    }
     const far = (t: Task): number => Math.hypot(t.x - at.x, t.z - at.z);
     return list.sort((a, b) => far(a) - far(b));
   }
 
   /** The seed there is least of, in the larder and in the ground. */
-  private wanted(): Crop {
+  private wanted(kind: Tilled): Crop {
     const has = (c: Crop): number => this.larder[c] + [...this.beds.values()].flat().filter((b) => b.crop === c).length * CROPS[c].gives * (c === 'sunflower' ? 3 : 1) + hash2(CROP_KINDS.indexOf(c), 3, 9);
-    return [...CROP_KINDS].sort((a, b) => has(a) - has(b))[0]!;
+    return [...SEEDS[kind]].sort((a, b) => has(a) - has(b))[0]!;
   }
 
   /** Lines for the journal. */
   get aims(): string[] {
     const list: string[] = [];
-    const garden = this.done('garden')[0];
-    if (garden) {
-      const beds = this.done('garden').flatMap((h) => this.bedsOf(h));
+    for (const kind of ['garden', 'field'] as const) {
+      const beds = this.done(kind).flatMap((h) => this.bedsOf(h));
+      if (!beds.length) continue;
       const count = (n: ReturnType<Farm['needs']>): number => beds.filter((b) => this.needs(b) === n).length;
       const parts = [[count('pick'), 'ready to pick'], [count('water'), 'thirsty'], [count('sow'), 'empty']].filter(([n]) => n).map(([n, w]) => `${n} ${w}`);
-      list.push(parts.length ? `Your garden: ${listed(parts)}.` : 'Your garden is watered and growing.');
+      list.push(parts.length ? `Your ${kind}: ${listed(parts)}.` : `Your ${kind} is watered and growing.`);
     }
     if (this.visiting) list.push('A wild goat stands at your garden fence. A carrot might settle it.');
     if (this.cooked.size) list.push(`You have cooked ${this.cooked.size} of ${DISHES.length} dishes. A meal makes you quicker for a while.`);
     return list;
   }
 
-  /** The larder in a few words, or nothing. */
+  /** What came into the larder or went out of it last, in a few words, or nothing. */
   get tally(): string {
-    return FOODS.filter((f) => this.larder[f] > 0).map((f) => `${FOOD_NAMES[f][1][0]!.toUpperCase()}${FOOD_NAMES[f][1].slice(1).replace('ugs of milk', 'ugs of milk')} ${this.larder[f]}`).join('   ');
+    return this.last.map((f) => `${SHORT[f]} ${this.larder[f]}`).join('   ');
   }
 }

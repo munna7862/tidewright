@@ -144,6 +144,63 @@ const SHAPES: Record<Crop, (s: Sprig, rng: () => number) => void> = {
       if (i < 2) ring(5, (b) => s.leaf([-x * 0.8, 0.16, -z * 0.8], [-x * 0.8 + Math.cos(b) * 0.016, 0.163, -z * 0.8 + Math.sin(b) * 0.016], [0, 1, 0], 0.008, [0.82, 0.8, 0.74], { part: 1, rows: 2 }));
     }, 0.3);
   },
+  wheat: (s, rng) => {
+    // A handful of stalks, each with a bearded ear that nods.
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4 + rng();
+      const [x, z] = [Math.cos(a) * 0.11 * Math.sqrt(i / 8), Math.sin(a) * 0.11 * Math.sqrt(i / 8)];
+      const tall = 0.72 + rng() * 0.16;
+      const [lx, lz] = [x * 1.5 + (rng() - 0.5) * 0.09, z * 1.5 + (rng() - 0.5) * 0.09];
+      const c: V3 = [0.44 + rng() * 0.08, 0.3 + rng() * 0.05, 0.095];
+      s.leaf([x, 0, z], [lx, tall, lz], [Math.cos(a), 0.1, Math.sin(a)], 0.0055, c, { rows: 2, droop: 0.02, cup: 0 });
+      if (i % 2) s.leaf([x, tall * 0.35, z], [x + Math.cos(a) * 0.17, tall * 0.55, z + Math.sin(a) * 0.17], [0, 1, 0], 0.008, [c[0] * 0.85, c[1] * 0.9, c[2]], { rows: 2, droop: 0.3 });
+      const nod: V3 = [lx + Math.cos(a) * 0.035, tall + 0.1, lz + Math.sin(a) * 0.035];
+      s.leaf([lx, tall - 0.01, lz], nod, [Math.cos(a), 0.3, Math.sin(a)], 0.0085, [0.56, 0.37, 0.12], { rows: 3, cup: 0.5, droop: 0.05, blunt: 0.35, vein: [0.38, 0.23, 0.06] });
+      s.leaf([lx, tall - 0.01, lz], nod, [-Math.sin(a), 0.3, Math.cos(a)], 0.0085, [0.6, 0.4, 0.13], { rows: 3, cup: 0.5, droop: 0.05, blunt: 0.35, vein: [0.4, 0.25, 0.07] });
+      for (const k of [-1, 0, 1]) s.leaf(nod, [nod[0] + Math.cos(a + k) * 0.035, nod[1] + 0.09, nod[2] + Math.sin(a + k) * 0.035], [Math.cos(a), 0, Math.sin(a)], 0.0016, [0.62, 0.45, 0.18], { rows: 1, cup: 0 });
+    }
+  },
+  potato: (s, rng) => {
+    ring(8, (a, i) => {
+      const out = 0.09 + 0.08 * (i % 3);
+      const tall = 0.3 + rng() * 0.14 - (i % 3) * 0.05;
+      const m: V3 = [Math.cos(a) * out, tall, Math.sin(a) * out];
+      s.stalk([Math.cos(a) * 0.03, 0, Math.sin(a) * 0.03], m, 0.006, 0.004, [0.13, 0.2, 0.06]);
+      for (const [t, w] of [[1, 0.095], [0.72, 0.085], [0.45, 0.07]] as const) {
+        const p: V3 = [m[0] * t, m[1] * t, m[2] * t];
+        for (const k of t === 1 ? [-1.1, 0, 1.1] : [-1.4, 1.4]) {
+          const b = a + k;
+          s.leaf(p, [p[0] + Math.cos(b) * w, p[1] - 0.005, p[2] + Math.sin(b) * w], [0, 1, 0], w * 0.36, [0.065 + rng() * 0.03, 0.17 + rng() * 0.05, 0.045], { rows: 3, cup: 0.3, blunt: 0.6, vein: [0.13, 0.24, 0.08] });
+        }
+      }
+      if (i % 3 === 0) ring(5, (b) => s.leaf([m[0], tall + 0.05, m[2]], [m[0] + Math.cos(b) * 0.021, tall + 0.057, m[2] + Math.sin(b) * 0.021], [0, 1, 0], 0.01, [0.7, 0.62, 0.72], { part: 1, rows: 2, vein: [0.75, 0.6, 0.2] }));
+    }, 0.4);
+    // One or two push out of the ground when they are ready.
+    s.fruit([0.12, 0.025, 0.05], [0.045, 0.032, 0.036], [0.4, 0.27, 0.13], { sides: 8, rows: 5 }).fruit([-0.07, 0.02, 0.13], [0.036, 0.028, 0.04], [0.36, 0.24, 0.115], { sides: 8, rows: 5 });
+  },
+  pumpkin: (s, rng) => {
+    const vine: V3 = [0.12, 0.2, 0.05];
+    ring(5, (a, i) => {
+      const far = 0.5 + rng() * 0.2;
+      const bend = a + 0.7;
+      const mid: V3 = [Math.cos(a) * far * 0.55, 0.045, Math.sin(a) * far * 0.55];
+      const end: V3 = [Math.cos(bend) * far, 0.03, Math.sin(bend) * far];
+      s.stalk([0, 0.03, 0], mid, 0.011, 0.009, vine).stalk(mid, end, 0.009, 0.005, vine);
+      for (const [p, w] of [[mid, 0.17], [end, 0.13], [[mid[0] * 0.45, 0.04, mid[2] * 0.45] as V3, 0.15]] as const) {
+        const b = a + (rng() - 0.5) * 3;
+        const h = 0.17 + rng() * 0.11;
+        const top: V3 = [p[0] + Math.cos(b) * 0.05, h, p[2] + Math.sin(b) * 0.05];
+        s.stalk(p, top, 0.007, 0.005, vine);
+        // A broad leaf, folded like a hand held out for rain.
+        for (const k of [-1.5, -0.5, 0.5, 1.5]) s.leaf(top, [top[0] + Math.cos(b + k * 1.15) * w, h + 0.015, top[2] + Math.sin(b + k * 1.15) * w], [0, 1, 0], w * 0.52, [0.07 + rng() * 0.02, 0.17 + rng() * 0.04, 0.045], { rows: 3, cup: 0.12, droop: 0.12, blunt: 0.7, vein: [0.2, 0.3, 0.12] });
+      }
+      if (i === 1) ring(5, (b) => s.leaf([end[0], 0.1, end[2]], [end[0] + Math.cos(b) * 0.07, 0.16, end[2] + Math.sin(b) * 0.07], [0, 1, 0], 0.026, [0.8, 0.4, 0.02], { part: 1, rows: 3 }));
+    });
+    for (const [x, z, r] of [[0.3, 0.12, 0.165], [-0.22, -0.28, 0.125]] as const) {
+      s.fruit([x, r * 0.72, z], [r, r * 0.74, r], [0.66, 0.2, 0.018], { ribs: 0.055, sides: 32, rows: 9, top: [0.55, 0.2, 0.03] });
+      s.stalk([x, r * 1.38, z], [x + 0.02, r * 1.38 + 0.055, z + 0.015], 0.016, 0.011, [0.17, 0.19, 0.07], 1);
+    }
+  },
   sunflower: (s, rng) => {
     const green: V3 = [0.115, 0.215, 0.05];
     s.stalk([0, 0, 0], [0.02, 0.9, 0.01], 0.016, 0.014, green).stalk([0.02, 0.9, 0.01], [0.03, 1.62, 0.05], 0.014, 0.011, green).stalk([0.03, 1.62, 0.05], [0.03, 1.68, 0.13], 0.011, 0.016, green);
@@ -178,13 +235,14 @@ const SHAPES: Record<Crop, (s: Sprig, rng: () => number) => void> = {
 /** How the plants of a bed are set out: rows across and along, and how much they vary in size. */
 export const ROWS: Record<Crop, { across: number; along: number; size: number }> = {
   carrot: { across: 3, along: 5, size: 1 }, cabbage: { across: 2, along: 3, size: 1.05 }, strawberry: { across: 2, along: 4, size: 1.35 }, sunflower: { across: 2, along: 2, size: 1 },
+  wheat: { across: 7, along: 11, size: 1.12 }, potato: { across: 3, along: 6, size: 1.1 }, pumpkin: { across: 1, along: 3, size: 1.25 },
 };
 
-const VERTEX = /* glsl */ `in vec3 aColour; in vec2 aPart; in vec4 iAt; in vec2 iHow; out vec3 vPos,vNormal,vColour,vRest; out float vThin,vHigh;
+const VERTEX = /* glsl */ `uniform float uGold; in vec3 aColour; in vec2 aPart; in vec4 iAt; in vec2 iHow; out vec3 vPos,vNormal,vColour,vRest; out float vThin,vHigh;
 void main(){ float g=iHow.x; float k=iAt.w*mix(.10,1.,pow(g,.75)); vec3 p=position*k; /* Fruit and flowers come last. */
   if(aPart.x>.5){ float f=smoothstep(.62,.98,g); p=position*k*f+vec3(0.,(1.-f)*position.y*k*.92,0.); if(f<.02) p=vec3(0.); }
   float c=cos(iAt.z),s=sin(iAt.z); mat3 m=mat3(c,0.,-s,0.,1.,0.,s,0.,c); vec3 q=m*p; vec2 xz=iAt.xy; float y=groundHeight(xz)+.10; vec3 w=windAt(xz); float up=max(p.y,0.);
-  float flick=sin(uTime*(3.1+iHow.y)+iHow.y*40.+position.x*9.)*.05*(.3+w.z); q.xz+=(w.xy*.30+vec2(flick))*up*min(1.,up*1.4+.35); vPos=vec3(xz.x,y,xz.y)+q; vNormal=m*normal; vColour=aColour*(.86+.28*fract(iHow.y*7.3)); vThin=aPart.y; vHigh=position.y; vRest=position; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.); }`;
+  float flick=sin(uTime*(3.1+iHow.y)+iHow.y*40.+position.x*9.)*.05*(.3+w.z); q.xz+=(w.xy*.30+vec2(flick))*up*min(1.,up*1.4+.35); vPos=vec3(xz.x,y,xz.y)+q; vNormal=m*normal; vColour=aColour*(.86+.28*fract(iHow.y*7.3)); if(uGold>.5) vColour=mix(vec3(.10,.22,.045)*(.6+aColour.r),vColour,smoothstep(.55,.95,g)); vThin=aPart.y; vHigh=position.y; vRest=position; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.); }`;
 const FRAGMENT = /* glsl */ `in vec3 vPos,vNormal,vColour,vRest; in float vThin,vHigh; layout(location=0) out vec4 o;
 void main(){ vec3 n=normalize(vNormal),v=normalize(uCamPos-vPos); if(dot(n,v)<0.&&vThin>.5) n=-n; Surface s; float a=vnoise3(vRest*90.); s.albedo=vColour*(.82+.36*a); s.normal=n; s.rough=.58; gGloss=.55; s.metal=0.; s.thin=.55*vThin; s.ao=mix(.45,1.,smoothstep(-.02,.16,vHigh)); s.glow=vec3(0.); soak(s,uWet*.6); o=vec4(shade(s,vPos,v,keyShade(vPos+n*.02,n,gl_FragCoord.xy)),1.); }`;
 const SHADOW = 'layout(location=0) out vec4 o; void main(){ o=vec4(1.); }';
@@ -211,12 +269,12 @@ export class Rows {
     const g = this.geometry = s.build();
     g.setAttribute('iAt', (this.at = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4)));
     g.setAttribute('iHow', (this.how = new THREE.InstancedBufferAttribute(new Float32Array(room * 2), 2)));
-    this.mesh = new THREE.Mesh(g, makeMaterial({ name: crop, vertex: VERTEX, fragment: FRAGMENT, params: { side: THREE.DoubleSide } }));
+    this.mesh = new THREE.Mesh(g, makeMaterial({ name: crop, vertex: VERTEX, fragment: FRAGMENT, uniforms: { uGold: { value: Number(crop === 'wheat') } }, params: { side: THREE.DoubleSide } }));
     // Only what stands near throws a shadow. The near ones come first in the list.
     const h = this.near = new THREE.InstancedBufferGeometry();
     Object.assign(h.attributes, g.attributes);
     h.setIndex(g.index);
-    this.shadow = new THREE.Mesh(h, makeMaterial({ name: `${crop} shadow`, vertex: VERTEX, fragment: SHADOW, params: { side: THREE.DoubleSide } }));
+    this.shadow = new THREE.Mesh(h, makeMaterial({ name: `${crop} shadow`, vertex: VERTEX, fragment: SHADOW, uniforms: { uGold: { value: 0 } }, params: { side: THREE.DoubleSide } }));
     this.mesh.frustumCulled = this.shadow.frustumCulled = false;
     this.set([], { x: 0, z: 0 });
   }
