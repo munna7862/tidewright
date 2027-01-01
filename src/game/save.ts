@@ -192,7 +192,7 @@ function readHearts(v: unknown): HeartState {
     fresh.warm[w] = number(warm[w], 0, 1e4, 0);
     fresh.days[w] = [0, 1].map((i) => Math.floor(number(array(days[w], 2)[i], -1, 1e6, -1))) as [number, number];
   }
-  return { ...fresh, with: who(h.with), since: number(h.since, 0, 1e7, 0), asked: who(asked.who) ? { who: who(asked.who)!, day: Math.floor(number(asked.day, -1, 1e6, -1)) } : null, been: some(h.been), shown: some(h.shown), told: some(h.told) };
+  return { ...fresh, with: who(h.with), since: number(h.since, 0, 1e7, 0), asked: who(asked.who) ? { who: who(asked.who)!, day: Math.floor(number(asked.day, -1, 1e6, -1)) } : null, parted: who(record(h.parted).who) ? { who: who(record(h.parted).who)!, day: Math.floor(number(record(h.parted).day, -1, 1e6, -1)) } : null, been: some(h.been), shown: some(h.shown), told: some(h.told) };
 }
 
 function readMinds(v: unknown): MindsState {

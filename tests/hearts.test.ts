@@ -140,7 +140,7 @@ test('word of it goes round, and stops when it is over', () => {
   assert.equal(m.talk!.text, GOSSIP.tori.replace('{her}', 'Kira'));
   m.close();
   assert.ok(NATURE.kira.love.some((l) => say('kira').includes(l)));
-  assert.equal(say('kira', US, /friends again/), NATURE.kira.parting);
+  assert.equal(say('kira', US, /friends again/, /^Yes/), NATURE.kira.parting);
   assert.equal(m.hearts.state.with, null);
   assert.ok(!m.hearts.sure('kira'));
   m.close();
@@ -156,7 +156,7 @@ test('she may ask him first, and he may say no', () => {
     m.hearts.state.warm.juno = 30;
     m.open('juno');
     assert.equal(m.talk!.text, NATURE.juno.asks);
-    assert.equal(m.talk!.choices.length, 2);
+    assert.equal(m.talk!.choices.length, 3);
     say('juno', yes ? /^Yes/ : /as a friend/);
     assert.equal(m.hearts.state.with, yes ? 'juno' : null);
     m.close();
@@ -166,13 +166,19 @@ test('she may ask him first, and he may say no', () => {
 });
 
 test('leaving her question open does not answer it for him', () => {
-  const { m, befriend } = isle();
+  const { w, m, befriend } = isle();
   befriend();
   m.hearts.state.been.push('tori');
   m.hearts.state.warm.tori = 30;
   m.open('tori');
   m.close();
   assert.equal(m.hearts.state.with, null);
+  m.open('tori');
+  assert.notEqual(m.talk!.text, NATURE.tori.asks, 'not twice in a day');
+  m.close();
+  w.hours += 48;
+  m.open('tori');
+  assert.equal(m.talk!.text, NATURE.tori.asks);
 });
 
 test('as Juno you hear it from Tam', () => {
@@ -247,4 +253,82 @@ test('a sunset brings you closer once an evening', () => {
   assert.equal(m.hearts.state.warm.lyra, 3);
   assert.ok(m.hearts.state.been.includes('lyra'));
   assert.ok(m.recall('lyra', m.memories.at(-1)!).includes('sunset'));
+});
+
+test('courting two at once does not go unnoticed', () => {
+  const { w, m, say, befriend } = isle();
+  befriend();
+  m.hearts.state.been.push('tori', 'kira');
+  m.hearts.state.warm.tori = 9;
+  say('kira', US, /kind/);
+  m.close();
+  assert.equal(say('tori', US, ASK), NATURE.tori.second);
+  w.hours += 48;
+  assert.equal(say('tori', ASK), NATURE.tori.yes);
+});
+
+test('after an end nobody begins at once, neither she nor another', () => {
+  const { w, m, say, befriend } = isle();
+  befriend();
+  m.hearts.state.been.push('juno', 'lyra');
+  m.hearts.state.warm.lyra = 9;
+  m.hearts.begin('juno', w.hours);
+  say('juno', US, /friends again/);
+  assert.equal(m.hearts.state.with, 'juno', 'it is asked twice');
+  say('juno', /^No/);
+  assert.equal(m.hearts.state.with, 'juno');
+  say('juno', /friends again/, /^Yes/);
+  m.hearts.state.warm.juno = 30;
+  m.close();
+  assert.equal(say('juno', US, ASK), NATURE.juno.sore);
+  m.close();
+  assert.equal(say('lyra', US, ASK), NATURE.lyra.second);
+  w.hours += 72;
+  assert.equal(say('lyra', ASK), NATURE.lyra.yes);
+});
+
+test('no answer ever takes the place of another under the same number', () => {
+  const { w, m, say, befriend, basket } = isle();
+  befriend();
+  m.hearts.state.been.push('kira');
+  say('kira', US);
+  const before = m.talk!.choices.map((c) => c.label);
+  basket.banana = 1;
+  say('kira', /^Give/);
+  assert.deepEqual(m.talk!.choices.map((c) => c.label), before);
+  assert.match(say('kira', /^Give/), /only just|just had one/);
+  w.hours += 24;
+  assert.match(say('kira', /^Give/), /no banana/);
+  m.hearts.state.warm.kira = 9;
+  say('kira', ASK);
+  const after = m.talk!.choices.map((c) => c.label);
+  assert.equal(after.findIndex((l) => /something else/.test(l)), before.findIndex((l) => /something else/.test(l)));
+  assert.match(after.at(-1)!, /friends again/);
+});
+
+test('with everything there is to say, the number keys still reach it all', () => {
+  const { w, m, befriend } = isle();
+  befriend();
+  m.remember('mill', ['tori'], 30);
+  Object.assign(w, { advice: () => 'Sail.', requests: () => [{ label: 'a', act: () => null }, { label: 'b', act: () => null }] });
+  m.open('tori');
+  assert.equal(m.talk!.choices.length, 10);
+});
+
+test('as Juno you hear no gossip about yourself, and what she shares does not count for Tam', () => {
+  const { w, m, befriend } = isle(undefined, 'juno');
+  befriend();
+  m.sunset('lyra');
+  m.danced('kira', 1, 1);
+  assert.deepEqual(m.hearts.state.been, []);
+  w.lead = 'tam';
+  m.sunset('lyra');
+  assert.deepEqual(m.hearts.state.been, ['lyra']);
+  m.hearts.begin('tori', w.hours);
+  m.remember('sweet:tori.1', ['tori']);
+  w.lead = 'juno';
+  w.hours += 3;
+  m.open('kira');
+  assert.ok(!m.talk!.text.includes('You and'), m.talk!.text);
+  assert.ok(!/sun as well/.test(m.dusk('tam')), 'he keeps that for when they are together');
 });

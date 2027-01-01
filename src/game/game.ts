@@ -42,7 +42,7 @@ import type { Noise } from './woods.ts';
 import { BITS, Hall } from './halls.ts';
 import { comforts, type Berth, HOUSE, outward, plan, roofed, within } from './homes.ts';
 import { Nap } from './nap.ts';
-import { BENCH_YAW, Dusk, SITS } from './dusk.ts';
+import { BENCH_YAW, Dusk, type Sitting, SITS } from './dusk.ts';
 import type { Angler, Noise as Plash, Pools } from './angling.ts';
 import { blockSolids, Homestead } from './homestead.ts';
 import { Flock } from './flock.ts';
@@ -368,7 +368,7 @@ export class Game {
     const wind = G.uWind.value;
     const [dx, dy] = this.input.takeTurn();
     if (!this.paused) {
-      if (!this.nap) this.player.look(dx, dy);
+      if (!this.nap && !this.dusk.sitting) this.player.look(dx, dy);
       if (this.story.boat.state.aboard) this.sail(dt);
       else if (this.cycle.state.riding) this.ride(dt);
       this.drift(dt);
@@ -644,6 +644,7 @@ export class Game {
     const { boat } = this.story;
     const { angling: rod } = this.homestead;
     if (this.fest.dance) return { id: 'fest-stop', x: 0, y: 0, z: 0, near: 0, label: 'Stop dancing', act: () => this.fest.stop() };
+    if (this.dusk.sitting) return { id: 'rise', x: 0, y: 0, z: 0, near: 0, label: 'Stand up', act: () => (this.dusk.sitting && this.dusk.sitting.t > 0.6 ? this.dusk.stop() : undefined) };
     if (boat.state.aboard && rod.busy) return rod.deed(this.angler, this.pools());
     if (boat.state.aboard && rod.out && Math.abs(boat.speed) < 1.2) {
       // The shore you look at comes before the water beside it.
@@ -730,6 +731,8 @@ export class Game {
     const up = homestead.wake === null;
     if (this.minds.talk) this.converse();
     if (this.fest.dance) this.tread();
+    // And while you sit, only getting up is for the hands.
+    if (this.dusk.sitting) for (const k of ['KeyB', 'KeyT', 'KeyH', 'KeyC', 'KeyF', 'KeyV', 'KeyL', 'KeyQ']) input.took(k);
     const riding = this.cycle.state.riding;
     this.sinceRide = riding ? this.sinceRide + dt : 0;
     if (input.took('KeyV') && up) this.whistle();
@@ -848,7 +851,8 @@ export class Game {
 
   /** Weather to see the sun go down in. */
   private get fair(): boolean {
-    return this.mood.air.rain < 0.15 && this.mood.air.thunder < 0.3;
+    const { rain, thunder, cover, mist } = this.mood.air;
+    return rain < 0.15 && thunder < 0.3 && cover < 0.78 && mist < 0.002;
   }
 
   /** Who has come to the bench with you: somebody you asked out, or else whoever stands nearest. */
@@ -883,12 +887,36 @@ export class Game {
   /** How far the picture has drawn back from your eyes to show who sits on the bench, 0 to 1. */
   private aback = 0;
 
+  /** Who sat here a moment ago, if anybody did. */
+  private sat: Sitting | null = null;
+
+  /** Both of you get up, and stand in front of the bench. */
+  private rise(who: Friend | null): void {
+    const { player: p, crew, guests, engine: { camera } } = this;
+    const turn = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+    this.flight = { x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw: turn.y, pitch: turn.x, t: 0 };
+    this.aback = 0;
+    const put = (b: Player, s: 1 | -1): void => {
+      const at = Dusk.side(s);
+      const [x, z] = [at.x + BENCH.look.x * 0.95, at.z + BENCH.look.z * 0.95];
+      b.put(x, this.ground.height(x, z), z);
+    };
+    const yaw = p.yaw;
+    put(p, 1);
+    p.yaw = yaw;
+    const mate = who === null ? null : isGuest(who) ? guests.people.find((g) => g.who === who) : crew.mate.who === who ? crew.mate : null;
+    if (!mate) return;
+    put(mate.body, -1);
+    mate.act = 'none';
+  }
+
   private evening(dt: number): void {
     const { dusk, minds } = this;
-    dusk.step(dt, this.fair);
+    dusk.step(dt, this.mood.air.rain < 0.3);
+    if (this.sat && !dusk.sitting) this.rise(this.sat.with);
+    this.sat = dusk.sitting;
     const t = dusk.sitting?.t ?? SITS;
     this.aback = clamp(this.aback + (t > 1.2 && t < SITS - 1.8 ? dt : -dt) / 1.7);
-    if (dusk.sitting) for (const k of ['KeyB', 'KeyT', 'KeyH', 'KeyC', 'KeyF', 'KeyV', 'KeyL', 'KeyQ']) this.input.took(k);
     if (dusk.speaks) minds.tell.unshift({ text: `${nameOf(dusk.speaks)}: “${minds.dusk(dusk.speaks)}”`, now: true });
     if (dusk.over?.with) minds.sunset(dusk.over.with);
   }
@@ -1014,7 +1042,7 @@ export class Game {
   /** Answers by keys, while a talk is on the screen. */
   private converse(): void {
     const { input, minds } = this;
-    for (let n = 0; n < 9; n++) if (input.took(`Digit${n + 1}`) && minds.talk) minds.choose(n);
+    for (let n = 0; n < 10; n++) if (input.took(`Digit${(n + 1) % 10}`) && minds.talk) minds.choose(n);
     const wheel = input.takeWheel();
     if (wheel) minds.next(Math.sign(wheel));
     if (input.took('KeyQ')) minds.next();
@@ -1032,7 +1060,7 @@ export class Game {
   /** You become the other one. */
   private trade(): void {
     const { crew, player: p } = this;
-    if (!crew.met || this.story.boat.state.aboard || this.cycle.state.riding || this.homestead.wake !== null) return;
+    if (!crew.met || this.dusk.sitting || this.story.boat.state.aboard || this.cycle.state.riding || this.homestead.wake !== null) return;
     this.homestead.pegging = this.homestead.planting = this.homestead.drawing = this.homestead.lights.placing = null;
     this.homestead.angling.away();
     this.flight = { x: p.x, y: p.eye, z: p.z, yaw: p.yaw, pitch: p.pitch, t: 0 };

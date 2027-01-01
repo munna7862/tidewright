@@ -156,7 +156,8 @@ export class Minds {
       const s = state?.friends[f];
       return [f, s ? { ...s, granted: [...s.granted], said: [...s.said] } : newMind()];
     })) as Record<Friend, MindState>;
-    for (const k of this.keys) this.hearts.notice(k);
+    // In a game from before, what he has shared with them already counts.
+    if (!state?.hearts) for (const k of this.keys) this.hearts.notice(k);
   }
 
   /** Null until they have looked about them for the first time, so that nobody takes what was there for news. */
@@ -171,7 +172,7 @@ export class Minds {
   remember(key: string, saw: readonly Friend[] = this.world.beside(), at = this.world.hours): void {
     if (this.keys.has(key)) return;
     this.keys.add(key);
-    this.hearts.notice(key);
+    if (this.world.you() === 'tam') this.hearts.notice(key);
     this.memories.push({ key, at, saw: [...saw] });
     // Small things are forgotten first, and the oldest of them before the rest.
     while (this.memories.length > MOST_MEMORIES) {
@@ -253,7 +254,7 @@ export class Minds {
 
   private risen(f: Friend, before: number): string {
     const now = level(this.friends[f].bond);
-    return now > level(before) ? ` You have become ${now === 2 ? 'close friends' : 'friends'}.` : '';
+    return !this.fond(f) && now > level(before) ? ` You have become ${now === 2 ? 'close friends' : 'friends'}.` : '';
   }
 
   /** What the journal says: wishes you have been told of. */
@@ -380,7 +381,7 @@ export class Minds {
     // What is said about a pair holds only while they are one, and the two of them have better things to say.
     if (kind === 'sweet') {
       const now = this.hearts.state.with;
-      return now !== null && what.startsWith(`${now}.`) && f !== now && f !== 'tam' && this.knows(f, m);
+      return this.world.you() === 'tam' && now !== null && what.startsWith(`${now}.`) && f !== now && f !== 'tam' && this.knows(f, m);
     }
     return !!this.words(f, m) && this.knows(f, m) && ((kind !== 'wish' && kind !== 'walk' && kind !== 'dance' && kind !== 'sunset') || what.startsWith(`${f}.`));
   }
@@ -395,8 +396,10 @@ export class Minds {
     const { talk } = this;
     if (!talk) return;
     talk.text = text;
+    const was = talk.choices[talk.pick]?.label;
     talk.choices = this.choices(talk.with);
-    talk.pick = Math.min(talk.pick, talk.choices.length - 1);
+    // The mark stays on the same answer, and goes to the first one when that is gone.
+    talk.pick = Math.max(0, talk.choices.findIndex((c) => c.label === was));
     this.turn++;
   }
 
@@ -411,6 +414,7 @@ export class Minds {
       mind.bond += 1;
     }
     this.talk = { with: f, text: '', choices: [], pick: 0 };
+    if (isWoman(f) && this.confess(f)) return;
     const news = this.memories.filter((m) => m.at >= 0 && this.world.hours - m.at < 40 && weight(m) >= 2 && !mind.said.includes(m.key) && this.speaks(f, m)).at(-1);
     const fits = this.turn % 2 ? this.world.line(f) : null;
     const fond = this.fond(f);
@@ -419,7 +423,6 @@ export class Minds {
       text = this.recall(f, news);
       this.mention(f, news);
     } else if (fresh && day > 0 && mind.bond > 2) text = `${this.one(`${f} again`, AGAIN[f])} ${text}`;
-    if (isWoman(f) && this.confess(f)) return;
     this.reply(text + (this.risen(f, before) ? ' I am glad we are friends.' : ''));
   }
 
@@ -515,7 +518,7 @@ export class Minds {
   sunset(f: Friend): void {
     const day = dayOf(this.world.hours);
     const before = this.friends[f].bond;
-    const key = `sunset:${f}.${day}`;
+    const key = `sunset:${f}.${day}${this.world.you() === 'juno' ? '.juno' : ''}`;
     if (this.keys.has(key)) return;
     this.friends[f].bond += 1.5;
     this.remember(key, [f]);
@@ -526,7 +529,7 @@ export class Minds {
 
   /** What is said on the bench while the light goes. */
   dusk(f: Friend): string {
-    if (f === 'tam') return TAM.sunset;
+    if (f === 'tam') return TAM.sunset[this.fond(f) ? 1 : 0];
     if (!isWoman(f)) return '';
     return NATURE[f].sunset[this.fond(f) || (this.courts(f) && this.hearts.sure(f) && this.hearts.free(f)) ? 1 : 0];
   }
@@ -551,24 +554,19 @@ export class Minds {
         hearts.daily(w, 0, day(), 1.5);
         this.reply(this.one(`${w} kind ${close}`, nature.kind[close ? 1 : 0]!));
       } });
-      if (world.has(nature.gift) > 0) list.push({ label: `Give ${nameOf(w)} ${counted(nature.gift, 1).replace(/^one/, 'a')}`, act: () => {
+      list.push({ label: `Give ${nameOf(w)} ${counted(nature.gift, 1).replace(/^one/, 'a')}`, act: () => {
         if (hearts.state.days[w][1] === day()) return this.reply(nature.enough);
-        if (world.has(nature.gift) < 1) return this.reply('Never mind. It is the thought that I am keeping.');
+        if (world.has(nature.gift) < 1) return this.reply(`You have no ${nature.gift} with you. But you thought of it, and I am keeping the thought.`);
         world.gain(nature.gift, -1);
         hearts.daily(w, 1, day(), 2);
         this.reply(nature.given);
       } });
     }
-    if (mine) {
-      list.push({ label: 'Hold her close', act: () => {
-        this.tell.push({ text: this.one(`${w} hug`, nature.hug), now: true });
-        this.close();
-      } });
-      list.push({ label: 'I think we should be friends again', act: () => {
-        hearts.part();
-        this.reply(nature.parting);
-      } });
-    } else list.push({ label: 'Will you walk out with me?', act: () => {
+    if (mine) list.push({ label: 'Hold her close', act: () => {
+      this.tell.push({ text: this.one(`${w} hug`, nature.hug), now: true });
+      this.close();
+    } });
+    else list.push({ label: 'Will you walk out with me?', act: () => {
       const answer = hearts.answer(w, day());
       if (answer === 'taken') return this.reply(nature.taken.replaceAll('{her}', nameOf(hearts.state.with!)));
       if (answer !== 'second') hearts.state.asked = { who: w, day: day() };
@@ -580,27 +578,48 @@ export class Minds {
       this.talk!.pick = 0;
       this.reply('Gladly. What is it?');
     } });
+    // Last of all, so that no other answer is ever in its place, and asked twice.
+    if (mine) list.push({ label: 'I think we should be friends again', act: () => {
+      const { talk } = this;
+      if (!talk) return;
+      talk.text = 'Do you mean that?';
+      talk.pick = 0;
+      talk.choices = [
+        { label: 'No. Forget that I said it', act: () => this.reply('Forgotten. Nearly.') },
+        { label: 'Yes. Let us be friends', act: () => {
+          hearts.part(day());
+          this.reply(nature.parting);
+        } },
+      ];
+    } });
     return list;
   }
+
+  private readonly waits = new Map<Woman, number>();
 
   /** She may be the first to say it. He can say yes, or that he would rather stay friends. */
   private confess(w: Woman): boolean {
     const { state } = this.hearts;
     const { talk } = this;
-    if (!talk || !this.courts(w) || state.with !== null || state.told.includes(w) || !state.been.includes(w) || state.warm[w] < NATURE[w].sure + 3) return false;
-    if (state.asked && state.asked.who !== w && dayOf(this.world.hours) - state.asked.day < 3) return false;
-    state.told.push(w);
+    const day = dayOf(this.world.hours);
+    if (!talk || !this.courts(w) || state.with !== null || state.told.includes(w) || state.warm[w] < NATURE[w].sure + 3 || this.hearts.answer(w, day) !== 'yes') return false;
+    // Left without an answer, she waits a day or two before she says it again.
+    if (day - (this.waits.get(w) ?? -9) < 2) return false;
+    this.waits.set(w, day);
     talk.text = NATURE[w].asks;
     talk.choices = [
       { label: 'Yes, with all my heart', act: () => {
+        state.told.push(w);
         this.together(w);
         talk.close = true;
         this.reply(this.one(`${w} love`, NATURE[w].love));
       } },
       { label: 'You are very dear to me, as a friend', act: () => {
+        state.told.push(w);
         state.warm[w] = Math.min(state.warm[w], NATURE[w].sure * 0.5);
         this.reply(NATURE[w].friends);
       } },
+      { label: 'Give me time to think', act: () => this.close() },
     ];
     return true;
   }

@@ -71,9 +71,9 @@ export class Dusk {
     const h = hours % 24;
     const now = h >= EVENING.from && h <= EVENING.to;
     const label = !now ? (h < EVENING.from && h > 4 ? 'A bench that looks west. Come back when the sun is low' : 'A bench that looks west. The sun has gone down')
-      : !fair ? 'A bench that looks west. There is no sun to see in this weather'
+      : !fair ? 'A bench that looks west. There is no sun to see tonight'
       : who ? `Sit down with ${who.name} and watch the sun go down` : 'Sit down and watch the sun go down';
-    return [{ id: 'dusk', x: BENCH.x, y: height + 0.5, z: BENCH.z, near: 3, label, mute: !now || !fair, act: () => (now && fair ? this.sit(who?.id ?? null, hours) : undefined) } as Deed];
+    return [{ id: 'dusk', x: BENCH.x, y: height + 0.5, z: BENCH.z, near: 3, aim: 0.72, label, mute: !now || !fair, last: !now || !fair, act: () => (now && fair ? this.sit(who?.id ?? null, hours) : undefined) } as Deed];
   }
 }
 
