@@ -12,6 +12,7 @@ import { FarmModel } from '../gfx/farmModel.ts';
 import { HomeModel } from '../gfx/homeModel.ts';
 import { LightModel } from '../gfx/lightModel.ts';
 import { BoatModel } from '../gfx/boatModel.ts';
+import { CycleModel } from '../gfx/cycleModel.ts';
 import { DialModel } from '../gfx/dialModel.ts';
 import { LockModel } from '../gfx/lockModel.ts';
 import { LANTERN, MillModel } from '../gfx/millModel.ts';
@@ -22,6 +23,7 @@ import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt, toStream } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
 import type { Cry } from './farm.ts';
+import { Cycle, PERCH, SADDLE, type Road } from './cycle.ts';
 import type { Noise } from './woods.ts';
 import { HOUSE, outward, roofed, within, type HomeState } from './homes.ts';
 import { Nap } from './nap.ts';
@@ -33,9 +35,9 @@ import { Herd } from '../gfx/beastModel.ts';
 import { Input } from './input.ts';
 import type { Waters } from './boat.ts';
 import { aboard, ADRIFT, canalWater, lockSolids, walkAlong } from './lock.ts';
-import { lightSolids } from './light.ts';
-import { goRound, millSolids } from './mill.ts';
-import { Crew, newCrew, type Who } from './crew.ts';
+import { insideTower, lightSolids } from './light.ts';
+import { goRound, insideMill, millSolids } from './mill.ts';
+import { Crew, NAMES, newCrew, type Who } from './crew.ts';
 import { EYE, type Footing, type Player } from './player.ts';
 import { Pacer, type Quality } from './quality.ts';
 import { storeSave, type Save } from './save.ts';
@@ -67,6 +69,9 @@ export class Game {
   readonly input: Input;
   readonly crew: Crew;
   readonly crewModel: CrewModel;
+  readonly cycle: Cycle;
+  private readonly cycleModel = new CycleModel();
+  private sinceRide = 0;
   readonly solids: Solids;
   readonly story: Story;
   readonly homestead: Homestead;
@@ -200,6 +205,14 @@ export class Game {
       push: (x, z, y, radius) => this.solids.push(...this.homestead.farm.push(x, z, y, radius), y, radius),
     };
     this.crew = new Crew(world, this.homestead, { x: save?.x ?? start.x, z: save?.z ?? start.z, yaw: save?.yaw ?? 0.62, ...(save?.y ? { y: save.y } : {}) }, save?.crew ?? newCrew());
+    const road: Road = {
+      ...world,
+      worn: (x, z) => Math.max(this.ground.mask(x, z, 0), this.solids.floor(x, z, 99) > this.ground.height(x, z) ? 1 : 0),
+      closed: (x, z) => insideMill(x, z) || insideTower(x, this.ground.height(x, z) + 0.5, z) || aboard(this.story.lock, x, z) || this.homestead.homes.some((h) => h.built > 0 && within(h, x, z, 0.15)),
+    };
+    this.cycle = new Cycle(road, save?.cycle);
+    this.engine.built.add(this.cycleModel.group);
+    this.engine.builtShadows.add(this.cycleModel.shadows);
     this.crewModel = new CrewModel();
     this.engine.built.add(this.crewModel.group);
     this.engine.builtShadows.add(this.crewModel.shadows);
@@ -248,7 +261,7 @@ export class Game {
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
       found: this.story.found, bag: this.story.bag, light: this.story.light.state,
       lock: this.story.lock.state, boat: this.story.boats[0]!.state, fleet: this.story.fleet, dial: this.story.dial.state, beam: this.story.beam,
-      homestead: this.homestead.state, crew: this.crew.state, kept: this.kept,
+      homestead: this.homestead.state, crew: this.crew.state, kept: this.kept, cycle: this.cycle.kept,
     };
   }
 
@@ -283,8 +296,9 @@ export class Game {
     if (!this.paused) {
       if (!this.nap) this.player.look(dx, dy);
       if (this.story.boat.state.aboard) this.sail(dt);
+      else if (this.cycle.state.riding) this.ride(dt);
       this.drift(dt);
-      if (!this.story.boat.state.aboard && !this.nap) {
+      if (!this.story.boat.state.aboard && !this.cycle.state.riding && !this.nap) {
         this.player.pace = this.hours < this.homestead.farm.fed ? 1.18 : 1;
         this.player.step(dt, this.input.steer());
       }
@@ -319,7 +333,7 @@ export class Game {
       }
       this.meddle(dt);
       const { boat } = this.story;
-      if (!this.nap) this.crew.step(dt, { hours: this.hours, water: (x, z) => this.waterAt(x, z), seat: boat.state.aboard ? boat.bench() : null, waters: this.casting });
+      if (!this.nap) this.crew.step(dt, { hours: this.hours, water: (x, z) => this.waterAt(x, z), seat: boat.state.aboard ? boat.bench() : this.cycle.state.riding ? this.cycle.perch() : null, cycle: this.cycle.state.riding ? this.cycle.state.yaw : null, waters: this.casting });
       this.angle(dt);
       this.homestead.step(dt, this.hours, [this.player, this.crew.mate.body], { rain: this.mood.air.rain, night: G.uNight.value });
       for (const n of this.homestead.launched.splice(0)) {
@@ -338,9 +352,10 @@ export class Game {
     this.homeModel.update(dt, this.homestead, this.engine, [this.player, this.crew.mate.body]);
     this.farmModel.update(dt, this.homestead, this.engine.camera);
     this.fleet();
+    this.cycleModel.update(dt, this.cycle, this.engine.camera.position);
     const { boat, boats } = this.story;
     if (this.abed) this.crewModel.sleep(dt, this.abed);
-    else this.crewModel.update(dt, this.crew, this.engine.camera.position, this.crew.sailing ? { pose: this.boatModels[boats.indexOf(boat)]!.pose, bench: boat.make.bench } : null);
+    else this.crewModel.update(dt, this.crew, this.engine.camera.position, this.crew.riding ? { pose: this.cycleModel.pose, bench: PERCH, yaw: 0 } : this.crew.sailing ? { pose: this.boatModels[boats.indexOf(boat)]!.pose, bench: boat.make.bench } : null);
     this.rodModel.update(dt, this.homestead.angling, this.engine.camera, this.crew, this.crewModel);
     this.lockModel.update(this.story.lock, this.story.found, this.time);
     this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);
@@ -416,6 +431,59 @@ export class Game {
     p.grounded = p.swimming = false;
   }
 
+  /** Where the cycle is, for a picture of somebody on it. */
+  get cyclePose(): THREE.Matrix4 {
+    return this.cycleModel.pose;
+  }
+
+  /** You sit on the saddle, and the cycle carries you. */
+  private ride(dt: number): void {
+    const { cycle, player: p } = this;
+    const before = cycle.state.yaw;
+    const from = { x: cycle.state.x, z: cycle.state.z };
+    cycle.step(dt, this.input.steer());
+    p.yaw = wrapAngle(p.yaw + wrapAngle(cycle.state.yaw - before));
+    if (cycle.bump > 2.5) this.sound?.knock();
+    [p.x, p.y, p.z] = [cycle.state.x, cycle.y, cycle.state.z];
+    [p.vx, p.vy, p.vz] = dt > 0 ? [(p.x - from.x) / dt, 0, (p.z - from.z) / dt] : [0, 0, 0];
+    p.eye += (p.y + SADDLE.eye - p.eye) * (1 - Math.exp(-14 * dt));
+    p.grounded = true;
+    p.swimming = false;
+    this.sound?.wheels(cycle.rolled, cycle.coasting > 0.1);
+  }
+
+  /** Onto the cycle, or off it again. */
+  private mount(on: boolean): void {
+    const { cycle, player: p, homestead } = this;
+    cycle.stop();
+    cycle.state.riding = on;
+    if (on) {
+      if (!cycle.state.known) this.story.tell.push({ text: 'Forward pedals and back brakes, left and right steer, and running makes you stand on the pedals. There is a seat behind for two. V whistles for it, wherever you left it.' });
+      cycle.state.known = true;
+      homestead.pegging = homestead.planting = null;
+      homestead.angling.away();
+      p.yaw = cycle.state.yaw;
+      p.pitch = -0.16;
+      [p.x, p.y, p.z] = [cycle.state.x, cycle.y, cycle.state.z];
+      return;
+    }
+    const to = cycle.aside();
+    p.put(to.x, to.y, to.z);
+  }
+
+  /** A bell while you ride, a whistle when you do not. */
+  private whistle(): void {
+    const { cycle, player: p, crew } = this;
+    const say = (text: string): void => void this.story.tell.push({ text });
+    if (cycle.state.riding) return this.sound?.bell();
+    if (!cycle.state.known) return say('Nothing comes to your whistle yet. There is an old cycle beside the path at Landing Bay.');
+    if (Math.hypot(cycle.state.x - p.x, cycle.state.z - p.z) < 7) return say('The cycle is right here.');
+    if (this.story.boat.state.aboard || p.swimming || !p.grounded) return say('Not out here. Whistle for the cycle on dry land.');
+    if (!cycle.fetch({ x: p.x, y: p.y, z: p.z, yaw: p.yaw })) return say('There is no room for the cycle here. Try somewhere more open.');
+    this.sound?.bell();
+    if (!crew.brought()) say('You whistle, and there the cycle stands, as if it had followed you.');
+  }
+
   /** The way out of the boat, if there is one just here. */
   private leave(): Deed {
     const { boat } = this.story;
@@ -477,13 +545,16 @@ export class Game {
       const deed = Math.abs(boat.speed) < 2.6 ? this.leave() : null;
       return deed && (deed.label === 'Step ashore' || Math.abs(boat.speed) < 0.25) ? deed : null;
     }
+    const { cycle } = this;
+    if (cycle.state.riding) return Math.abs(cycle.speed) < 1.2 && this.sinceRide > 0.5 ? { id: 'off', x: 0, y: 0, z: 0, near: 0, label: 'Get off the cycle', act: () => this.mount(false) } : null;
     const eye = this.engine.camera.position;
     const look = new THREE.Vector3(0, 0, -1).applyQuaternion(this.engine.camera.quaternion);
     if (this.homestead.pegging) return this.homestead.pegDeed;
     if (this.homestead.planting) return this.homestead.seedDeed;
     const { x, z } = this.player;
     if (rod.busy) return rod.deed(this.angler, this.pools());
-    const here = pickDeed([...this.story.deeds(), ...this.homestead.deeds(x, z), ...(this.sinceWork < 1.2 ? [] : this.crew.deeds())], eye, look, (x, z) => this.ground.height(x, z), this.grip);
+    const saddle: Deed = { id: 'cycle', x: cycle.state.x, y: cycle.y + 0.8, z: cycle.state.z, near: 2.4, aim: 0.7, label: this.crew.met && this.crew.order === 'along' ? `Ride the cycle with ${NAMES[this.crew.mate.who]}` : 'Ride the cycle', act: () => this.mount(true) };
+    const here = pickDeed([...(this.player.swimming ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z), ...(this.sinceWork < 1.2 ? [] : this.crew.deeds())], eye, look, (x, z) => this.ground.height(x, z), this.grip);
     // A rod in the hands wants water, unless you look straight at something to do.
     if (!rod.out || this.player.swimming || this.crew.home()) return here;
     if (here && !here.last && here.id !== this.grip) {
@@ -541,8 +612,11 @@ export class Game {
     const { homestead } = this;
     // Keys wait while you sleep.
     const up = homestead.wake === null;
-    if (input.took('KeyB') && !story.boat.state.aboard && up) homestead.peg();
-    if (input.took('KeyF') && !homestead.pegging && up) {
+    const riding = this.cycle.state.riding;
+    this.sinceRide = riding ? this.sinceRide + dt : 0;
+    if (input.took('KeyV') && up) this.whistle();
+    if (input.took('KeyB') && !story.boat.state.aboard && !riding && up) homestead.peg();
+    if (input.took('KeyF') && !homestead.pegging && !riding && up) {
       if (this.player.swimming) homestead.angling.tell.push({ text: 'Not while you swim. Find somewhere to stand.' });
       else {
         homestead.planting = null;
@@ -550,7 +624,7 @@ export class Game {
       }
       this.sound?.knock();
     }
-    if (input.took('KeyT') && !story.boat.state.aboard && !this.player.swimming && up) {
+    if (input.took('KeyT') && !story.boat.state.aboard && !riding && !this.player.swimming && up) {
       homestead.seed();
       this.sound?.knock();
     }
@@ -604,7 +678,7 @@ export class Game {
   /** You become the other one. */
   private trade(): void {
     const { crew, player: p } = this;
-    if (!crew.met || this.story.boat.state.aboard || this.homestead.wake !== null) return;
+    if (!crew.met || this.story.boat.state.aboard || this.cycle.state.riding || this.homestead.wake !== null) return;
     this.homestead.pegging = this.homestead.planting = null;
     this.homestead.angling.away();
     this.flight = { x: p.x, y: p.eye, z: p.z, yaw: p.yaw, pitch: p.pitch, t: 0 };
@@ -696,19 +770,24 @@ export class Game {
 
   placeCamera(): void {
     const p = this.player;
-    const sway = p.grounded ? Math.min(1, Math.hypot(p.vx, p.vz) / 3) : 0;
+    const { riding } = this.cycle.state;
+    const sway = p.grounded && !riding ? Math.min(1, Math.hypot(p.vx, p.vz) / 3) : 0;
     const beat = (p.stride / 0.78) * Math.PI;
     const cam = this.engine.camera;
     // A wave may roll over your head, but the view stays above it.
     const eye = Math.max(p.eye, this.waterAt(p.x, p.z) + 0.2);
     cam.position.set(p.x, eye + Math.abs(Math.sin(beat)) * 0.045 * sway, p.z);
+    if (riding) {
+      const back = this.cycle.out(0, SADDLE.back);
+      cam.position.set(back.x, eye, back.z);
+    }
     // The boat leans further than your head does.
     const { boat } = this.story;
     const facing = Math.PI / 2 + p.yaw + boat.state.turn;
     const lean = boat.state.aboard ? 0.45 : 0;
     const nod = lean * (boat.pitch * Math.cos(facing) + boat.roll * Math.sin(facing));
     const tilt = lean * (boat.pitch * Math.sin(facing) - boat.roll * Math.cos(facing));
-    cam.rotation.set(p.pitch + nod, p.yaw, Math.sin(beat) * 0.0022 * sway + tilt, 'YXZ');
+    cam.rotation.set(p.pitch + nod, p.yaw, Math.sin(beat) * 0.0022 * sway + tilt + (riding ? this.cycle.lean * 0.5 : 0), 'YXZ');
     if (this.abed) {
       // From beside the fire.
       const { home } = this.abed;

@@ -5,6 +5,7 @@ import { newDial, REACH, type DialState } from './dial.ts';
 import { BUILT_BOATS, newBoat, type BoatState, type BuiltBoat } from './boat.ts';
 import { MOORED, newLock, type LockState } from './lock.ts';
 import { newCrew, type CrewState } from './crew.ts';
+import { newCycle, type CycleState } from './cycle.ts';
 import { FISH, FISH_KINDS, type AnglingState } from './angling.ts';
 import { CROP_KINDS, BEDS, DISHES, emptyLarder, WATERING, type Crop, type FarmState } from './farm.ts';
 import { KINDS, plan, PLANS, type HomeState } from './homes.ts';
@@ -43,6 +44,7 @@ export interface Save {
   /** Ground that was built on or planted before the streams came, which they leave alone. */
   kept: Spot[];
   crew: CrewState;
+  cycle: CycleState;
 }
 
 export const THINGS = ['oil', 'panel', 'windlass'] as const;
@@ -138,6 +140,13 @@ function readCrew(v: unknown): CrewState {
   };
 }
 
+function readCycle(v: unknown, aboard: boolean): CycleState {
+  const c = record(v);
+  const [x, z] = [number(c.x, -HALF, HALF, NaN), number(c.z, -HALF, HALF, NaN)];
+  if (Number.isNaN(x + z)) return newCycle();
+  return { x, z, y: typeof c.y === 'number' && Math.abs(c.y) < 500 ? c.y : null, yaw: number(c.yaw, -10, 10, 0), known: c.known === true, riding: c.riding === true && !aboard };
+}
+
 /** What stood on the island before there were streams. */
 function readKept(v: unknown, home: HomesteadState): Spot[] {
   if (Array.isArray(v)) {
@@ -206,6 +215,7 @@ export function readSave(text: string | null): Save | null {
     homestead,
     kept: readKept(raw.kept, homestead),
     crew: readCrew(raw.crew),
+    cycle: readCycle(raw.cycle, (afloat && b.aboard === true) || fleet.some((p) => p.aboard)),
     dial: { hand: number(d.hand, -REACH, REACH, newDial().hand), mended: d.mended === true },
     boat: afloat ? { x: b.x!, z: b.z!, turn: b.turn!, aboard: b.aboard === true && mine === 0, known: b.known === true } : newBoat(),
     fleet: { boats: fleet, mine },

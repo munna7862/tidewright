@@ -2,6 +2,10 @@ import type { Shot } from '../src/main.ts';
 
 /** Places and hours worth looking at after every change to the picture. */
 export const VIEWS: Record<string, Shot> = {
+  'cycle': { x: 42.2, z: 662.4, at: [44.6, 4.1, 660.4], up: 1.5, hours: 9.5, cycle: { x: 44.6, z: 660.4, yaw: 1.1 } },
+  'cycle-side': { x: -20.4, z: 627.2, at: [-22, 3.2, 629.6], up: 1.1, hours: 9.5, cycle: { x: -22, z: 629.6, yaw: 1.1, riding: true, rolled: 1.3 }, people: [{ who: 'juno', x: 0, z: 0, yaw: 0, doing: { act: 'ride' }, cycle: true }] },
+  'cycle-ride': { x: -95, z: 590, hours: 9.5, yaw: 1.2, ride: true, cycle: { x: -95, z: 590, yaw: 1.2, riding: true, speed: 6, side: 0.3, rolled: 2 } },
+  'wreck-site': { x: 300, z: 700, at: [335, 1, 735], up: 2.5, hours: 10 },
   'start': { x: 40, z: 672, yaw: 0.62, hours: 8.4 },
   'palms': { x: 52, z: 668, at: [58, 7, 645], up: 1.7, hours: 9.5 },
   'palm-near': { x: 60, z: 643, at: [66, 6.5, 640], up: 1.7, hours: 9.5 },

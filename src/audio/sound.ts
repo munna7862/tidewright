@@ -238,6 +238,33 @@ export class Sound {
     s.stop(at + fade * 7 + 0.05);
   }
 
+  private ticked = 0;
+  /** Wheels: the freewheel ticks while you coast, and a stone goes ping now and then. */
+  wheels(rolled: number, coasting: boolean): void {
+    const now = this.ctx.currentTime;
+    const n = Math.floor(rolled / 0.34);
+    if (n === this.ticked) return;
+    this.ticked = n;
+    if (coasting) this.burst(now, this.pink, 'bandpass', 3800, 6, 0.16, 0.006, 0, this.inside);
+    else if (n % 3 === 0) this.burst(now, this.pink, 'bandpass', this.between(900, 1700), 2, 0.07, 0.02, 0, this.inside);
+  }
+
+  /** Two strokes of a bicycle bell. */
+  bell(): void {
+    const now = this.ctx.currentTime;
+    for (const at of [0, 0.17]) for (const [hz, loud] of [[2090, 0.05], [3340, 0.028], [5230, 0.012]] as const) {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.frequency.value = hz;
+      g.gain.setValueAtTime(0, now + at);
+      g.gain.linearRampToValueAtTime(loud, now + at + 0.003);
+      g.gain.setTargetAtTime(0, now + at + 0.003, 0.16);
+      o.connect(g).connect(this.inside);
+      o.start(now + at);
+      o.stop(now + at + 1.3);
+    }
+  }
+
   private creatures(now: number, h: Heard): void {
     const out = this.outside;
     if (now > this.nextBird) {

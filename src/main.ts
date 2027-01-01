@@ -8,6 +8,7 @@ import { SEEDS, tilled, type Tilled } from './game/farm.ts';
 import { survey, type HomeState } from './game/homes.ts';
 import { newBoat, type BuiltBoat } from './game/boat.ts';
 import { newLock, type LockState } from './game/lock.ts';
+import { PERCH, SADDLE } from './game/cycle.ts';
 import { newLight } from './game/light.ts';
 import { isQuality, QUALITY, type QualityName } from './game/quality.ts';
 import { dropSave, loadSave } from './game/save.ts';
@@ -51,6 +52,10 @@ export interface Shot {
   moored?: readonly { x: number; z: number; turn: number; kind: BuiltBoat }[];
   /** How hard the water runs through its sluices. */
   rush?: number;
+  /** Seen from the saddle. */
+  ride?: boolean;
+  /** Where the cycle is, and whether somebody rides it. */
+  cycle?: { x: number; z: number; yaw: number; speed?: number; side?: number; riding?: boolean; rolled?: number };
   weather?: WeatherName;
   /** Trees within so many metres of a spot are down, and logs lie beside them. */
   felled?: readonly [number, number, number];
@@ -59,7 +64,7 @@ export interface Shot {
   /** The axe is in your hands, this far through a stroke. */
   chopping?: number;
   /** People to look at: who, where, which way they face, and what they do. */
-  people?: readonly { who: Who; x: number; z: number; y?: number; yaw: number; doing?: Partial<Doing> }[];
+  people?: readonly { who: Who; x: number; z: number; y?: number; yaw: number; doing?: Partial<Doing>; /** Sits on the back of the cycle. */ cycle?: boolean }[];
   /** A house: where, its turn, and how many pieces stand. With `pegs` it is only being thought of; `toil` is work done on the next piece. */
   house?: { x: number; z: number; turn: number; built: number; pegs?: boolean; toil?: number };
   /** Gardens and yards: how far along the beds are, and whether the goat and the cat are there. */
@@ -138,7 +143,7 @@ async function main(): Promise<void> {
 
   const touched = byTouch();
   const keys = touched ? 'Your left thumb walks, and runs if it slides far. Your right thumb looks around. Tap the words that appear to do things.'
-    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, F takes out your fishing rod, T your seedlings, Q turns or changes what is in your hands, C changes to your companion, Tab opens your map and journal.';
+    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, F takes out your fishing rod, T your seedlings, V whistles for your cycle, Q turns or changes what is in your hands, C changes to your companion, Tab opens your map and journal.';
   note.textContent = keys;
   if (save) {
     begin.textContent = 'Go on';
@@ -184,12 +189,12 @@ async function main(): Promise<void> {
       return;
     }
     const { player, story } = game;
-    chart.draw(player.x, player.z, player.yaw, story.places, story.boats.map((b) => b.state), game.homestead.all, game.crew.met ? { ...game.crew.mate.body, name: NAMES[game.crew.mate.who] } : null);
+    chart.draw(player.x, player.z, player.yaw, story.places, story.boats.map((b) => b.state), game.homestead.all, game.crew.met ? { ...game.crew.mate.body, name: NAMES[game.crew.mate.who] } : null, game.cycle.state.riding ? null : game.cycle.state);
     $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours, !story.dial.state.mended)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
     const { crew } = game;
     const mate = NAMES[crew.mate.who];
     const beside = !crew.met ? `${mate} is waving at you, close by.` : crew.order === 'stay' ? (crew.site ? `${mate} stays and works here.` : `${mate} waits where you asked.`) : `${mate} comes along with you, and works on whatever you have begun.`;
-    $('aim').replaceChildren(...[...story.aims, ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: plain(line) })));
+    $('aim').replaceChildren(...[...story.aims, game.cycle.state.known ? 'The cycle carries two. V whistles for it, wherever you left it.' : 'An old cycle with a second seat stands beside the path at Landing Bay.', ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: plain(line) })));
     const load = [
       ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(' and ')} teeth`] : []),
       ...(story.bag.includes('oil') ? ['a can of lamp oil'] : []),
@@ -239,14 +244,20 @@ async function main(): Promise<void> {
     game.input.asKey($('t-swap'), 'KeyC');
     game.input.asKey($('t-rod'), 'KeyF');
     game.input.asKey($('t-plant'), 'KeyT');
+    game.input.asKey($('t-cycle'), 'KeyV');
     setInterval(() => {
       const { pegging, axe } = game.homestead;
-      $('t-build').hidden = !axe;
-      $('t-swap').hidden = !game.crew.met || !!pegging || game.story.boat.state.aboard;
+      const { cycle, player } = game;
+      const { riding, known } = cycle.state;
+      $('t-cycle').hidden = !known || !!pegging || (!riding && (game.story.boat.state.aboard || Math.hypot(cycle.state.x - player.x, cycle.state.z - player.z) < 7));
+      $('t-cycle').textContent = riding ? 'Bell' : 'Cycle';
+      $('t-jump').hidden = riding;
+      $('t-build').hidden = !axe || riding;
+      $('t-swap').hidden = !game.crew.met || !!pegging || riding || game.story.boat.state.aboard;
       const { planting, grove } = game.homestead;
-      $('t-plant').hidden = (!grove.count && !planting) || !!pegging || game.story.boat.state.aboard;
+      $('t-plant').hidden = (!grove.count && !planting) || !!pegging || riding || game.story.boat.state.aboard;
       $('t-plant').textContent = planting ? 'Put away' : 'Plant';
-      $('t-rod').hidden = !game.homestead.angling.rods || !!pegging;
+      $('t-rod').hidden = !game.homestead.angling.rods || !!pegging || riding;
       $('t-rod').textContent = game.homestead.angling.out ? 'Rod away' : 'Fish';
       $('t-swap').textContent = `Be ${NAMES[game.crew.mate.who]}`;
       $('t-build').textContent = !pegging ? 'Build' : game.homestead.following ? 'Next' : 'Put away';
@@ -359,6 +370,14 @@ async function main(): Promise<void> {
     game.mood.wet = s.weather === 'rain' || s.weather === 'storm' ? 1 : 0;
     game.story.lock.sea = heavens(s.hours).sea;
     game.story.lock.rush = s.rush ?? 0;
+    if (s.cycle) {
+      const { speed = 0, side = 0, riding = false, rolled = 0, ...at } = s.cycle;
+      Object.assign(game.cycle.state, at);
+      game.cycle.y = game.ground.height(at.x, at.z);
+      game.cycle.step(0.0001, { forward: 0, side: 0, run: false, jump: false });
+      Object.assign(game.cycle, { rolled, pedalled: rolled / 4, bars: side, lean: side * 0.2, speed });
+      game.cycle.state.riding = riding;
+    }
     const { woods } = game.homestead;
     if (s.felled) {
       const [x, z, r] = s.felled;
@@ -422,11 +441,17 @@ async function main(): Promise<void> {
     cam.updateProjectionMatrix();
     if (s.at) cam.lookAt(...s.at);
     else cam.rotation.set(s.pitch ?? 0, s.yaw ?? 0, 0, 'YXZ');
+    if (s.ride) {
+      const back = game.cycle.out(0, SADDLE.back);
+      cam.position.set(back.x, game.cycle.y + SADDLE.eye, back.z);
+      cam.rotation.set(s.pitch ?? -0.16, s.yaw ?? 0, 0, 'YXZ');
+    }
     for (const both of sitters) for (const f of Object.values(both)) f.hide();
     s.people?.forEach((p, i) => {
       const f = (sitters[i] ??= { juno: new Figure('juno'), tam: new Figure('tam') })[p.who];
       game.engine.built.add(f.mesh);
       game.engine.builtShadows.add(f.shadow);
+      if (p.cycle) return f.stand(0, PERCH.x, PERCH.y, PERCH.z, 0, { ...IDLE, ...p.doing }, game.cyclePose);
       f.stand(0, p.x, p.y ?? game.ground.height(p.x, p.z), p.z, p.yaw, { ...IDLE, ...p.doing });
     });
     if (s.rod) {

@@ -463,6 +463,14 @@ function strike(d: Doing, time: number): Pose {
     p.legL = [1.42, 0.12, 1.3, 0];
     p.armR = [0.5, 0.12, -0.3, 0.75];
     p.armL = [0.5, 0.12, -0.3, 0.75];
+  } else if (d.act === 'ride') {
+    // Behind somebody on a cycle: feet on the pegs, hands on the rail of the saddle in front.
+    p.hips = [-0.06, 0, 0];
+    p.chest = [-0.1 + breath * 0.012, 0, 0];
+    p.legR = [1.22, 0.2, 1.3, 0.1];
+    p.legL = [1.22, 0.2, 1.3, 0.1];
+    p.armR = [0.72, 0.1, -0.12, 0.5];
+    p.armL = [0.72, 0.1, -0.12, 0.5];
   } else if (d.act === 'fish') {
     // Both hands on the rod, and the weight shifting now and then.
     const s = Math.sin(t * Math.PI * 2);
@@ -601,7 +609,7 @@ export class Figure {
     // The lower foot stands on the ground, whatever the legs do.
     let low = Infinity;
     if (doing.asleep) low = 0;
-    else if (doing.act === 'sit') low = JOINTS[HIPS]![1] - 0.09;
+    else if (doing.act === 'sit' || doing.act === 'ride') low = JOINTS[HIPS]![1] - 0.09;
     else for (const [a, s] of [[FOOT_R, 1], [FOOT_L, -1]] as const) {
       for (const z of [0.07, -0.18]) low = Math.min(low, new THREE.Vector3(s * HIP.x, 0, z).applyMatrix4(out[a]!).y);
     }

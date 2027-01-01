@@ -15,7 +15,7 @@ export type Who = 'juno' | 'tam';
 export const NAMES: Record<Who, string> = { juno: 'Juno', tam: 'Tam' };
 export const other = (who: Who): Who => (who === 'juno' ? 'tam' : 'juno');
 
-export type Act = 'none' | 'chop' | 'hammer' | 'pull' | 'lift' | 'twist' | 'measure' | 'sit' | 'wave' | 'talk' | 'sow' | 'water' | 'milk' | 'fish';
+export type Act = 'none' | 'chop' | 'hammer' | 'pull' | 'lift' | 'twist' | 'measure' | 'sit' | 'wave' | 'talk' | 'sow' | 'water' | 'milk' | 'fish' | 'ride';
 
 export interface CrewState {
   /** Whose eyes you look through. */
@@ -59,8 +59,10 @@ export interface Around {
   hours: number;
   /** Where the waves stand, or -Infinity on dry land. */
   water(x: number, z: number): number;
-  /** The seat in the bow, while you sail together. */
+  /** The seat in the bow while you sail together, or the one behind you on the cycle. */
   seat: { x: number; y: number; z: number } | null;
+  /** That seat is on the cycle, and which way it points. */
+  cycle?: number | null;
   /** While you fish: whether somebody standing there could cast. */
   waters?: ((a: Angler) => boolean) | null;
 }
@@ -74,7 +76,7 @@ const PACE = 0.75;
 /** Seconds that a remark may wait for its turn. */
 const LATE = 6;
 /** What is said about something that happened, and can wait until other words have been read. */
-const NEWS: ReadonlySet<string> = new Set(['hello', 'hello_axe', 'done', 'boat', 'first_fish', 'fence', 'hull', 'morning', 'evening']);
+const NEWS: ReadonlySet<string> = new Set(['hello', 'hello_axe', 'done', 'boat', 'ride', 'first_fish', 'fence', 'hull', 'morning', 'evening']);
 /** How near a companion walks past you. */
 const ROOM = 0.85;
 
@@ -100,6 +102,8 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     fence: ['That will keep the sheep out. Mostly.', 'A good fence. I measured the gaps.'],
     hull: ['Measured twice. She will not leak. Much.', 'A plank here, a plank there. She is getting a shape.', 'I want the seat at the front.'],
     boat: ['Room for two. I will watch the bow.'],
+    ride: ['Mind the sheep. And the trees. And the sea.', 'I measured. Two fit exactly.', 'You steer. I will say when to brake.'],
+    fetch: ['You left this behind, so I wheeled it along.'],
     fish: ['Measured. Longer than yours.', 'Got one! Quiet now, there are more.', 'Into the basket with you.', 'I will not tell you what I use for bait.'],
     line: ['Room for a second line?', 'Hush. They can hear you thinking.'],
     first_fish: ['Now that is a fish. Let me get the rule.'],
@@ -131,6 +135,8 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     fence: ['Solid. I leaned on it.'],
     hull: ['Tight as a drum.', 'She will float. Wood does.'],
     boat: ['I will sit still, I promise.'],
+    ride: ['Hold tight? I am holding very tight.', 'This seat was made for somebody smaller.', 'Uphill I could walk beside you.'],
+    fetch: ['Forgot something? Here you go.'],
     fish: ['Supper.', 'One more for the pan.', 'Nearly had my hat off.'],
     line: ['I will take this side.', 'Good spot. Quiet.'],
     first_fish: ['Well held. That one had opinions.'],
@@ -164,8 +170,10 @@ export class Crew {
   private way = { to: '', best: Infinity, since: 0, round: 0, tries: 0, bend: 0, look: 0 };
   private moving = false;
   private waving = 0;
-  /** Both of you sit in the boat. */
+  /** Both of you sit in the boat, or on the cycle. */
   sailing = false;
+  /** On the cycle, of the two. */
+  riding = false;
   private lost = 0;
   /** Trees that could not be reached, for a while. */
   private readonly shunned = new Map<number | Pile, number>();
@@ -293,6 +301,16 @@ export class Crew {
   private walled(x: number, z: number): boolean {
     const y = this.you.body;
     return this.stead.homes.some((h) => h.built >= HAS.front && within(h, x, z) !== within(h, y.x, y.z));
+  }
+
+  /** The cycle has been brought to you, by whoever is with you. */
+  brought(): boolean {
+    const { you: { body: y }, mate: { body: b } } = this;
+    if (!this.met || this.order !== 'along' || Math.hypot(y.x - b.x, y.z - b.z) > 26) return false;
+    this.quiet = 0;
+    this.said.delete('fetch');
+    this.say('fetch', 8);
+    return true;
   }
 
   private greet(): void {
@@ -457,16 +475,19 @@ export class Crew {
     const { you, mate } = this;
     this.waters = around.waters ?? null;
     if (around.seat) {
-      if (!this.sailing && this.order === 'along' && this.met && Math.hypot(mate.body.x - you.body.x, mate.body.z - you.body.z) < 30) {
+      // A boat waits for a companion, and onto a cycle you climb from right beside it.
+      const reach = around.cycle == null ? 30 : Math.hypot(you.body.vx, you.body.vz) < 2.5 ? 6.5 : 0;
+      if (!this.sailing && this.order === 'along' && this.met && Math.hypot(mate.body.x - you.body.x, mate.body.z - you.body.z) < reach) {
         this.sailing = true;
+        this.riding = around.cycle != null;
         this.forget();
         if (mate.logs) this.stead.gain('wood', mate.logs);
         mate.logs = 0;
-        this.say('boat');
+        this.say(this.riding ? 'ride' : 'boat');
       }
     } else if (this.sailing) {
       // Ashore again, a step behind you.
-      this.sailing = false;
+      this.sailing = this.riding = false;
       const p = this.near(you.body.x, you.body.z, you.body.yaw + Math.PI, you.body.y);
       mate.body.put(p.x, this.world.height(p.x, p.z, you.body.y + 1), p.z);
     }
@@ -474,7 +495,8 @@ export class Crew {
       const b = mate.body;
       [b.x, b.y, b.z] = [around.seat.x, around.seat.y, around.seat.z];
       b.vx = b.vy = b.vz = 0;
-      mate.act = 'sit';
+      if (around.cycle != null) b.yaw = around.cycle;
+      mate.act = around.cycle != null ? 'ride' : 'sit';
       return;
     }
     if (!this.met) return this.wait(dt);

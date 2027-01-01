@@ -70,7 +70,7 @@ export class Chart {
 
   /** Draws the chart with the places you know and an arrow where you stand. */
   draw(x: number, z: number, yaw: number, known: ReadonlySet<string>, boats: readonly { x: number; z: number; aboard: boolean }[],
-    homes: readonly { x: number; z: number; built: number; kind?: string; turn?: number }[] = [], mate: { x: number; z: number; name: string } | null = null): void {
+    homes: readonly { x: number; z: number; built: number; kind?: string; turn?: number }[] = [], mate: { x: number; z: number; name: string } | null = null, cycle: { x: number; z: number } | null = null): void {
     this.chart ??= drawChart(this.ground);
     const c = this.canvas.getContext('2d')!;
     c.drawImage(this.chart, 0, 0);
@@ -148,6 +148,23 @@ export class Chart {
       c.closePath();
       c.stroke();
       c.fill();
+    }
+    if (cycle) {
+      const [cx, cz] = [at(cycle.x), at(cycle.z)];
+      for (const [w, ink] of [[4.5, '#f4ead2'], [1.6, '#1f4a52']] as const) {
+        c.strokeStyle = ink;
+        c.lineWidth = w;
+        c.beginPath();
+        for (const s of [-5, 5]) {
+          c.moveTo(cx + s + 3.6, cz);
+          c.arc(cx + s, cz, 3.6, 0, 7);
+        }
+        c.moveTo(cx - 5, cz);
+        c.lineTo(cx - 2.5, cz - 5);
+        c.lineTo(cx + 2.5, cz - 5);
+        c.lineTo(cx + 5, cz);
+        c.stroke();
+      }
     }
     if (mate) {
       c.fillStyle = '#c98a1c';

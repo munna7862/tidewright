@@ -86,8 +86,8 @@ export class CrewModel {
     this.quilts.forEach((q, i) => q.put(i === who.length - 1 ? house : null));
   }
 
-  /** `boat` is where the boat lies, if the two of you sail. */
-  update(dt: number, crew: Crew, eye: THREE.Vector3, boat: { pose: THREE.Matrix4; bench: Make['bench'] } | null): void {
+  /** `boat` is where the boat or the cycle is, if the two of you sit on one. */
+  update(dt: number, crew: Crew, eye: THREE.Vector3, boat: { pose: THREE.Matrix4; bench: Pick<Make['bench'], 'x' | 'y' | 'z'>; yaw?: number } | null): void {
     for (const q of this.quilts) q.put(null);
     const { mate, you } = crew;
     this.figures[you.who].hide();
@@ -105,7 +105,7 @@ export class CrewModel {
     const doing: Doing = {
       ...IDLE, stride: b.stride, speed: this.speed, act: mate.act, phase: mate.phase, carry: mate.logs > 0, swimming: b.swimming, look: this.glance(mate, eye),
     };
-    if (boat) f.stand(dt, boat.bench.x, boat.bench.y, boat.bench.z, -Math.PI / 2, doing, boat.pose);
+    if (boat) f.stand(dt, boat.bench.x, boat.bench.y, boat.bench.z, boat.yaw ?? -Math.PI / 2, doing, boat.pose);
     else f.stand(dt, b.x, b.y + (mate.act === 'sit' ? HOUSE.stool.tall : 0), b.z, b.yaw, doing);
     const near = Math.hypot(b.x - eye.x, b.z - eye.z) < 120;
     const act = near ? mate.act : 'none';
@@ -128,7 +128,7 @@ export class CrewModel {
 
   /** People look at whoever is close, as far as a neck goes. */
   private glance(p: Person, eye: THREE.Vector3): [number, number] {
-    if (p.act !== 'none' && p.act !== 'wave' && p.act !== 'talk' && p.act !== 'sit') return [0, 0];
+    if (p.act !== 'none' && p.act !== 'wave' && p.act !== 'talk' && p.act !== 'sit' && p.act !== 'ride') return [0, 0];
     const b = p.body;
     const [dx, dy, dz] = [eye.x - b.x, eye.y - b.y - 1.55, eye.z - b.z];
     const far = Math.hypot(dx, dz);
