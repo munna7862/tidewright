@@ -32,6 +32,12 @@ export interface LightsAround {
   room(x: number, y: number, z: number): Room | null;
   /** Why nothing may stand here, steps and gates above all. */
   kept(x: number, z: number): string | null;
+  /** Something that a lantern can hang on, and not a bed or a fence: a wall or a tree between these two spots. */
+  hook(x: number, z: number, y: number, behind: { x: number; z: number }): boolean;
+  /** Whether what it hung on may only have been left out of the picture, as trees are on slower computers. */
+  spared(x: number, z: number): boolean;
+  /** Boards of a house, with or without a roof. */
+  boards(x: number, z: number): boolean;
   /** The floor under your feet, whatever it is made of. */
   floor(x: number, z: number, y: number): number;
   wet(x: number, z: number): number;
@@ -76,7 +82,8 @@ export class Lights {
   }
 
   private stand(s: Standing): void {
-    if (!this.around || s.hung || s.solid !== null) return;
+    // Nobody trips over a lantern.
+    if (!this.around || s.kind === 'lantern' || s.solid !== null) return;
     s.solid = this.around.solids.add(s.x, s.z, LAMPS[s.kind].wide, s.y + Math.max(0.9, LAMPS[s.kind].tall));
   }
 
@@ -137,9 +144,9 @@ export class Lights {
         const [px, pz] = a.solids.push(x, z, you.y + 1.5, 0.1);
         const off = Math.hypot(px - x, pz - z);
         if (off < 1e-4) continue;
-        if (off > 0.3) break;
         const turn = Math.atan2(px - x, pz - z);
-        this.spot = { kind, x: px, z: pz, y: you.y + HOOK, turn, hung: true, why: this.all.some((l) => Math.hypot(l.x - px, l.z - pz) < 0.5 && Math.abs(l.y - you.y - HOOK) < 1) ? 'A light hangs here already' : null };
+        if (off > 0.3 || !a.hook(px, pz, you.y, { x: px - Math.sin(turn) * 0.9, z: pz - Math.cos(turn) * 0.9 })) break;
+        this.spot = { kind, x: px, z: pz, y: you.y + HOOK, turn, hung: true, why: this.full ?? (this.all.some((l) => l.hung && Math.hypot(l.x - px, l.z - pz) < 0.5 && Math.abs(l.y - you.y - HOOK) < 1) ? 'A light hangs here already' : null) };
         return;
       }
     }
@@ -148,18 +155,22 @@ export class Lights {
     this.spot = { kind, x, y, z, turn: wrapAngle(you.yaw + Math.PI), hung: false, why: this.refuses(kind, x, y, z, you) };
   }
 
+  private get full(): string | null {
+    return this.all.filter((l) => !l.public).length >= MOST_LAMPS ? 'Skerrow has as many lights as it can carry' : null;
+  }
+
   private refuses(kind: LampKind, x: number, y: number, z: number, you: { y: number }): string | null {
     const a = this.around!;
-    if (this.all.filter((l) => !l.public).length >= MOST_LAMPS) return 'Skerrow has as many lights as it can carry';
+    if (this.full) return this.full;
     if (Math.abs(y - you.y) > 1) return 'The ground is too steep';
     if (a.wet(x, z) > y + 0.05) return 'Water would reach it';
     const room = a.room(x, y + 0.3, z);
-    if (room && kind !== 'lantern') return kind === 'post' ? 'A lamp post belongs outdoors. Hang a lantern instead' : 'An open fire belongs outdoors. Hang a lantern instead';
+    if ((room || a.boards(x, z)) && kind !== 'lantern') return kind === 'post' ? 'A lamp post belongs outdoors. Hang a lantern instead' : 'An open fire belongs outdoors. Hang a lantern instead';
     const { wide } = LAMPS[kind];
     const [px, pz] = a.solids.push(x, z, y, wide + 0.08);
-    if (Math.hypot(px - x, pz - z) > 0.01) return 'Something stands there already';
+    if (Math.hypot(px - x, pz - z) > 0.01 || this.all.some((l) => !l.hung && Math.hypot(l.x - x, l.z - z) < 0.4 && Math.abs(l.y - y) < 1)) return 'Something stands there already';
     if (!room && kind !== 'torch' && kind !== 'lantern' && a.plot.path(x, z) > 0.55) return 'The path has to stay free. Stand it at the side';
-    return room ? null : a.kept(x, z);
+    return a.kept(x, z);
   }
 
   /** What is in the way of building here. */
@@ -198,7 +209,7 @@ export class Lights {
   /** Lights of yours in reach, to take down while you carry your lantern. */
   deeds(x: number, z: number, y: number): Deed[] {
     if (!this.held || this.placing) return [];
-    return this.all.filter((l) => !l.public && Math.hypot(l.x - x, l.z - z) < 2.5 && Math.abs(l.y - y) < 2.6).map((l) => ({
+    return this.all.filter((l) => !l.public && Math.hypot(l.x - x, l.z - z) < 2.5 && l.y - y > -0.9 && l.y - y < 2.1).map((l) => ({
       id: `unlamp-${l.id}`, x: l.x, y: l.y + (l.hung ? 0 : LAMPS[l.kind].tall * 0.7), z: l.z, near: 2.5, aim: 0.9, hold: true, label: `Hold to take down the ${LAMPS[l.kind].name}`,
       act: (dt) => {
         if (this.hands.labour(`unlamp-${l.id}`, dt, 0.5)) this.drop(l);
@@ -222,13 +233,19 @@ export class Lights {
     if (!a) return;
     const loose = this.all.filter((l) => {
       if (l.public) return false;
-      if (!l.hung) return a.floor(l.x, l.z, l.y + 0.1) < l.y - 0.4;
+      if (!l.hung) {
+        if (Math.abs(a.floor(l.x, l.z, l.y + 0.1) - l.y) > 0.4) return true;
+        // A wall or a table has gone up where it stood.
+        if (l.kind !== 'lantern') return false;
+        const [px, pz] = a.solids.push(l.x, l.z, l.y, 0.04);
+        return Math.hypot(px - l.x, pz - l.z) > 0.01;
+      }
       const [x, z] = [l.x - Math.sin(l.turn) * 0.06, l.z - Math.cos(l.turn) * 0.06];
       const [px, pz] = a.solids.push(x, z, l.y - HOOK + 1.5, 0.1);
-      return Math.hypot(px - x, pz - z) < 0.01;
+      return Math.hypot(px - x, pz - z) < 0.01 && !a.spared(l.x, l.z);
     });
     for (const l of loose) this.drop(l);
-    if (loose.length) this.hands.say(loose.length > 1 ? `${loose.length} lights had nothing left to hang on or stand on. You have back what they were made of.` : `The ${LAMPS[loose[0]!.kind].name} had nothing left to ${loose[0]!.hung ? 'hang' : 'stand'} on. You have back what it was made of.`);
+    if (loose.length) this.hands.say(loose.length > 1 ? `${loose.length} lights have lost their place. You have back what they were made of.` : `A ${LAMPS[loose[0]!.kind].name} has lost its place. You have back what it was made of.`);
   }
 
   step(dt: number, night: number): void {

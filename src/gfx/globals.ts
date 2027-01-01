@@ -146,7 +146,7 @@ float gIndoor=0.;
 /* Firelight stays between the inner faces of the walls, over the floor and under the roof. */
 bool inRoom(vec3 p){ vec2 q=p.xz-uRoom.xy; q=vec2(q.x*uRoom.z-q.y*uRoom.w,q.x*uRoom.w+q.y*uRoom.z); float y=p.y-uRoomFloor; if(uRoomSize.z>.5) return abs(q.x)<uRoomSize.x-.07&&abs(q.y)<uRoomSize.y-.07&&y>-.012&&y<2.47&&planned(p.xz).r>.3; return abs(q.x)<3.13&&abs(q.y)<(abs(q.x+1.2)<.58&&y<2.?2.375:2.33)&&y>-.012&&y<4.17-.708*abs(q.y); }
 /* A lantern in a room lights that room, and one outside does not light what is indoors. */
-bool falls(int i,vec3 p){ vec4 b=uLightBox[i]; if(b.x<=0.) return gIndoor<.5; vec2 q=p.xz-uLightAt[i].xy; q=vec2(q.x*uLightAt[i].z-q.y*uLightAt[i].w,q.x*uLightAt[i].w+q.y*uLightAt[i].z); return abs(q.x)<b.x&&abs(q.y)<b.y&&p.y>b.z&&p.y<b.w&&(gIndoor>.5||built(p.xz)); }
+bool falls(int i,vec3 p){ vec4 b=uLightBox[i]; if(b.x<=0.) return gIndoor<.5; vec2 q=p.xz-uLightAt[i].xy; q=vec2(q.x*uLightAt[i].z-q.y*uLightAt[i].w,q.x*uLightAt[i].w+q.y*uLightAt[i].z); return abs(q.x)<b.x&&abs(q.y)<b.y&&p.y>b.z&&p.y<b.w&&(b.z<-90.||gIndoor>.5||built(p.xz)); }
 struct Surface{ vec3 albedo; vec3 normal; float rough; float metal; float ao; float thin; vec3 glow; };
 float ggx(float nh,float a){ float a2=a*a,d=nh*nh*(a2-1.)+1.; return a2/(PI*d*d); }
 float smith(float nv,float nl,float a){ float k=a*a; return .5/(nl*sqrt(nv*nv*(1.-k)+k)+nv*sqrt(nl*nl*(1.-k)+k)+1e-5); }

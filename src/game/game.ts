@@ -227,6 +227,9 @@ export class Game {
     this.guests = new Guests(world, this.homestead, this.wreck, save?.guests ?? newGuests());
     this.solids.shape(this.guests.shape());
     this.homestead.wet = (x, z) => this.waterAt(x, z);
+    this.homestead.chamber = (x, y, z) => this.chamber(x, y, z);
+    this.homestead.solid = (a, b) => insideMill(a.x, a.z) !== insideMill(b.x, b.z) || insideTower(a.x, a.y, a.z) !== insideTower(b.x, b.y, b.z);
+    this.homestead.barred = (x, z) => (canalWater(this.story.lock, x, z) > -Infinity || aboard(this.story.lock, x, z) ? 'Nothing may stand on the canal' : null);
     this.homestead.kindle();
     this.wreckModel = new WreckModel(this.wreck);
     this.engine.built.add(this.wreckModel.group, this.guestsModel.group);

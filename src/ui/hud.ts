@@ -6,7 +6,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
 
 /** The same words for somebody who has buttons on the glass and no keys. */
 export const plain = (text: string): string => (document.documentElement.classList.contains('by-touch')
-  ? text.replace(/ +\(Tab\)/, '').replace(/ +\((Q: |Q turns|Q other|B puts|T puts).*\)/, '').replace(/Press B (outside )?to/g, 'Press Build $1to').replace(/Press C to/g, `Press ${$('t-swap').textContent} to`).replace(/Press F /g, 'Press Fish on the left ').replace(/Press T (on open ground )?to/g, 'Press Plant $1to').replace(/F again/g, 'Rod away').replace(/Q changes/g, 'The button on the right changes') : text);
+  ? text.replace(/ +\(Tab\)/, '').replace(/ +\((Q: |Q turns|Q other|B puts|T puts).*\)/, '').replace(/Press B (outside )?to/g, 'Press Build $1to').replace(/Press C to/g, `Press ${$('t-swap').textContent} to`).replace(/Press F /g, 'Press Fish on the left ').replace(/Press T (on open ground )?to/g, 'Press Plant $1to').replace(/F again/g, 'Rod away').replace(/Press L /g, 'Press Lantern on the right ').replace(/Q goes on to lights that you can set down/, 'Set down a light, on the right, goes on to others').replace(/L puts it out/, 'Put out does just that').replace(/Q changes/g, 'The button on the right changes') : text);
 
 /** The words over the picture. */
 export class Hud {

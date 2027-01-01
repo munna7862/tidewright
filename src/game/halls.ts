@@ -722,7 +722,11 @@ export class Hall implements HomeState {
 
   /** The same with room for the steps before every door. */
   claims(x: number, z: number, margin: number): boolean {
-    if (this.holds(x, z, margin)) return true;
+    return this.holds(x, z, margin) || this.steps(x, z, margin);
+  }
+
+  /** Whether the steps in front of a door come down here. */
+  steps(x: number, z: number, margin: number): boolean {
     const p = inward(this.at, x, z);
     return this.flights.some((f) => {
       const [dx, dz] = WAYS[f.way]!;

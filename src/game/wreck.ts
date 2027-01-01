@@ -20,6 +20,8 @@ export interface WreckState {
   heard: boolean;
   seen: boolean;
   spar: number;
+  /** How often you have been reminded: once before you have seen her, and once after. */
+  nudged?: number;
   /** Which crates have been opened. */
   crates: boolean[];
 }
@@ -147,9 +149,9 @@ export class Wreck {
     }
     if (this.free) return;
     // Once more, and plainer, for whoever had other things to do.
-    this.waited = far > 60 ? this.waited + dt : 0;
-    if (s.heard && this.waited > 420) {
-      this.waited = -600;
+    this.waited = s.heard && far > 60 ? this.waited + dt : 0;
+    if (this.waited > 420 && (s.nudged ?? 0) < (s.seen ? 2 : 1)) {
+      s.nudged = s.seen ? 2 : 1;
       this.tell.push({ text: s.seen ? `Somebody is still shut in aboard the wreck ${east} of Landing Bay. Go in through the break in her side and hold E at the fallen mast.  (Tab shows the place)` : `The smoke still stands ${east} of Landing Bay, and now and then somebody knocks on wood. Walk along the beach and look for a broken ship.  (Tab shows the place)`, keep: true });
     }
     if (far > 26) return;

@@ -3,7 +3,7 @@ import { Angling, newAngling, ROD, type AnglingState } from './angling.ts';
 import { counted, Farm, newFarm, type FarmState, type Task } from './farm.ts';
 import type { BuiltBoat } from './boat.ts';
 import { begin, BITS, canGrow, CUTS, edgeOf, Hall, MOST_HALLS, SORTS, type Aim, type Bit, type HallState, type Placed } from './halls.ts';
-import { comforts, fenceShape, floats, gated, roofed, HAS, homeSolids, HOUSE, KINDS, outward, plan, PLANS, survey, TOIL, whole, within, type HomeState, livable, type Pegged, type Plot, type Site } from './homes.ts';
+import { between, comforts, fenceShape, floats, gated, roofed, HAS, homeSolids, HOUSE, KINDS, outward, plan, PLANS, survey, TOIL, whole, within, type HomeState, livable, type Pegged, type Plot, type Site } from './homes.ts';
 import type { Scatter, Solids } from '../world/scatter.ts';
 import { Lights, type LightsState, type Room } from './lights.ts';
 import type { Deed, Told } from './story.ts';
@@ -105,8 +105,12 @@ export class Homestead {
   private told: Set<string>;
   private readonly solids: Solids;
 
+  /** How much of the deep forest is in the picture. */
+  private readonly share: number;
+
   constructor(plants: Scatter, solids: Solids, state: HomesteadState = newHomestead(), share = 1) {
     this.solids = solids;
+    this.share = share;
     this.axe = state.axe;
     this.told = new Set(state.told);
     this.stores = { cane: 0, ...state.stores };
@@ -198,14 +202,47 @@ export class Homestead {
     const { plot } = this;
     if (!plot) return;
     this.lights.settle({
-      plot, solids: this.solids, room: (x, y, z) => this.room(x, y, z),
+      plot, solids: this.solids, room: (x, y, z) => this.chamber(x, y, z),
       floor: (x, z, y) => Math.max(this.dug(x, z) ?? plot.height(x, z), this.solids.floor(x, z, y)), wet: (x, z) => this.wet(x, z),
-      kept: (x, z) => (this.all.some((h) => h.claims?.(x, z, 0.2) || (!h.claims && h.built > 0 && gated(h, x, z))) ? 'The way in has to stay free' : null),
+      kept: (x, z) => {
+        if (this.halls.some((h) => h.steps(x, z, 0.2)) || [...this.homes, ...this.works].some((h) => gated(h, x, z))) return 'The way in has to stay free';
+        if ([...this.homes, ...this.works].some((h) => h.built < whole(h) && within(h, x, z, 0.4)) || this.halls.some((h) => h.holds(x, z, 0.2) && !this.boards(x, z))) return 'Something is going to be built here';
+        let roots = false;
+        this.woods.near(x, z, 1.1, () => { roots = true; });
+        if (roots) return 'A tree has its roots here';
+        return this.grove.young(x, z, 1.1).length ? 'A young tree grows here' : this.barred(x, z);
+      },
+      boards: (x, z) => this.boards(x, z),
+      hook: (x, z, y, behind) => {
+        const [p, q] = [{ x, z, y }, { ...behind, y }];
+        if (this.halls.some((h) => Math.abs(h.x - x) < 40 && Math.abs(h.z - z) < 40 && h.parts(p, q)) || this.homes.some((h) => !h.kind && between(h, p, q)) || this.solid(p, q)) return true;
+        let trunk = false;
+        this.woods.near(x, z, 1.2, (t) => { trunk ||= this.woods.stands(t); });
+        return trunk;
+      },
+      spared: (x, z) => {
+        if (this.share >= 1 || this.all.some((h) => Math.hypot(h.x - x, h.z - z) < 30)) return false;
+        let felled = false;
+        this.woods.near(x, z, 1.2, (t) => { felled ||= !this.woods.stands(t); });
+        return !felled;
+      },
     });
   }
 
   /** How high water stands at a spot; set by whoever knows the tide. */
   wet = (_x: number, _z: number): number => -Infinity;
+
+  /** Every room, those of the old buildings too; set by whoever knows them. */
+  chamber = (x: number, y: number, z: number): Room | null => this.room(x, y, z);
+  /** Whether a wall of one of the old buildings is between two spots. */
+  solid = (_a: { x: number; y: number; z: number }, _b: { x: number; y: number; z: number }): boolean => false;
+  /** Why no light may stand here: barges and lock gates move. */
+  barred = (_x: number, _z: number): string | null => null;
+
+  private boards(x: number, z: number): boolean {
+    const y = this.plot!.height(x, z);
+    return this.homes.some((h) => !h.kind && h.built > 0 && within(h, x, z, 0.1)) || this.halls.some((h) => h.holds(x, z, 0.1) && (h.sheltered(x, h.y + 0.1, z) || this.dug(x, z) !== null || this.solids.floor(x, z, Math.max(y, h.y) + 0.3) > y + 0.02));
+  }
 
   /** The room of a house that a spot is in, or null out of doors. */
   room(x: number, y: number, z: number): Room | null {

@@ -171,7 +171,7 @@ function readWreck(v: unknown, taken: () => { x: number; z: number; r: number }[
   const w = record(v);
   if (typeof w.site !== 'number') return newWreck(pickSite(taken()));
   const open = array(w.crates, CRATES.length);
-  return { site: Math.floor(number(w.site, 0, WRECK_SITES.length - 1, 0)), heard: w.heard === true, seen: w.seen === true, spar: number(w.spar, 0, 1, 0), crates: CRATES.map((_, i) => open[i] === true) };
+  return { site: Math.floor(number(w.site, 0, WRECK_SITES.length - 1, 0)), heard: w.heard === true, seen: w.seen === true, spar: number(w.spar, 0, 1, 0), crates: CRATES.map((_, i) => open[i] === true), ...(typeof w.nudged === 'number' && { nudged: Math.floor(number(w.nudged, 0, 2, 0)) }) };
 }
 
 function readGuests(v: unknown, out: boolean): GuestState {

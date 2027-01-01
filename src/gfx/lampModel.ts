@@ -179,13 +179,6 @@ export class LampModel {
     }
     const fires: [number, number, number, number, number, number][] = [];
     const eye = camera.position;
-    const near = lights.all.filter((l) => l.lit > 0.02).map((l) => ({ l, d: Math.hypot(l.x - eye.x, l.z - eye.z) })).filter((e) => e.d < 1500).sort((a, b) => a.d - b.d).slice(0, 40);
-    for (const { l } of near) {
-      const p = lights.flame(l);
-      if (l.kind === 'bowl') for (const [dx, dz, size] of [[0.14, 0.05, 0.42], [-0.12, 0.1, 0.46], [0.02, -0.15, 0.38]] as const) fires.push([p.x + dx, p.y - 0.04, p.z + dz, size, l.lit, l.id + dx * 50]);
-      fires.push([p.x, p.y + (l.hung ? 0.03 : 0) - (l.kind === 'lantern' || l.kind === 'post' ? 0.02 : 0), p.z, l.kind === 'torch' ? 0.3 : l.kind === 'bowl' ? 0.62 : -0.1, l.lit, l.id]);
-    }
-    for (const c of lights.candles) if (c.lit > 0.02 && fires.length < ROOM - 4 && Math.hypot(c.x - eye.x, c.z - eye.z) < 60) fires.push([c.x, c.y + 0.185, c.z, 0.075, c.lit, c.x]);
     hands.forEach((h, i) => {
       const part = this.carried[i + 1];
       if (!part) return;
@@ -197,6 +190,14 @@ export class LampModel {
     for (let i = hands.length + 1; i < this.carried.length; i++) this.carried[i]!.put(null);
     const own = this.hold(dt, camera, pane, yours);
     if (own) fires.push([own.x, own.y, own.z, -0.075, yours?.lit ?? 0, 300]);
+    const near = lights.all.filter((l) => l.lit > 0.02).map((l) => ({ l, d: Math.hypot(l.x - eye.x, l.z - eye.z) })).filter((e) => e.d < 1500).sort((a, b) => a.d - b.d).slice(0, 40);
+    for (const { l } of near) {
+      const p = lights.flame(l);
+      if (l.kind === 'bowl') for (const [dx, dz, size] of [[0.14, 0.05, 0.42], [-0.12, 0.1, 0.46], [0.02, -0.15, 0.38]] as const) fires.push([p.x + dx, p.y - 0.04, p.z + dz, size, l.lit, l.id + dx * 50]);
+      fires.push([p.x, p.y + (l.hung ? 0.03 : 0) - (l.kind === 'lantern' || l.kind === 'post' ? 0.02 : 0), p.z, l.kind === 'torch' ? 0.3 : l.kind === 'bowl' ? 0.62 : -0.1, l.lit, l.id]);
+    }
+    for (const c of lights.candles) if (c.lit > 0.02 && fires.length < ROOM - 4 && Math.hypot(c.x - eye.x, c.z - eye.z) < 60) fires.push([c.x, c.y + 0.185, c.z, 0.075, c.lit, c.x]);
+    fires.length = Math.min(fires.length, ROOM);
     fires.forEach((f, i) => {
       this.fires.setXYZW(i, f[0], f[1], f[2], f[3]);
       this.how.setXY(i, f[4], f[5]);

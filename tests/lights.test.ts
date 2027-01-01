@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blockSolids, Homestead, newHomestead, type HomesteadState } from '../src/game/homestead.ts';
-import { DONE, outward, survey, type HomeState } from '../src/game/homes.ts';
+import { DONE, outward, plan, survey, type HomeState } from '../src/game/homes.ts';
 import { choose, LAMP_KINDS, type LampKind, type Shine } from '../src/game/lights.ts';
 import { readSave } from '../src/game/save.ts';
 import { MILL } from '../src/world/layout.ts';
@@ -114,15 +114,16 @@ test('the lamps of a machine burn once it is mended', () => {
 });
 
 test('a lantern comes back to you when its tree is felled', () => {
-  const { h } = settled();
+  const { h, solids } = settled();
   Object.assign(h.stores, { wood: 9, rope: 2 });
   const tree = [...h.woods.trees.values()].find((t) => Math.hypot(t.x - 100, t.z - 560) < 60 && height(t.x, t.z + 1.5) > 2)!;
   put(h, 'lantern', tree.x, tree.z + 1.6, 0, 0);
   const l = h.lights.state.list[0]!;
   assert.ok(l.hung, 'it hangs');
   const rope = h.stores.rope;
+  h.woods.felled.set(tree.id, 22);
+  solids.cut(tree.solid, -Infinity);
   h.woods.changes++;
-  h.lights.around!.solids.push = (x, z) => [x, z];
   pass(h, 0.3);
   assert.equal(own(h), 0);
   assert.equal(h.stores.rope, rope + 1);
@@ -150,4 +151,32 @@ test('the nearest lights are chosen, and none goes out in a jump', () => {
     if (x > 0) for (const k of new Set([...now.keys(), ...last.keys()])) assert.ok(Math.abs((now.get(k) ?? 0) - (last.get(k) ?? 0)) < 0.25, `light ${k} at ${x}`);
     last = now;
   }
+});
+
+test('a lantern hangs on walls and trees only, and stands in nobody\'s way', () => {
+  const at = outward(house, 9, 2);
+  const garden: HomeState = { kind: 'garden', x: at.x, z: at.z, turn: 0, y: height(at.x, at.z), built: 99 };
+  garden.built = plan(garden).pieces.length;
+  const { h, solids } = settled({ homes: [house], works: [garden] });
+  Object.assign(h.stores, { wood: 20, rope: 5 });
+  const { d } = plan(garden);
+  put(h, 'lantern', garden.x + 1, garden.z - d - 1.2, Math.PI, 0);
+  assert.ok(!h.lights.state.list.some((l) => l.hung), 'not on a fence');
+  const floor = outward(house, 0.2, 0.4);
+  put(h, 'lantern', floor.x, floor.z, house.turn + Math.PI / 2, -1.2, house.y);
+  const l = h.lights.state.list.find((q) => q.y > house.y - 0.3 && !q.hung && Math.hypot(q.x - house.x, q.z - house.z) < 3)!;
+  assert.ok(l, 'one stands on the floor');
+  assert.deepEqual(solids.push(l.x, l.z, l.y, 0.3), [l.x, l.z]);
+});
+
+test('nothing is set down where something will be built, and no more than there is room for', () => {
+  const pegs: HomeState = { ...house, built: 0 };
+  const { h } = settled({ homes: [pegs] });
+  Object.assign(h.stores, { wood: 999, rope: 999 });
+  const p = outward(pegs, 0, 2.1);
+  assert.match(put(h, 'post', p.x, p.z, pegs.turn), /built here/);
+  const b = settled({ lights: { held: false, list: Array.from({ length: 150 }, (_, i) => ({ kind: 'torch' as const, x: 300 + i, y: 1, z: 900, turn: 0, hung: false })) } }).h;
+  b.lights.held = true;
+  const tree = [...b.woods.trees.values()].find((t) => Math.hypot(t.x - 100, t.z - 560) < 60 && height(t.x, t.z + 1.5) > 2)!;
+  assert.match(put(b, 'lantern', tree.x, tree.z + 1.6, 0), /as many lights/);
 });
