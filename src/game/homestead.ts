@@ -6,7 +6,7 @@ import { DONE, fenceShape, floats, HAS, homeSolids, HOUSE, KINDS, outward, plan,
 import type { Scatter, Solids } from '../world/scatter.ts';
 import type { Deed, Told } from './story.ts';
 import { Grove, newGrove, SHOOTS, type GroveState, type Planted } from './grove.ts';
-import { aTree, newWoods, seedlingOf, TIMBER, TREE_KINDS, TREES, VINES, Woods, type Pile, type Tree, type TreeKind, type WoodsState } from './woods.ts';
+import { aTree, newWoods, seedlingOf, TIMBER, TREE_KINDS, TREES, VINES, Woods, type Pile, type Tree, type TreeKind, type WoodsState, isDeep } from './woods.ts';
 
 /** What has been gathered. */
 export interface Stores { wood: number; vine: number; rope: number; /** Lengths of bamboo. */ cane: number }
@@ -94,7 +94,7 @@ export class Homestead {
   private told: Set<string>;
   private readonly solids: Solids;
 
-  constructor(plants: Scatter, solids: Solids, state: HomesteadState = newHomestead()) {
+  constructor(plants: Scatter, solids: Solids, state: HomesteadState = newHomestead(), share = 1) {
     this.solids = solids;
     this.axe = state.axe;
     this.told = new Set(state.told);
@@ -115,6 +115,14 @@ export class Homestead {
       }
       if (state.axe) this.once('late', 'New trees grow on Skerrow. Coconut palms lean over the beaches, and bamboo, bananas and mangoes stand a short walk east of Landing Bay.');
     }
+    if (this.woods.deep < share) {
+      // The same when the deep forest comes, or comes back thicker on a better picture.
+      for (const t of [...this.woods.trees.values()]) {
+        if (isDeep(t) && (this.woods.taken(t.x, t.z) || this.all.some((h) => within(h, t.x, t.z, 6)) || state.woods.piles.some((p) => Math.hypot(p.x - t.x, p.z - t.z) < 2))) this.woods.vanish(t);
+      }
+      if (!this.woods.deep && state.axe) this.once('deep', 'The forest has grown thick since you were last here, and there are animals in it. What you built has kept its clearing.');
+    }
+    this.woods.deep = share;
     this.farm = new Farm({
       homes: this.homes, works: this.works, labour: (id, dt, seconds, tool) => this.labour(id, dt, seconds, tool), say: (t, good) => this.say(t, good), once: (k, t) => this.once(k, t),
     }, state.farm);

@@ -18,7 +18,7 @@ test('the island is planted, richly but not absurdly, and quickly', (t) => {
   t.diagnostic(`${JSON.stringify(counts)} rocks ${rocks}, ${took.toFixed(0)} ms`);
   for (const s of SPECIES) assert.ok(counts[s]! > (s === 'banana' ? 50 : 90), `${s}: ${counts[s]}`);
   const trees = counts.pine! + counts.oak! + counts.birch!;
-  assert.ok(trees > 4000 && trees < 16000, `${trees} trees`);
+  assert.ok(trees > 16000 && trees < 32000, `${trees} trees`);
   assert.ok(rocks > 1500 && rocks < 9000, `${rocks} rocks`);
   assert.ok(took < 5000);
 });

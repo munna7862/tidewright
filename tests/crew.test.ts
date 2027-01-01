@@ -98,7 +98,7 @@ test('left with a pegged-out plot, Juno gathers everything and builds the whole 
     assert.equal(h.built, DONE - 1);
     assert.equal(isle.stead.lacks(h), null, 'she has gathered enough for it');
     while (h.built < DONE) isle.stead.build(h, DT);
-    assert.ok(minutes > 5, 'nothing left for you to do');
+    assert.ok(minutes > 4, 'nothing left for you to do');
     assert.equal(isle.swam, 0);
   }
 });

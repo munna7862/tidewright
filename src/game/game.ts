@@ -28,6 +28,8 @@ import { Nap } from './nap.ts';
 import type { Angler, Noise as Plash, Pools } from './angling.ts';
 import { blockSolids, Homestead } from './homestead.ts';
 import { Flock } from './flock.ts';
+import { Wild, type Land } from './wild.ts';
+import { Herd } from '../gfx/beastModel.ts';
 import { Input } from './input.ts';
 import type { Waters } from './boat.ts';
 import { aboard, ADRIFT, canalWater, lockSolids, walkAlong } from './lock.ts';
@@ -100,6 +102,9 @@ export class Game {
   turning: (() => void) | null = null;
   readonly flocks: Flock[];
   readonly life: Life;
+  readonly wild: Wild;
+  private readonly land: Land;
+  private readonly herds = [new Herd('deer', 8), new Herd('rabbit', 8)];
   mood: Mood;
   readonly ears: Ears;
   /** Null until the player has pressed something, as browsers ask. */
@@ -132,7 +137,7 @@ export class Game {
     this.solids = new Solids(this.engine.plants.solids);
     this.story = new Story(save, PLACES.flatMap((p) => (p.stream && !terrain.streams.some((s) => s.id === p.stream) ? [p.stream] : [])));
     this.kept = save?.kept ?? [];
-    this.homestead = new Homestead(this.engine.plants, this.solids, save?.homestead);
+    this.homestead = new Homestead(this.engine.plants, this.solids, save?.homestead, quality.forest);
     this.homestead.survey((x, z) => this.ground.height(x, z), (x, z) => this.ground.mask(x, z, 0), (x, z) => toStream(this.ground, x, z));
     this.homestead.waters(terrain.streams.map((s) => s.id), !save);
     blockSolids(this.solids, (x, z) => this.ground.height(x, z));
@@ -159,6 +164,15 @@ export class Game {
       push: (x: number, z: number, y: number, r: number) => this.solids.push(x, z, y, r),
     };
     this.flocks = PASTURES.map((p, i) => new Flock(p, p.count, land, i));
+    this.land = {
+      ...land,
+      free: (x, z) => this.ground.height(x, z) > 3 && land.slope(x, z) < 0.6 && toStream(this.ground, x, z) > 0.8 && freshWaterAt(this.ground, x, z, 0) < this.ground.height(x, z) && !this.homestead.all.some((h) => within(h, x, z, 1.5)),
+    };
+    this.wild = new Wild(this.land);
+    for (const h of this.herds) {
+      this.engine.built.add(h.mesh);
+      this.engine.builtShadows.add(h.shadow);
+    }
     this.life = new Life(this.flocks, Math.min(1.5, quality.grass + 0.2));
     this.engine.built.add(this.life.group, this.woodsModel.group);
     this.engine.builtShadows.add(this.life.shadows, this.woodsModel.shadows);
@@ -313,10 +327,12 @@ export class Game {
         this.sound?.launch();
       }
       for (const f of this.flocks) f.step(dt, this.player.x, this.player.z);
+      this.wild.step(dt, G.uNight.value, [this.player, this.crew.mate.body], this.land);
       this.listen(dt);
     }
     this.millModel.update(this.story.mill, this.story.taken, G.uNight.value);
     this.life.update(this.flocks, this.engine.post.exposure);
+    for (const h of this.herds) h.set(this.wild.beasts, this.engine.camera.position);
     this.dialModel.update(this.story.dial);
     this.woodsModel.update(dt, this.homestead, this.engine.camera);
     this.homeModel.update(dt, this.homestead, this.engine, [this.player, this.crew.mate.body]);

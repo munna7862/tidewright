@@ -123,7 +123,7 @@ function readHomestead(v: unknown): HomesteadState {
   const works = lots(h.works, 60).filter((p) => p.kind);
   return {
     homes, works, farm: readFarm(h.farm), angling: readAngling(h.angling), told: array(h.told, 90).filter((t): t is string => typeof t === 'string' && t.length < 40), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope), cane: count(s.cane) },
-    woods: { felled: marks(w.felled), bare: marks(w.bare), piles, ...(Array.isArray(w.gone) && { gone: array(w.gone, 9000).filter((n): n is number => Number.isInteger(n)) }) }, grove: readGrove(h.grove),
+    woods: { felled: marks(w.felled), bare: marks(w.bare), piles, ...(Array.isArray(w.gone) && { gone: array(w.gone, 9000).filter((n): n is number => Number.isInteger(n)) }), ...(typeof w.deep === 'number' && { deep: number(w.deep, 0, 1, 0) }) }, grove: readGrove(h.grove),
   };
 }
 

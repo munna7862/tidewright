@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { makeRng } from '../core/noise.ts';
 
 /** Which square of the leaf picture each plant uses. */
-export const LEAF_TILE = { pine: [0, 0], oak: [1, 0], birch: [0, 1], gorse: [1, 1], palm: [2, 0], banana: [3, 0], bamboo: [2, 1], mango: [3, 1] } as const;
+export const LEAF_TILE = { pine: [0, 0], oak: [1, 0], birch: [0, 1], gorse: [1, 1], palm: [2, 0], banana: [3, 0], bamboo: [2, 1], mango: [3, 1], flame: [0, 2], fern: [1, 2], taro: [2, 2], hibiscus: [3, 2] } as const;
 /** How many squares lie side by side, and how many below each other. */
-export const TILES = [4, 2] as const;
+export const TILES = [4, 3] as const;
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -251,6 +251,122 @@ export function makeLeafTexture(half: number): THREE.DataTexture {
       // Young leaves are bronze before they turn green.
       const tint: [number, number, number] = rng() < 0.1 ? [1, 0.78, 0.46] : [0.72, 1, 0.5];
       leaf(c, l, l * 0.17, grey(v * 0.8, v * 1.1, tint), grey(v, v * 1.25, [0.95, 1, 0.6]));
+    });
+  });
+
+  // Feathery green, with scarlet blossom lying over it.
+  tile('flame', () => {
+    c.strokeStyle = 'rgb(84,72,54)';
+    c.lineWidth = 2.5;
+    for (let k = 0; k < 7; k++) {
+      const a = k * 0.9 + rng() * 0.5;
+      c.beginPath();
+      c.moveTo(128, 128);
+      c.lineTo(128 + Math.cos(a) * 92, 128 + Math.sin(a) * 92);
+      c.stroke();
+    }
+    cluster(46, 88, (d) => {
+      const v = 0.38 + 0.5 * d;
+      const l = 46 + rng() * 22;
+      c.strokeStyle = grey(v * 0.8, v * 1.1, [0.8, 1, 0.42]);
+      c.lineWidth = 3;
+      for (let x = 4; x < l; x += 4.2) {
+        const r = 11 * Math.sin((Math.PI * (x + 6)) / (l + 12));
+        c.beginPath();
+        c.moveTo(x - 3, -r);
+        c.lineTo(x, 0);
+        c.lineTo(x - 3, r);
+        c.stroke();
+      }
+    });
+    cluster(44, 104, () => {
+      const r = 6 + rng() * 5;
+      for (let k = 0; k < 5; k++) {
+        c.fillStyle = `rgb(${178 + rng() * 52},${26 + rng() * 34},${14 + rng() * 20})`;
+        c.beginPath();
+        c.ellipse(Math.cos(k * 1.257) * r, Math.sin(k * 1.257) * r, r * 0.8, r * 0.55, k * 1.257, 0, 6.3);
+        c.fill();
+      }
+      c.fillStyle = 'rgb(246,196,80)';
+      c.beginPath();
+      c.arc(0, 0, r * 0.28, 0, 6.3);
+      c.fill();
+    });
+  });
+  // A frond of a fern: leaflets along a rib, each cut into small teeth.
+  tile('fern', () => {
+    for (let x = 4; x < 250; x += 8.6) {
+      const t = x / 256;
+      const reach = 116 * Math.min(1, 0.4 + t * 3.4) * (1 - t) ** 0.72 + 4;
+      for (const side of [-1, 1]) {
+        c.save();
+        c.translate(x, 128);
+        c.rotate(side * (1.25 - 0.25 * t));
+        const v = 0.52 + 0.32 * rng();
+        c.fillStyle = grey(v * 0.85, v * 1.1, [0.72, 1, 0.4]);
+        c.beginPath();
+        c.moveTo(0, -4);
+        for (let q = 0; q <= 10; q++) c.lineTo((reach * q) / 10, (q % 2 ? -7.4 : -3.6) * (1 - q / 11));
+        for (let q = 10; q >= 0; q--) c.lineTo((reach * q) / 10, (q % 2 ? 7.4 : 3.6) * (1 - q / 11));
+        c.fill();
+        c.restore();
+      }
+    }
+    c.fillStyle = 'rgb(150,132,74)';
+    c.fillRect(0, 126, 250, 4);
+  });
+  // One heart-shaped leaf with pale veins.
+  tile('taro', () => {
+    c.fillStyle = 'rgb(84,138,62)';
+    c.beginPath();
+    c.moveTo(40, 128);
+    c.bezierCurveTo(-30, 30, 70, -10, 120, 24);
+    c.bezierCurveTo(180, 50, 220, 96, 252, 128);
+    c.bezierCurveTo(220, 160, 180, 206, 120, 232);
+    c.bezierCurveTo(70, 266, -30, 226, 40, 128);
+    c.fill();
+    for (let k = 0; k < 420; k++) {
+      c.fillStyle = `rgba(${rng() < 0.5 ? '120,170,80' : '46,96,40'},0.16)`;
+      c.beginPath();
+      c.ellipse(rng() * 250, rng() * 250, 12, 7, rng() * 3, 0, 6.3);
+      c.globalCompositeOperation = 'source-atop';
+      c.fill();
+      c.globalCompositeOperation = 'source-over';
+    }
+    c.strokeStyle = 'rgb(176,206,132)';
+    for (const [w, x, y] of [[5, 248, 128], [3, 60, 30], [3, 60, 226], [2.6, 124, 34], [2.6, 124, 222], [2.2, 178, 66], [2.2, 178, 190]] as const) {
+      c.lineWidth = w;
+      c.beginPath();
+      c.moveTo(Math.min(42 + Math.max(0, x - 110) * 0.5, 100), 128);
+      c.lineTo(x, y);
+      c.stroke();
+    }
+  });
+  tile('hibiscus', () => {
+    cluster(64, 96, (d) => {
+      const v = 0.34 + 0.5 * d;
+      const l = 30 + rng() * 14;
+      leaf(c, l, l * 0.42, grey(v * 0.8, v * 1.1, [0.74, 1, 0.46]), grey(v, v * 1.2, [0.95, 1, 0.6]));
+    });
+    cluster(7, 92, () => {
+      const r = 10 + rng() * 4;
+      const pink = rng() * 90;
+      for (let k = 0; k < 5; k++) {
+        c.fillStyle = `rgb(${205 + rng() * 34},${36 + pink},${70 + pink * 1.1})`;
+        c.beginPath();
+        c.ellipse(Math.cos(k * 1.257) * r * 0.72, Math.sin(k * 1.257) * r * 0.72, r * 0.72, r * 0.55, k * 1.257, 0, 6.3);
+        c.fill();
+      }
+      c.fillStyle = 'rgb(120,16,40)';
+      c.beginPath();
+      c.arc(0, 0, r * 0.25, 0, 6.3);
+      c.fill();
+      c.strokeStyle = 'rgb(250,214,90)';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(r * 0.9, r * 0.35);
+      c.stroke();
     });
   });
 

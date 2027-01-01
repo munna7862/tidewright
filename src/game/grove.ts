@@ -47,7 +47,7 @@ const SPROUT = 0.2;
 const FIRST = 2_000_000;
 
 /** Radius of what stops your feet, for a grown tree of middling size. */
-const TRUNK: Record<TreeKind, number> = { pine: 0.31, oak: 0.4, birch: 0.2, palm: 0.2, bamboo: 0.62, banana: 0.17, mango: 0.38 };
+const TRUNK: Record<TreeKind, number> = { pine: 0.31, oak: 0.4, birch: 0.2, palm: 0.2, bamboo: 0.62, banana: 0.17, mango: 0.38, flame: 0.34, treefern: 0.16 };
 
 /** What a young tree measures, next to what it will. */
 export const stature = (grown: number): number => 0.085 + 0.915 * grown;
