@@ -5,7 +5,8 @@ import { THUMB } from './game/input.ts';
 import { Game } from './game/game.ts';
 import { FISH_KINDS, type Angling, type Catch } from './game/angling.ts';
 import { SEEDS, tilled, type Tilled } from './game/farm.ts';
-import { survey, type HomeState } from './game/homes.ts';
+import { begin as stake, Hall, type Bit, type Spec } from './game/halls.ts';
+import { survey, type HomeState, type Pegged } from './game/homes.ts';
 import { newBoat, type BuiltBoat } from './game/boat.ts';
 import { newLock, type LockState } from './game/lock.ts';
 import { PERCH, SADDLE } from './game/cycle.ts';
@@ -19,6 +20,7 @@ import { FishModel } from './gfx/fishModel.ts';
 import { NAMES } from './game/crew.ts';
 import { carried } from './game/bag.ts';
 import { Bag, LOOKS, type Look } from './ui/bag.ts';
+import { Tray } from './ui/tray.ts';
 import { Hud, plain } from './ui/hud.ts';
 import { Chart } from './ui/map.ts';
 import { loadTerrain } from './world/load.ts';
@@ -73,7 +75,11 @@ export interface Shot {
   /** A house: where, its turn, and how many pieces stand. With `pegs` it is only being thought of; `toil` is work done on the next piece. */
   house?: { x: number; z: number; turn: number; built: number; pegs?: boolean; toil?: number };
   /** Gardens and yards: how far along the beds are, and whether the goat and the cat are there. */
-  works?: readonly (HomeState & { toil?: number })[];
+  works?: readonly (HomeState & { kind: Pegged; toil?: number })[];
+  /** Houses drawn piece by piece: where, and rows of pieces as `plans.ts` writes them. */
+  halls?: readonly { x: number; z: number; turn: number; on?: boolean; draw: readonly Spec[]; up?: number; lift?: number }[];
+  /** What is in your hands while you draw. */
+  drawing?: { bit: Bit | 'take'; yaw: number; pitch: number };
   grown?: number;
   tame?: boolean;
   /** A rod in your hands, at this moment of fishing. With `mate`, somebody fishes beside you. */
@@ -159,12 +165,22 @@ async function main(): Promise<void> {
   };
   choice.value = settings.bag;
   choice.addEventListener('change', () => turnBag(LOOKS.find((l) => l === choice.value) ?? 'names'));
+  // While you draw a house, the pieces stand in a row at the bottom.
+  const tray = new Tray($('tray'), (bit) => {
+    game.homestead.choose(bit);
+    if (!byTouch()) canvas.focus?.();
+  });
+  setInterval(() => {
+    const { drawing, bill } = game.homestead;
+    document.body.classList.toggle('drawing', !!drawing);
+    tray.show(drawing?.bit ?? null, bill);
+  }, 90);
   const chart = new Chart(game.ground, $<HTMLCanvasElement>('chart'));
   const journal = $('journal');
 
   const touched = byTouch();
   const keys = touched ? 'Your left thumb walks, and runs if it slides far. Your right thumb looks around. Tap the words that appear to do things.'
-    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, F takes out your fishing rod, T your seedlings, V whistles for your cycle, Q turns or changes what is in your hands, C changes to your companion, I shows or hides the row of things along the top, Tab opens your map and journal.';
+    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, H draws a house of your own, piece by piece, F takes out your fishing rod, T your seedlings, V whistles for your cycle, Q turns or changes what is in your hands, C changes to your companion, I shows or hides the row of things along the top, Tab opens your map and journal.';
   note.textContent = keys;
   if (save) {
     begin.textContent = 'Go on';
@@ -267,14 +283,18 @@ async function main(): Promise<void> {
     game.input.asKey($('t-rod'), 'KeyF');
     game.input.asKey($('t-plant'), 'KeyT');
     game.input.asKey($('t-cycle'), 'KeyV');
+    game.input.asKey($('t-draw'), 'KeyH');
     setInterval(() => {
-      const { pegging, axe } = game.homestead;
+      const { axe, drawing } = game.homestead;
+      const pegging = game.homestead.pegging ?? drawing;
+      $('t-draw').hidden = !axe || !!game.homestead.pegging || game.cycle.state.riding || game.story.boat.state.aboard;
+      $('t-draw').textContent = drawing ? 'Done' : 'House';
       const { cycle, player } = game;
       const { riding, known } = cycle.state;
       $('t-cycle').hidden = !known || !!pegging || (!riding && (game.story.boat.state.aboard || Math.hypot(cycle.state.x - player.x, cycle.state.z - player.z) < 3));
       $('t-cycle').textContent = riding ? 'Bell' : 'Cycle';
       $('t-jump').hidden = riding;
-      $('t-build').hidden = !axe || riding;
+      $('t-build').hidden = !axe || riding || !!drawing;
       $('t-swap').hidden = !game.crew.met || !!pegging || riding || game.story.boat.state.aboard;
       const { planting, grove } = game.homestead;
       $('t-plant').hidden = (!grove.count && !planting) || !!pegging || riding || game.story.boat.state.aboard;
@@ -283,7 +303,7 @@ async function main(): Promise<void> {
       $('t-rod').textContent = game.homestead.angling.out ? 'Rod away' : 'Fish';
       $('t-swap').textContent = `Be ${NAMES[game.crew.mate.who]}`;
       $('t-build').textContent = !pegging ? 'Build' : game.homestead.following ? 'Next' : 'Put away';
-      $('t-wheel').hidden = !pegging && !game.turning && game.story.carried.length < 2;
+      $('t-wheel').hidden = !!drawing || (!pegging && !game.turning && game.story.carried.length < 2);
       $('t-wheel').textContent = pegging ? 'Turn' : game.turning ? 'Other kind' : 'Other wheel';
     }, 250);
   }
@@ -423,6 +443,30 @@ async function main(): Promise<void> {
         h.pegging = h.site = null;
       }
     }
+    game.homestead.halls.length = 0;
+    for (const d of s.halls ?? []) {
+      const h = game.homestead;
+      const base = d.on ? h.homes[0]! : null;
+      const at = base ?? stake(h.plot!, d.x, d.z, d.turn);
+      const hall = new Hall({ x: at.x, z: at.z, y: at.y + (d.lift ?? 0), turn: at.turn }, base);
+      hall.plot = h.plot;
+      h.stores.wood = h.stores.rope = 999;
+      h.halls.push(hall);
+      for (const p of d.draw) {
+        const why = hall.refuses(p) ?? hall.ground(p, h.all);
+        if (why) console.warn(p, why);
+        const m = hall.mark(p);
+        if (m && hall.bits.length <= (d.up ?? 1e9)) h.finish(hall, m);
+      }
+    }
+    game.homestead.drawing = null;
+    if (s.drawing) {
+      const h = game.homestead;
+      h.draw();
+      h.choose(s.drawing.bit);
+      const y = Math.max(game.ground.height(s.x, s.z), h.halls[0]?.covers(s.x, s.z) ? h.halls[0].y : 0);
+      h.aimDrawing({ x: s.x, y: y + 1.62, z: s.z }, y, s.drawing.yaw, s.drawing.pitch);
+    }
     if (s.works) {
       const h = game.homestead;
       h.works.length = 0;
@@ -520,6 +564,8 @@ async function main(): Promise<void> {
         f.put(kind, new THREE.Matrix4().makeScale(long, long, long).setPosition(-0.98 + (i % 3) * 0.7 - (kind === 'conger' ? 0.15 : 0), 0.33 - Math.floor(i / 3) * 0.62, -1.5).premultiply(cam.matrixWorld));
       });
     }
+    // The fire and the floors are those near the camera, which has only now come to its place.
+    if (s.halls) for (let i = 0; i < 2; i++) game.homeModel.update(0.5, game.homestead, game.engine, [{ x: s.x, y, z: s.z }]);
     if (s.chopping !== undefined) {
       cam.updateMatrixWorld();
       game.homestead.busy = { with: 'axe', phase: s.chopping };

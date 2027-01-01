@@ -31,7 +31,12 @@ const inside = (h: HomeState): Spot => outward(h, plan(h).gate.x, plan(h).d - 0.
 const walled = (h: HomeState): boolean => !floats(h.kind) && h.built >= (h.kind ? 2 : HAS.back);
 const stands = (h: HomeState): boolean => h.built >= (h.kind ? 2 : 1);
 
+/** Houses that are built piece by piece know their own walls. */
+type Drawn = HomeState & { free(a: Spot, b: Spot, room: number): boolean; nodes(): Spot[] };
+const drawn = (h: HomeState): h is Drawn => h.kind === 'hall';
+
 function free(a: Spot, b: Spot, h: HomeState, room: number): boolean {
+  if (drawn(h)) return h.free(a, b, room);
   const { w, d, gate } = plan(h);
   const [p, q] = [inward(h, a.x, a.z), inward(h, b.x, b.z)];
   const [here, there] = [within(h, a.x, a.z, 0.1), within(h, b.x, b.z, 0.1)];
@@ -39,7 +44,11 @@ function free(a: Spot, b: Spot, h: HomeState, room: number): boolean {
   if (here !== there) {
     if (!walled(h)) return true;
     const lane = (s: Spot): boolean => Math.abs(s.x - gate.x) < LANE && s.z > d - 1.3 && s.z < (h.kind ? d + 1.7 : FOOT + 1);
-    return lane(p) && lane(q);
+    if (lane(p) && lane(q)) return true;
+    return (h.cuts ?? []).some((c) => {
+      const near = (s: Spot): boolean => (c.way === 0 ? Math.abs(s.x - c.x) < LANE && Math.abs(s.z - c.z) < 1.3 : Math.abs(s.z - c.z) < LANE && Math.abs(s.x - c.x) < 1.3);
+      return near(p) && near(q);
+    });
   }
   if (hits(p, q, { h, x0: -w, x1: w, z0: -d, z1: d }, room)) return false;
   if (h.kind === 'field' && h.built >= whole(h) && hits(p, q, { h, x0: QUERN.x - 0.35, x1: QUERN.x + 0.35, z0: QUERN.z - 0.35, z1: QUERN.z + 0.35 }, Math.min(room, 0.33))) return false;
@@ -61,6 +70,10 @@ export function nextSpot(all: readonly HomeState[], from: Spot, to: Spot, open: 
   if (clear(from, to, 0.1)) return null;
   const nodes: Spot[] = [from, to];
   for (const h of lots) {
+    if (drawn(h)) {
+      nodes.push(...h.nodes().filter((p) => lots.every((q) => q === h || !within(q, p.x, p.z, 0.2) || q.cuts) && (h.covers!(p.x, p.z) || open(p))));
+      continue;
+    }
     const { w, d } = plan(h);
     // Corners a step out, and further where a neighbour or a rock is in the way of the first.
     for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
@@ -87,7 +100,10 @@ export function nextSpot(all: readonly HomeState[], from: Spot, to: Spot, open: 
     seen[i] = true;
     for (let k = 1; k < n; k++) {
       if (seen[k]) continue;
-      const d = far[i]! + Math.hypot(nodes[k]!.x - nodes[i]!.x, nodes[k]!.z - nodes[i]!.z);
+      const leg = Math.hypot(nodes[k]!.x - nodes[i]!.x, nodes[k]!.z - nodes[i]!.z);
+      const d = far[i]! + leg;
+      // Whoever stands at a corner already goes on to the next.
+      if (i === 0 && k !== 1 && leg < 0.25) continue;
       if (d < far[k]! && clear(nodes[i]!, nodes[k]!, i === 0 || k === 1 ? 0.1 : 0.3)) [far[k], before[k]] = [d, i];
     }
   }

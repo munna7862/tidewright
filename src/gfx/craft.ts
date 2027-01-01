@@ -48,9 +48,9 @@ export class Copies {
   readonly shadow: THREE.InstancedMesh;
   private readonly room: number;
 
-  constructor(kit: Kit, name: string, room: number) {
+  constructor(kit: Kit | THREE.BufferGeometry, name: string, room: number) {
     this.room = room;
-    const geometry = kit.build();
+    const geometry = kit instanceof THREE.BufferGeometry ? kit : kit.build();
     const material = makeMaterial({
       name, vertex: VERTEX, fragment: FRAGMENT, uniforms: { uLit: { value: 0 }, uOpen: { value: 1 }, uBillow: { value: 0 } },
     });
@@ -59,6 +59,10 @@ export class Copies {
     this.shadow.instanceMatrix = this.mesh.instanceMatrix;
     this.mesh.frustumCulled = this.shadow.frustumCulled = false;
     this.place([]);
+  }
+
+  lit(amount: number): void {
+    (this.mesh.material as THREE.ShaderMaterial).uniforms.uLit!.value = amount;
   }
 
   place(all: readonly THREE.Matrix4[]): void {

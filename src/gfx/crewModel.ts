@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Make } from '../game/boat.ts';
 import type { Crew, Person, Who } from '../game/crew.ts';
-import { HOUSE, type HomeState } from '../game/homes.ts';
+import { HOUSE, type Berth } from '../game/homes.ts';
 import { Part } from './craft.ts';
 import { quilt, SIDE } from './quilt.ts';
 import { Figure, IDLE, type Doing } from './figure.ts';
@@ -72,10 +72,11 @@ export class CrewModel {
   }
 
   /** Whoever sleeps lies on the back under the blanket, head to the wall, the first of them next to the room. */
-  sleep(dt: number, { home, who }: { home: HomeState; who: readonly Who[] }): void {
+  sleep(dt: number, { bed: at, who }: { bed: Berth; who: readonly Who[] }): void {
     for (const p of [this.axe, this.hammer, this.can, this.rule, this.load]) p.put(null);
-    const house = new THREE.Matrix4().makeRotationY(home.turn).setPosition(home.x, home.y, home.z);
     const { bed } = HOUSE;
+    // The blanket and the pillows were made for the bed of a pegged-out house, so any other bed is moved there.
+    const house = new THREE.Matrix4().makeRotationY(at.turn).setPosition(at.x, at.y, at.z).multiply(new THREE.Matrix4().makeTranslation(-bed.x, 0, -bed.z));
     for (const f of Object.values(this.figures)) f.hide();
     who.forEach((name, i) => {
       const root = house.clone()

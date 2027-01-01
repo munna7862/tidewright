@@ -2,7 +2,8 @@ import { clamp } from '../core/math.ts';
 import { LIGHT } from '../world/layout.ts';
 import type { Angler, Catch } from './angling.ts';
 import type { Task } from './farm.ts';
-import { floats, HAS, HOUSE, inward, outward, plan, whole, within, type HomeState } from './homes.ts';
+import { Hall } from './halls.ts';
+import { between, comforts, type Comforts, floats, HAS, outward, plan, whole, within, type HomeState } from './homes.ts';
 import { VINES_A_ROPE, type Homestead } from './homestead.ts';
 import { insideMill } from './mill.ts';
 import { Player, type Footing } from './player.ts';
@@ -302,7 +303,7 @@ export class Crew {
   /** Whether a house wall stands between you and a spot. */
   private walled(x: number, z: number): boolean {
     const y = this.you.body;
-    return this.stead.homes.some((h) => h.built >= HAS.front && within(h, x, z) !== within(h, y.x, y.z));
+    return this.stead.homes.some((h) => between(h, { x, z }, y)) || this.stead.halls.some((h) => h.parts({ x, y: y.y, z }, y));
   }
 
   /** The cycle has been brought to you, by whoever is with you. */
@@ -323,17 +324,17 @@ export class Crew {
 
   /** The house that is being worked on, if it is near enough to matter. */
   get site(): HomeState | null {
-    const h = this.stead.current;
-    if (!h) return null;
     const { you, mate } = this;
     const who = this.order === 'along' ? you.body : mate.body;
+    const h = this.stead.current ?? this.stead.open(who.x, who.z, SITE);
+    if (!h) return null;
     return Math.hypot(h.x - who.x, h.z - who.z) < SITE ? h : null;
   }
 
   /** What the rest of a house still takes, less what there is. */
   private wants(h: HomeState): { wood: number; rope: number } {
     const { stores, woods } = this.stead;
-    const all = plan(h).pieces.slice(h.built).reduce((s, p) => ({ wood: s.wood + p.wood, rope: s.rope + p.rope, light: s.light + (p.light ? p.wood : 0) }), { wood: 0, rope: 0, light: 0 });
+    const all = h instanceof Hall ? h.need : plan(h).pieces.slice(h.built).reduce((s, p) => ({ wood: s.wood + p.wood, rope: s.rope + p.rope, light: s.light + (p.light ? p.wood : 0) }), { wood: 0, rope: 0, light: 0 });
     const lying = woods.piles.reduce((s, p) => s + (!p.of && Math.hypot(p.x - h.x, p.z - h.z) < FIND ? p.logs : 0), 0) + woods.falling.length * 4;
     return { wood: all.wood - Math.min(stores.cane, all.light) - stores.wood - this.mate.logs - lying, rope: all.rope - stores.rope };
   }
@@ -351,8 +352,10 @@ export class Crew {
     const row = this.planting();
     if (row) return row;
     if (!h) return this.lines() ?? this.chores();
+    // What you have drawn goes up as fast as there is wood for it.
+    if (h instanceof Hall && stead.able(h, mate.body)) return { kind: 'build', home: h };
     // The first beam is yours to lay: until then the pegs can still be moved.
-    if (!stead.lacks(h)) {
+    if (!(h instanceof Hall) && !stead.lacks(h)) {
       // And so is the last piece, which makes it a home.
       if (h.built === whole(h) - 1 && !h.kind) {
         this.say('last');
@@ -364,7 +367,7 @@ export class Crew {
     // Pegs alone hold nobody up when there is something nicer to do.
     const cast = h.built === 0 ? this.lines() : null;
     if (cast) return cast;
-    const next = plan(h).pieces[h.built]!;
+    const next = h instanceof Hall ? { ...h.need, light: h.need.light > 0 && h.need.light === h.need.wood } : plan(h).pieces[h.built]!;
     const wants = this.wants(h);
     const { x: yx, z: yz } = this.you.body;
     const tree = (fit: (t: Tree) => boolean, reach = FIND): Tree | null => {
@@ -466,6 +469,7 @@ export class Crew {
     }
     if (job.kind === 'fish') return !this.waters || this.order !== 'along' || !!this.site?.built || Math.hypot(job.x - this.you.body.x, job.z - this.you.body.z) > 8;
     if (!this.stead.all.includes(job.home)) return true;
+    if (job.home instanceof Hall) return !this.stead.able(job.home, this.mate.body);
     return this.stead.lacks(job.home) !== null || job.home.built >= whole(job.home) - (job.home.kind ? 0 : 1);
   }
 
@@ -585,10 +589,7 @@ export class Crew {
     if (this.order === 'stay') {
       this.still(dt);
       // Whoever was asked to wait on the stool stays sitting there.
-      const seat = this.stead.homes.some((h) => {
-        const p = inward(h, b.x, b.z);
-        return h.built >= HAS.inside && Math.hypot(p.x - HOUSE.stool.x, p.z - HOUSE.stool.z) < 0.35;
-      });
+      const seat = this.stead.dwellings.some((h) => comforts(h).seats.some((s) => Math.hypot(s.x - b.x, s.z - b.z) < 0.35 && Math.abs(s.y - b.y) < 0.6));
       if (seat) mate.act = 'sit';
       else if (far < 12) this.face(y.x, y.z, dt);
       return;
@@ -631,11 +632,16 @@ export class Crew {
   private warm(h: HomeState, dt: number): void {
     const { you, mate } = this;
     const b = mate.body;
-    const seat = outward(h, HOUSE.stool.x, HOUSE.stool.z);
-    const taken = Math.hypot(you.body.x - seat.x, you.body.z - seat.z) < 0.75;
-    const to = taken ? outward(h, 0.1, -0.9) : seat;
+    const { seats, fires, floor } = this.stock(h);
+    const reach = (p: { x: number; y: number; z: number }): number => (Math.abs(p.y - h.y) > 1 ? Infinity : Math.hypot(p.x - you.body.x, p.z - you.body.z));
+    const seat = [...seats].sort((p, q) => reach(p) - reach(q)).find((p) => reach(p) < 9);
+    const taken = !seat || reach(seat) < 0.75;
+    // Nobody crowds you in a small room, and nobody runs after you through a large one.
+    const spare = [...floor].filter((p) => reach(p) > 1.1).sort((p, q) => reach(p) - reach(q));
+    const stay = spare.find((p) => Math.hypot(p.x - b.x, p.z - b.z) < 0.5 && reach(p) < 5);
+    const to = taken ? stay ?? spare[0] ?? floor[0] ?? b : seat;
     if (!this.go(taken ? 'floor' : 'fire', to.x, to.z, 0.3, dt)) return;
-    const fire = outward(h, HOUSE.hearth.x, HOUSE.hearth.z);
+    const fire = [...fires].sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z))[0] ?? you.body;
     this.face(fire.x, fire.z, dt);
     if (!taken) {
       [b.x, b.z] = [seat.x, seat.z];
@@ -769,6 +775,22 @@ export class Crew {
       this.say('rope');
       return this.forget();
     }
+    if (h instanceof Hall) {
+      const p = h.next(b.x, b.z, (q) => !stead.affords(q));
+      if (!p) return this.forget();
+      const m = h.middle(p);
+      const to = outward(h.at, m.x, m.z);
+      const far = Math.hypot(to.x - b.x, to.z - b.z);
+      if (!lostWay && !this.go(`piece ${p.bit} ${p.l} ${p.i} ${p.j} ${p.d}`, to.x, to.z, 2.1, dt, true)) return;
+      if (lostWay && far > 12) {
+        this.bother += 7;
+        return this.forget();
+      }
+      if (!this.face(to.x, to.z, dt)) return;
+      if (!start('hammer', 1.3)) return;
+      if (stead.finish(h, p)) this.say('build');
+      return this.forget();
+    }
     // Building: a place outside the wall, or in front of the steps for what goes up inside.
     const piece = lot.pieces[h.built]!;
     const [px, , pz] = piece.at;
@@ -802,7 +824,8 @@ export class Crew {
     const { mate } = this;
     this.forget();
     if (!h || this.order === 'stay') return;
-    const p = outward(h, HOUSE.stool.x, HOUSE.stool.z);
+    const { seats, floor } = this.stock(h);
+    const p = seats.find((s) => Math.abs(s.y - h.y) < 1) ?? floor[0] ?? { x: this.you.body.x, z: this.you.body.z };
     mate.body.put(p.x, h.y, p.z);
     this.quiet = 0;
     const word = morning ? 'morning' : 'evening';
@@ -812,7 +835,15 @@ export class Crew {
 
   /** The finished house you stand in, if any. */
   home(): HomeState | null {
-    const { x, z } = this.you.body;
-    return this.stead.homes.find((h) => h.built >= HAS.inside && within(h, x, z)) ?? null;
+    const { x, y, z } = this.you.body;
+    return this.stead.homes.find((h) => h.built >= HAS.inside && within(h, x, z)) ?? this.stead.halls.find((h) => h.sheltered(x, y, z)) ?? null;
+  }
+
+  /** What there is to sit on and to sit by. Rooms built on to an old house share what is in it. */
+  private stock(h: HomeState): Comforts {
+    const own = comforts(h);
+    if (!(h instanceof Hall) || !h.base) return own;
+    const old = comforts(h.base);
+    return { ...own, seats: [...own.seats, ...old.seats], fires: [...own.fires, ...old.fires] };
   }
 }

@@ -29,7 +29,8 @@ import { DAY_SECONDS, heavens } from './clock.ts';
 import type { Cry } from './farm.ts';
 import { Cycle, PERCH, SADDLE, type Road } from './cycle.ts';
 import type { Noise } from './woods.ts';
-import { HOUSE, outward, roofed, within, type HomeState } from './homes.ts';
+import { BITS, Hall } from './halls.ts';
+import { comforts, type Berth, HOUSE, outward, roofed, within } from './homes.ts';
 import { Nap } from './nap.ts';
 import type { Angler, Noise as Plash, Pools } from './angling.ts';
 import { blockSolids, Homestead } from './homestead.ts';
@@ -98,7 +99,7 @@ export class Game {
   /** You are asleep, or nearly. */
   private nap: Nap | null = null;
   /** Who lies in which bed, while the picture shows it. */
-  private abed: { home: HomeState; who: readonly Who[] } | null = null;
+  private abed: { bed: Berth; who: readonly Who[] } | null = null;
   readonly millModel: MillModel;
   readonly lightModel: LightModel;
   readonly lockModel: LockModel;
@@ -228,7 +229,7 @@ export class Game {
     const road: Road = {
       ...world,
       worn: (x, z) => Math.max(this.ground.mask(x, z, 0), this.solids.floor(x, z, 99) > this.ground.height(x, z) ? 1 : 0),
-      closed: (x, z) => insideMill(x, z) || insideTower(x, this.ground.height(x, z) + 0.5, z) || aboard(this.story.lock, x, z) || this.wreck.inside(x, z) || this.homestead.homes.some((h) => h.built > 0 && within(h, x, z, 0.15)),
+      closed: (x, z) => insideMill(x, z) || insideTower(x, this.ground.height(x, z) + 0.5, z) || aboard(this.story.lock, x, z) || this.wreck.inside(x, z) || [...this.homestead.homes, ...this.homestead.halls].some((h) => h.built > 0 && within(h, x, z, 0.15)),
     };
     this.cycle = new Cycle(road, save?.cycle);
     this.engine.built.add(this.cycleModel.group);
@@ -246,7 +247,7 @@ export class Game {
       wind: { angle: 0, force: 0 },
     };
     this.ears = new Ears(this.ground, this.engine.plants);
-    this.ears.indoors = (x, y, z) => this.homestead.homes.some((h) => roofed(h, x, y, z));
+    this.ears.indoors = (x, y, z) => this.homestead.homes.some((h) => roofed(h, x, y, z)) || this.homestead.halls.some((h) => h.sheltered(x, y, z));
     this.fit();
     addEventListener('resize', () => this.fit());
   }
@@ -588,6 +589,7 @@ export class Game {
     if (cycle.state.riding) return Math.abs(cycle.speed) < 3 && this.sinceRide > 0.5 ? { id: 'off', x: 0, y: 0, z: 0, near: 0, label: 'Get off the cycle', act: () => this.mount(false) } : null;
     const eye = this.engine.camera.position;
     const look = new THREE.Vector3(0, 0, -1).applyQuaternion(this.engine.camera.quaternion);
+    if (this.homestead.drawing) return this.homestead.drawDeed;
     if (this.homestead.pegging) return this.homestead.pegDeed;
     if (this.homestead.planting) return this.homestead.seedDeed;
     const { x, z } = this.player;
@@ -596,7 +598,7 @@ export class Game {
     const two = this.crew.met && this.crew.order === 'along' && Math.hypot(mate.body.x - x, mate.body.z - z) < 8;
     // Faint, so that whoever or whatever you look at beside it comes first.
     const saddle: Deed = { id: 'cycle', x: cycle.state.x, y: cycle.y + 0.8, z: cycle.state.z, near: 2.4, aim: 0.7, faint: true, label: two ? `Ride the cycle with ${NAMES[mate.who]}` : 'Ride the cycle', act: () => this.mount(true) };
-    const here = pickDeed([...(this.player.swimming || Math.hypot(cycle.state.x - x, cycle.state.z - z) > 2.5 || !(cycle.shut || cycle.open(this.player, cycle.state, this.player.y)) ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z), ...this.wreck.deeds(this.player, this.helper()), ...(this.sinceWork < 1.2 ? [] : [...this.crew.deeds(), ...this.guests.deeds(this.player)])], eye, look, (x, z) => this.ground.height(x, z), this.grip);
+    const here = pickDeed([...(this.player.swimming || Math.hypot(cycle.state.x - x, cycle.state.z - z) > 2.5 || !(cycle.shut || cycle.open(this.player, cycle.state, this.player.y)) ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z, this.player.y), ...this.wreck.deeds(this.player, this.helper()), ...(this.sinceWork < 1.2 ? [] : [...this.crew.deeds(), ...this.guests.deeds(this.player)])], eye, look, (x, z) => this.ground.height(x, z), this.grip);
     // A rod in the hands wants water, unless you look straight at something to do.
     if (!rod.out || this.player.swimming || this.crew.home()) return here;
     if (here && !here.last && here.id !== this.grip) {
@@ -636,7 +638,7 @@ export class Game {
   /** Your line and your companion's. */
   private angle(dt: number): void {
     const { homestead: { angling, busy }, crew, player } = this;
-    if (angling.out && ((busy && !angling.busy) || player.swimming || this.homestead.pegging)) angling.away();
+    if (angling.out && ((busy && !angling.busy) || player.swimming || this.homestead.pegging || this.homestead.drawing)) angling.away();
     const before = angling.phase;
     angling.step(dt, this.angler, this.pools());
     if (before === 'fight' && angling.phase === 'landed') crew.caught(angling.fish, true);
@@ -661,7 +663,7 @@ export class Game {
     if (input.took('KeyF') && !homestead.pegging && !riding && up) {
       if (this.player.swimming) homestead.angling.tell.push({ text: 'Not while you swim. Find somewhere to stand.' });
       else {
-        homestead.planting = null;
+        homestead.planting = homestead.drawing = null;
         homestead.angling.toggle();
       }
       this.sound?.knock();
@@ -671,14 +673,30 @@ export class Game {
       this.sound?.knock();
     }
     if (input.took('KeyC')) this.trade();
+    if (input.took('KeyH') && !story.boat.state.aboard && !riding && !this.player.swimming && up) {
+      homestead.draw();
+      this.sound?.knock();
+    }
+    if (homestead.drawing) {
+      if (input.took('KeyX')) homestead.choose(homestead.drawing.bit === 'take' ? 'floor' : 'take');
+      const turned = input.takeWheel();
+      if (turned) homestead.leaf(Math.sign(turned));
+      BITS.forEach((bit, n) => {
+        if (n < 10 && input.took(`Digit${(n + 1) % 10}`)) homestead.choose(bit);
+      });
+    }
+    homestead.met = this.crew.met;
     if (story.boat.state.aboard) homestead.pegging = null;
+    if (story.boat.state.aboard || this.player.swimming || riding) homestead.drawing = null;
     if (story.boat.state.aboard || this.player.swimming) homestead.planting = null;
     if (input.took('KeyQ') && up) {
-      if (homestead.pegging) homestead.pegging.spin += Math.PI / 8;
+      if (homestead.drawing) homestead.leaf(1);
+      else if (homestead.pegging) homestead.pegging.spin += Math.PI / 8;
       else if (this.turning) this.turning();
       else story.hand++;
     }
     homestead.aimPegs(this.player.x, this.player.z, this.player.yaw);
+    homestead.aimDrawing({ x: this.player.x, y: this.player.eye, z: this.player.z }, this.player.y, this.player.yaw, this.player.pitch);
     homestead.aimSeedling(this.player.x, this.player.z, this.player.yaw);
     this.sleep(dt);
     this.sinceWork += dt;
@@ -724,7 +742,7 @@ export class Game {
   private trade(): void {
     const { crew, player: p } = this;
     if (!crew.met || this.story.boat.state.aboard || this.cycle.state.riding || this.homestead.wake !== null) return;
-    this.homestead.pegging = this.homestead.planting = null;
+    this.homestead.pegging = this.homestead.planting = this.homestead.drawing = null;
     this.homestead.angling.away();
     this.flight = { x: p.x, y: p.eye, z: p.z, yaw: p.yaw, pitch: p.pitch, t: 0 };
     crew.swap();
@@ -748,7 +766,8 @@ export class Game {
     const { nap } = this;
     if (this.input.took('KeyE') || this.input.took('Space')) nap.hurry();
     const leap = nap.step(dt);
-    this.abed = nap.scene && home ? { home, who: this.crew.retires(home) ? [this.crew.you.who, this.crew.mate.who] : [this.crew.you.who] } : null;
+    const bed = homestead.berth ?? (home && comforts(home).beds[0]);
+    this.abed = nap.scene && home && bed ? { bed, who: this.crew.retires(home) ? [this.crew.you.who, this.crew.mate.who] : [this.crew.you.who] } : null;
     this.watcher?.blink(nap.shut);
     if (leap) {
       this.hours = Math.max(this.hours, homestead.wake);
@@ -757,8 +776,8 @@ export class Game {
       this.weather(0);
       this.jumped = true;
       this.crew.wake(home, this.hours % 24 < 12);
-      const bed = homestead.homes.find((h) => within(h, this.player.x, this.player.z));
-      if (bed) homestead.farm.slept(bed);
+      const house = homestead.dwellings.find((h) => within(h, this.player.x, this.player.z));
+      if (house) homestead.farm.slept(house);
       this.store();
     }
     if (nap.over) this.nap = homestead.wake = null;
@@ -808,10 +827,20 @@ export class Game {
     this.lightModel.lamps(this.engine, this.story.light, this.engine.camera.position);
     if (this.abed) {
       // A candle by the bed, in place of the mill's lantern, which nobody can see from here.
-      const { home } = this.abed;
-      const at = outward(home, HOUSE.bed.x + HOUSE.bed.w + 0.5, HOUSE.bed.z - 0.1);
-      this.engine.lamp(0, at.x, home.y + 1.7, at.z, 7, 2.2);
+      const { bed } = this.abed;
+      const at = outward(bed, this.beside(bed) * (HOUSE.bed.w + 0.5), -0.1);
+      this.engine.lamp(0, at.x, bed.y + 1.7, at.z, 7, 2.2);
     }
+  }
+
+  /** Which side of a bed has room to look at it from: 1 right, -1 left, 0 neither, and then the foot has to do. */
+  private beside(bed: Berth): number {
+    const home = this.crew.home();
+    if (!(home instanceof Hall)) return 1;
+    return [1, -1].find((s) => {
+      const p = outward(bed, s * 1.62, 0.35);
+      return home.sheltered(p.x, bed.y + 0.1, p.z) && !home.parts({ ...p, y: bed.y }, bed);
+    }) ?? 0;
   }
 
   placeCamera(): void {
@@ -836,11 +865,12 @@ export class Game {
     cam.rotation.set(p.pitch + nod, p.yaw, Math.sin(beat) * 0.0022 * sway + tilt + (riding ? this.cycle.lean * 0.5 : 0), 'YXZ');
     if (this.abed) {
       // From beside the fire.
-      const { home } = this.abed;
-      const at = outward(home, HOUSE.bed.x + 1.5, HOUSE.bed.z + 0.35);
-      const to = outward(home, HOUSE.bed.x + 0.1, HOUSE.bed.z - 0.55);
-      cam.position.set(at.x, home.y + 2.05, at.z);
-      cam.lookAt(to.x, home.y + 0.6, to.z);
+      const { bed } = this.abed;
+      const side = this.beside(bed);
+      const at = side ? outward(bed, side * 1.5, 0.35) : outward(bed, 0.35, 1.45);
+      const to = outward(bed, side * 0.1, side ? -0.55 : -0.5);
+      cam.position.set(at.x, bed.y + 2.05, at.z);
+      cam.lookAt(to.x, bed.y + 0.6, to.z);
     }
     const from = this.flight;
     if (from) {

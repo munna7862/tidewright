@@ -2,7 +2,7 @@ import { clamp } from '../core/math.ts';
 import { hash2 } from '../core/noise.ts';
 import { live, newBeast, type Beast, type Range } from './beasts.ts';
 import { MILL } from '../world/layout.ts';
-import { COOP, HAS, HOUSE, inward, outward, plan, QUERN, SHED, whole, within, type HomeState } from './homes.ts';
+import { comforts, roofed, COOP, inward, outward, plan, QUERN, SHED, whole, within, type HomeState } from './homes.ts';
 import { SPINDLE } from './mill.ts';
 import type { Deed } from './story.ts';
 
@@ -144,7 +144,8 @@ export const counted = (f: Food, n: number): string => `${n} ${FOOD_NAMES[f][n =
 
 /** What a farm needs from the rest of the homestead. */
 export interface Lot {
-  readonly homes: readonly HomeState[];
+  /** Every house that somebody can live in. */
+  houses(): readonly HomeState[];
   readonly works: readonly HomeState[];
   /** Keeps time of whatever is held, as chopping does. True when enough has been done. */
   labour(id: string, dt: number, seconds: number, tool: 'hands' | 'can'): boolean;
@@ -268,7 +269,7 @@ export class Farm {
 
   /** You have slept here. A cat notices such things, and she likes the first house best. */
   slept(h: HomeState): void {
-    if (this.cat || h !== this.lot.homes.find((q) => q.built >= whole(q))) return;
+    if (this.cat || h !== this.lot.houses()[0]) return;
     this.cat = true;
     this.lot.say('A grey cat sits by the hearth, as if the house had always been hers.', true);
   }
@@ -312,7 +313,7 @@ export class Farm {
   private herd(dt: number, night: number, rain: number, who: readonly { x: number; y: number; z: number }[]): void {
     const yards = this.done('yard');
     const gardens = this.done('garden');
-    const house = this.lot.homes.find((h) => h.built >= whole(h));
+    const house = this.lot.houses()[0];
     const { meadow: m, beasts } = this;
     const want = (id: number): Beast | undefined => beasts.find((b) => b.id === id);
     const put = (kind: Beast['kind'], id: number, p: { x: number; z: number }, y: number): Beast => {
@@ -373,7 +374,7 @@ export class Farm {
       if (h) {
         const lot = plan(h);
         const fence = outward(h, -1.6, lot.d + 1.0);
-        const round = (x: number, z: number): boolean => Math.hypot(x - h.x, z - h.z) < 16 && !m.wet(x, z) && !this.lot.homes.some((q) => within(q, x, z, 0.4)) && !this.lot.works.some((q) => within(q, x, z, 0.3));
+        const round = (x: number, z: number): boolean => Math.hypot(x - h.x, z - h.z) < 16 && !m.wet(x, z) && !this.lot.houses().some((q) => within(q, x, z, 0.4)) && !this.lot.works.some((q) => within(q, x, z, 0.3));
         // She comes in from open ground in front of the garden, from where the way to the fence is clear.
         const open = (): { x: number; z: number } => {
           for (const far of [9, 7, 5, 3]) for (const a of [-0.7, 0.7, -0.3, 0.3, -1.1, 1.1, 0]) {
@@ -396,16 +397,19 @@ export class Farm {
       }
     }
     if (this.cat && house) {
-      const mat = outward(house, 1.35, -0.75);
+      // On the rug before the fire, or wherever there is room.
+      const drawn = house.kind === 'hall' ? comforts(house) : null;
+      const near = drawn && (drawn.floor.find((p) => drawn.fires[0] && Math.hypot(p.x - drawn.fires[0].x, p.z - drawn.fires[0].z) < 2.6) ?? drawn.floor[0]);
+      const mat = near ?? outward(house, 1.35, -0.75);
       const b = want(200) ?? put('cat', 200, mat, house.y + 0.5);
       const dry = rain > 0.1 || dark;
-      const room = (x: number, z: number): boolean => within(house, x, z, -0.35);
+      const room = (x: number, z: number): boolean => (drawn ? roofed(house, x, house.y + 0.1, z) : within(house, x, z, -0.35));
       // By day she keeps the steps; in the wet and the dark, the rug before the fire.
       act(b, {
         ...base, allows: room, sleepy: Math.hypot(b.x - mat.x, b.z - mat.z) < 0.4 && dry, goal: dry ? { ...mat, near: 0.35 } : null,
-        spot: (u, v) => outward(house, -0.9 + u * 2.4, -1.5 + v * 2.9),
+        spot: (u, v) => (drawn?.floor.length ? drawn.floor[Math.floor(u * 0.999 * drawn.floor.length)]! : outward(house, -0.9 + u * 2.4, -1.5 + v * 2.9)),
       });
-      if (!within(house, b.x, b.z, -0.2)) Object.assign(b, mat);
+      if (!within(house, b.x, b.z, drawn ? 0 : -0.2)) Object.assign(b, { x: mat.x, z: mat.z });
     }
   }
 
@@ -512,7 +516,7 @@ export class Farm {
   }
 
   /** What can be done from here. */
-  deeds(x: number, z: number): Deed[] {
+  deeds(x: number, z: number, y = NaN): Deed[] {
     const list: Deed[] = [];
     for (const h of this.ground) if (Math.hypot(h.x - x, h.z - z) < 11) this.bedsOf(h).forEach((b, i) => list.push(this.bedDeed(h, b, i)));
     for (const h of this.done('yard')) {
@@ -554,7 +558,9 @@ export class Farm {
         : { id: 'stones', ...stones, y: MILL.y + 1.2, near: 2.6, faint: true, label: 'Look at the millstone', act: () => this.lot.say('It grinds wheat twice as well as a quern does, whenever the sails turn.') });
     }
     for (const b of this.beasts) if (Math.hypot(b.x - x, b.z - z) < 3.5 && !roosting(b)) list.push(this.beastDeed(b));
-    for (const h of this.lot.homes) if (h.built >= HAS.inside && within(h, x, z)) list.push(...this.hearth(h));
+    for (const h of this.lot.houses()) comforts(h).fires.forEach((f, n) => {
+      if (Math.hypot(f.x - x, f.z - z) < 4 && within(h, x, z) && !(Math.abs(f.y - y) > 1.2)) list.push(...this.hearth(f, n));
+    });
     return list;
   }
 
@@ -631,10 +637,10 @@ export class Farm {
     return Object.entries(d.takes).every(([f, n]) => this.larder[f as Food] >= n);
   }
 
-  private hearth(h: HomeState): Deed[] {
+  private hearth(h: { x: number; y: number; z: number; turn: number }, n: number): Deed[] {
     const ready = DISHES.filter((d) => this.can(d));
     // Each meal is a new press.
-    const at = { id: `cook-${this.meals}`, ...outward(h, HOUSE.hearth.x - 0.3, HOUSE.hearth.z), y: h.y + 0.7, near: 2.6, aim: 0.8 };
+    const at = { id: `cook-${this.meals}-${n}`, ...outward(h, 0, 0.3), y: h.y + 0.7, near: 2.6, aim: 0.8 };
     if (!ready.length) {
       return [{ ...at, faint: true, label: 'Look at the hearth', act: () => this.lot.say(`Three carrots roast well over this fire, two eggs make an omelette, and fish is good straight off the coals. ${this.done('garden').length ? '' : 'A garden would help. Press B outside to peg one out.'}`.trim()) }];
     }
@@ -646,7 +652,7 @@ export class Farm {
       act: (dt) => {
         if (!this.lot.labour('cook', dt, 2, 'hands')) return;
         for (const [f, n] of Object.entries(d.takes)) this.gain(f as Food, -n);
-        this.noises.push({ noise: 'sizzle', ...outward(h, HOUSE.hearth.x, HOUSE.hearth.z) });
+        this.noises.push({ noise: 'sizzle', x: h.x, z: h.z });
         const first = !this.cooked.has(d.id);
         this.cooked.add(d.id);
         this.fed = this.hours + FED;
