@@ -150,11 +150,15 @@ async function main(): Promise<void> {
   fill();
   // Four times a second is soon enough to see something land in the row.
   setInterval(() => void (game.paused || settings.bag === 'off' || fill()), 250);
-  const turnBag = (): void => {
-    settings.bag = bag.look = LOOKS[(LOOKS.indexOf(settings.bag) + 1) % LOOKS.length]!;
+  const choice = $<HTMLSelectElement>('things');
+  const turnBag = (look: Look): void => {
+    settings.bag = bag.look = look;
+    choice.value = look;
     fill();
     keepSettings(settings);
   };
+  choice.value = settings.bag;
+  choice.addEventListener('change', () => turnBag(LOOKS.find((l) => l === choice.value) ?? 'names'));
   const chart = new Chart(game.ground, $<HTMLCanvasElement>('chart'));
   const journal = $('journal');
 
@@ -342,7 +346,7 @@ async function main(): Promise<void> {
       if (!e.repeat) open(journal.hidden ? 'journal' : 'play');
     } else if (e.code === 'Escape' && !journal.hidden) open('play');
     else if (e.code === 'Escape' && game.input.active && !game.input.locked) open('menu');
-    else if (e.code === 'KeyI' && game.input.active && !e.repeat) turnBag();
+    else if (e.code === 'KeyI' && game.input.active && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) turnBag(LOOKS[(LOOKS.indexOf(settings.bag) + 1) % LOOKS.length]!);
     else if (e.code === 'F3') {
       e.preventDefault();
       measuring = !measuring;

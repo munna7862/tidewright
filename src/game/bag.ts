@@ -1,6 +1,6 @@
 import { FOOD_NAMES, FOODS, type Food } from './farm.ts';
 import type { Homestead } from './homestead.ts';
-import type { Thing } from './save.ts';
+import { WHEELS, type Thing } from './save.ts';
 import type { Story } from './story.ts';
 import { TREE_KINDS, type TreeKind } from './woods.ts';
 
@@ -22,7 +22,7 @@ export function carried(stead: Homestead, story: Pick<Story, 'carried' | 'bag'>)
   for (const [id, name] of [['wood', 'Logs'], ['cane', 'Bamboo'], ['vine', 'Vine'], ['rope', 'Rope']] as const) if (stores[id] > 0) add('stuff', id, name, stores[id]);
   for (const k of TREE_KINDS) if (grove.seedlings[k] > 0) add('plant', `young-${k}`, `Young ${TREE_LABEL[k].toLowerCase()}`, grove.seedlings[k], k === 'palm' || k === 'banana' || k === 'treefern' ? 'frond' : k === 'bamboo' ? 'shoot' : 'sprout');
   for (const f of FOODS) if (farm.larder[f] > 0) add('food', f, FOOD_LABEL[f] ?? title(FOOD_NAMES[f][farm.larder[f] === 1 ? 0 : 1]), farm.larder[f]);
-  for (const teeth of story.carried) add('find', `wheel-${teeth}`, `Wheel of ${teeth}`, 0, 'wheel');
+  for (const teeth of WHEELS) if (story.carried.includes(teeth)) add('find', `wheel-${teeth}`, `Wheel of ${teeth}`, 0, 'wheel');
   for (const t of story.bag) add('find', t, FIND_LABEL[t], 0);
   return list;
 }

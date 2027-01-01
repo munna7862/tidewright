@@ -43,14 +43,17 @@ export const hasIcon = (name: string): boolean => name in ICONS;
 /** The row along the top that shows all you have. */
 export class Bag {
   private readonly row: HTMLElement;
-  private readonly shown = new Map<string, { chip: HTMLElement; count: HTMLElement; name: HTMLElement; many: number }>();
+  private readonly shown = new Map<string, { chip: HTMLElement; count: HTMLElement; name: HTMLElement; many: number; fade: number }>();
   private first = true;
 
   constructor(row: HTMLElement) {
     this.row = row;
+    row.setAttribute('role', 'list');
   }
 
   set look(look: Look) {
+    // Coming back into sight, nothing in it is news.
+    if (this.row.dataset.look === 'off') this.first = true;
     this.row.dataset.look = look;
   }
 
@@ -67,18 +70,23 @@ export class Bag {
         const chip = document.createElement('li');
         chip.className = c.kind;
         chip.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[c.icon] ?? ''}</svg><b></b><span></span>`;
-        s2 = { chip, count: chip.querySelector('b')!, name: chip.querySelector('span')!, many: NaN };
+        s2 = { chip, count: chip.querySelector('b')!, name: chip.querySelector('span')!, many: NaN, fade: 0 };
         this.shown.set(c.id, s2);
       }
       if (s2.chip === before) before = before.nextElementSibling;
       else this.row.insertBefore(s2.chip, before);
       if (s2.name.textContent !== c.name) s2.name.textContent = c.name;
       if (s2.many === c.many) continue;
+      s2.chip.setAttribute('aria-label', c.many ? `${c.name}: ${c.many}` : c.name);
       // What has just changed stands out for a moment.
       if (!this.first) {
-        s2.chip.classList.remove('new');
-        void s2.chip.offsetWidth;
-        s2.chip.classList.add('new');
+        const { chip } = s2;
+        chip.classList.remove('new');
+        void chip.offsetWidth;
+        chip.classList.add('new');
+        clearTimeout(s2.fade);
+        // Taken off by the clock, or every mark would play again each time the journal closes.
+        s2.fade = window.setTimeout(() => chip.classList.remove('new'), 1150);
       }
       s2.many = c.many;
       s2.count.textContent = c.many ? `${c.many}` : '';
