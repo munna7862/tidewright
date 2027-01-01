@@ -1,6 +1,7 @@
 import { clamp, wrapAngle } from '../core/math.ts';
 import type { Act } from './crew.ts';
-import { HAS, outward, plan, within, type HomeState } from './homes.ts';
+import { Hall, WAYS } from './halls.ts';
+import { between, comforts, outward, plan, within, type HomeState, livable } from './homes.ts';
 import type { Homestead } from './homestead.ts';
 import { insideMill } from './mill.ts';
 import { Player, type Footing } from './player.ts';
@@ -123,16 +124,27 @@ export class Guests {
   /** The house they live in, or null. Houses can change, so they go to the nearest one that is finished. */
   get home(): HomeState | null {
     if (this.state.how !== 'home') return null;
-    return this.nearest(this.state.x, this.state.z);
+    const { x, z } = this.state;
+    const near = this.nearest(x, z);
+    const here = (h: HomeState): boolean => Math.hypot(h.x - x, h.z - z) < 3;
+    if (near && here(near)) return near;
+    // A house that is being rebuilt, with a wall out for the moment, is still theirs.
+    return this.stead.halls.find((h) => h.built > 0 && here(h)) ?? near;
   }
 
-  private finished(h: HomeState): boolean {
-    return h.built >= HAS.inside;
+  /** Where each of them sleeps in a house that you have drawn: in beds that are not yours, or in blankets on the floor. */
+  berth(h: HomeState, i: number): { x: number; y: number; z: number; turn: number; flat: boolean } | null {
+    if (!(h instanceof Hall)) return null;
+    const { beds, floor } = comforts(h);
+    const places = beds.slice(1).flatMap((b) => [-0.38, 0.38].map((side) => ({ ...outward(b, side, 0), y: b.y, turn: b.turn, flat: false })));
+    const flat = floor.filter((_, k) => k % 2 === 0 || floor.length < 6).map((p) => ({ ...p, flat: true }));
+    if (!beds.length) return flat[i] ?? { ...outward(h, i - 1, 0), y: h.y, turn: h.turn, flat: true };
+    return [...places, ...flat][i] ?? { ...beds[0]!, ...outward(beds[0]!, 0, 1.3 + i * 0.1), flat: true };
   }
 
   private nearest(x: number, z: number): HomeState | null {
     let best: HomeState | null = null;
-    for (const h of this.stead.homes) if (this.finished(h) && (!best || Math.hypot(h.x - x, h.z - z) < Math.hypot(best.x - x, best.z - z))) best = h;
+    for (const h of this.stead.dwellings) if ((!best || Math.hypot(h.x - x, h.z - z) < Math.hypot(best.x - x, best.z - z))) best = h;
     return best;
   }
 
@@ -310,7 +322,7 @@ export class Guests {
 
   private follow(dt: number, you: Player, mate: Player, away: boolean, leapt: boolean): void {
     const apart = away || you.swimming || insideMill(you.x, you.z) || Math.hypot(you.x - LIGHT.x, you.z - LIGHT.z) < 5.5 || Math.abs(you.y - this.world.height(you.x, you.z, -1e6)) > 2.5;
-    const house = this.stead.homes.find((h) => this.finished(h) && within(h, you.x, you.z, 1));
+    const house = this.stead.dwellings.find((h) => within(h, you.x, you.z, 1));
     this.people.forEach((g, i) => {
       const b = g.body;
       const far = Math.hypot(you.x - b.x, you.z - b.z);
@@ -351,15 +363,16 @@ export class Guests {
     const tell = (text: string): void => void this.tell.push({ text, keep: true });
     tell(say('lyra', 'Oh. Look at it. You built this?'));
     tell(say('kira', 'Good joints. Square corners. Whoever measured this is a friend of mine already.'));
-    tell(say('tori', 'And a loft to sleep in. We can sling three beds up there and be in nobody’s way.'));
-    this.tell.push({ text: 'Tori, Kira and Lyra live at your house now. They sleep in the loft, work round the house by day, and lay something by for you every morning.', good: true, keep: true });
+    const drawn = this.home instanceof Hall;
+    tell(say('tori', drawn ? 'And room for all of us. Give me a corner and a blanket, and I sleep like a stone.' : 'And a loft to sleep in. We can sling three beds up there and be in nobody’s way.'));
+    this.tell.push({ text: `Tori, Kira and Lyra live at your house now. ${drawn ? 'They take the spare beds, or blankets on the floor while there are none' : 'They sleep in the loft'}, work round the house by day, and lay something by for you every morning.`, good: true, keep: true });
   }
 
   /** Spots round the house for work, clear of the door, the steps and every other plot. */
   private lay(h: HomeState): void {
     if (this.posts.length && this.clock - this.laid < 1 && this.postsAt === h) return;
     [this.laid, this.postsAt] = [this.clock, h];
-    const key = this.stead.grove.trees.length + [h, ...this.stead.all].map((q) => `${q.x.toFixed(1)},${q.z.toFixed(1)},${q.built > 0}`).join(' ');
+    const key = this.stead.grove.trees.length + [h, ...this.stead.all].map((q) => `${q.x.toFixed(1)},${q.z.toFixed(1)},${q.built > 0}${q instanceof Hall ? `${q.ground0} ${q.flights.map((f) => `${f.x},${f.z}`).join(' ')}` : ''}`).join(' ');
     if (key === this.postsFor) return;
     this.postsFor = key;
     this.laying = true;
@@ -374,8 +387,13 @@ export class Guests {
           // Nearest the wished side first, then further round both ways. 0 is to the right of the door.
           const a = from + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 12);
           const l = { x: Math.cos(a) * (rim + far), z: Math.sin(a) * (rim + far) };
-          if (l.z > d - 0.5 && Math.abs(l.x - gate.x) < 2.3) continue;
+          if (l.z > d - 0.5 && Math.abs(l.x - gate.x) < 2.3 && !(h instanceof Hall)) continue;
           const p = outward(h, l.x, l.z);
+          // Every door of a house of your own stays free.
+          if (this.stead.halls.some((q) => q.flights.some((f) => {
+            const foot = outward(q.at, f.x + WAYS[f.way]![0] * 1.5, f.z + WAYS[f.way]![1] * 1.5);
+            return Math.hypot(foot.x - p.x, foot.z - p.z) < 2.8;
+          }))) continue;
           if (!this.open(p.x, p.z, h.y - 0.8, 1.25) || this.stead.all.some((q) => within(q, p.x, p.z, 1.3))) continue;
           if (chosen.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 3.4)) continue;
           const yaw = wrapAngle(Math.atan2(-(p.x - h.x), -(p.z - h.z)) + (act === 'sit' ? 0.5 : 2.2));
@@ -405,7 +423,7 @@ export class Guests {
     }
     [this.state.x, this.state.z] = [h.x, h.z];
     this.lay(h);
-    const night = nightly(hours);
+    const night = nightly(hours) && livable(h);
     const far = Math.hypot(you.x - h.x, you.z - h.z);
     this.people.forEach((g, i) => {
       const post = this.posts[i]!;
@@ -422,6 +440,14 @@ export class Guests {
         // Down the ladder, one after another.
         if (hours % 24 < DOWN + 0.05 + i * 0.08) return;
         g.bed = null;
+        const bed = this.berth(h, i);
+        if (bed) {
+          const { floor } = comforts(h);
+          const up = [...floor].sort((p, q) => Math.hypot(p.x - bed.x, p.z - bed.z) - Math.hypot(q.x - bed.x, q.z - bed.z))[bed.flat ? 0 : Math.min(i, floor.length - 1)] ?? post;
+          this.put(g, up.x, up.z, h.y + 0.5);
+          this.legs[i]!.reset();
+          return;
+        }
         g.rung = 1;
       }
       if (g.rung !== null) return this.climb(g, i, h, dt, -1);
@@ -470,8 +496,13 @@ export class Guests {
     if (g.rung !== null) return this.climb(g, i, h, dt, 1);
     // One after another, so that the door never sees three.
     if (this.hours % 24 >= UP && this.hours % 24 < UP + i * 0.12) return;
-    const p = outward(h, LOFT.foot.x, LOFT.foot.z);
+    const bed = this.berth(h, i);
+    const p = bed ? (!bed.flat && h instanceof Hall && h.beside(bed)) || bed : outward(h, LOFT.foot.x, LOFT.foot.z);
     this.busy[i] = this.busy[i]! + dt;
+    if (bed) {
+      if (this.walk(g, i, 'bed', p.x, p.z, 0.5, dt, you, mate) || (this.busy[i]! > 40 && (!this.seen(you, g.body.x, g.body.z) || this.busy[i]! > 70))) this.lie(g, i, h);
+      return;
+    }
     if (this.walk(g, i, 'ladder', p.x, p.z, 0.4, dt, you, mate)) {
       g.rung = 0;
       this.busy[i] = 0;
@@ -479,10 +510,11 @@ export class Guests {
   }
 
   private lie(g: Guest, i: number, h: HomeState): void {
-    const p = outward(h, (LOFT.x0 + LOFT.x1) / 2, LOFT.beds[i]!);
+    const bed = this.berth(h, i);
+    const p = bed ?? outward(h, (LOFT.x0 + LOFT.x1) / 2, LOFT.beds[i]!);
     Object.assign(g, { bed: i, rung: null, hidden: false, act: 'none' });
     this.busy[i] = 0;
-    g.body.put(p.x, h.y + LOFT.y, p.z);
+    g.body.put(p.x, bed ? bed.y : h.y + LOFT.y, p.z);
   }
 
   private climb(g: Guest, i: number, h: HomeState, dt: number, way: 1 | -1): void {
@@ -521,7 +553,7 @@ export class Guests {
   private news(you: Player): void {
     if (this.offered || this.state.how !== 'wait' || !this.nearest(you.x, you.z)) return;
     this.offered = true;
-    this.tell.push({ text: 'Your house has a roof, and a loft with room for three. Tori, Kira and Lyra still wait by the wreck. Go and ask them along.', keep: true });
+    this.tell.push({ text: 'Your house has a roof, and room for three more. Tori, Kira and Lyra still wait by the wreck. Go and ask them along.', keep: true });
   }
 
   deeds(you: Player): Deed[] {
@@ -532,16 +564,31 @@ export class Guests {
       const b = g.body;
       if (g.hidden || g.bed !== null || g.rung !== null || Math.hypot(b.x - you.x, b.z - you.z) > 4) continue;
       // Nobody talks through a wall.
-      if (this.stead.homes.some((h) => h.built >= HAS.front && within(h, b.x, b.z) !== within(h, you.x, you.z))) continue;
+      if (this.stead.homes.some((h) => between(h, b, you)) || this.stead.halls.some((h) => h.parts(b, you))) continue;
       const name = GUEST_NAMES[g.who];
       const house = this.nearest(b.x, b.z);
       // One of them speaks for all when they should wait; with the others you can chat on the way.
       const [label, act] = how === 'along' && g.who === 'tori' ? ['Ask them to wait here', () => this.ask(g, 'stay')]
         : how === 'wait' && house ? ['Ask them to come along', () => this.ask(g, 'come')]
           : [`Talk to ${name}`, () => this.chat(g)];
-      list.push({ id: `guest-${g.who}`, x: b.x, y: b.y + 1.3, z: b.z, near: 3.2, faint: true, aim: 0.93, label, act });
+      // With two houses or more, Tori can be asked to move.
+      const next = how === 'home' && g.who === 'tori' ? this.elsewhere : null;
+      list.push({ id: `guest-${g.who}`, x: b.x, y: b.y + 1.3, z: b.z, near: 3.2, faint: true, aim: 0.93, label: next ? `${label}  (Q: ask them to move to your other house)` : label, act, ...(next && { turn: () => this.move(next) }) });
     }
     return list;
+  }
+
+  /** The next of your houses after the one they live in. */
+  private get elsewhere(): HomeState | null {
+    const all = this.stead.dwellings;
+    const { home } = this;
+    return home && all.length > 1 ? all[(all.indexOf(home) + 1) % all.length]! : null;
+  }
+
+  private move(h: HomeState): void {
+    [this.state.x, this.state.z] = [h.x, h.z];
+    for (const l of this.legs) l.reset();
+    this.tell.push({ text: say('tori', 'The other house? Give us a minute to roll up the blankets. We will find our own way there.'), now: true });
   }
 
   private ask(g: Guest, what: 'stay' | 'come'): void {
@@ -563,7 +610,7 @@ export class Guests {
   get aim(): string | null {
     const { how } = this.state;
     if (how === 'shut') return null;
-    if (how === 'home') return 'Tori, Kira and Lyra live at your house. They sleep in the loft and lay something by for you every morning.';
+    if (how === 'home') return 'Tori, Kira and Lyra live at your house. They sleep under your roof and lay something by for you every morning.';
     if (how === 'along') return 'Tori, Kira and Lyra are walking with you. Lead them to your house.';
     return this.nearest(0, 0) ? 'Tori, Kira and Lyra wait for you to take them to your house.' : 'Tori, Kira and Lyra camp by the wreck until you have a finished house to take them to.';
   }

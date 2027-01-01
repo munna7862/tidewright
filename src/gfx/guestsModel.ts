@@ -37,6 +37,12 @@ function loft(): Kit {
   return k;
 }
 
+/** Somewhere to sleep on a floor. */
+function straw(k: Kit): void {
+  k.box(0, 0.05, 0, 0.7, 0.1, 2.0, { stuff: 'cloth', tone: 0.45, sky: 0.5 });
+  k.box(0, 0.14, -0.8, 0.46, 0.1, 0.3, { stuff: 'cloth', tone: 0.95, sky: 0.5 });
+}
+
 /** A trestle with a plank in the making. */
 function bench(k: Kit): void {
   for (const s of [-1, 1]) {
@@ -93,7 +99,7 @@ export class GuestsModel {
   private work: Generator<void, Figure> | null = null;
   private readonly hammer: Part;
   private readonly can: Part;
-  private things: { loft: Part; quilts: Part[]; bench: Part; chart: Part; pots: Part; seat: Part } | null = null;
+  private things: { loft: Part; quilts: Part[]; straw: Part[]; bench: Part; chart: Part; pots: Part; seat: Part } | null = null;
 
   constructor() {
     const part = (make: (k: Kit) => void, name: string): Part => {
@@ -139,6 +145,7 @@ export class GuestsModel {
     const cover = quilt([0], 0.37);
     return {
       loft: this.add(new Part(loft(), 'loft')), quilts: LOFT.beds.map(() => this.add(new Part(cover, 'blanket in the loft', { twoSided: true }))),
+      straw: GUESTS.map(() => part(straw, 'straw and a pillow')),
       bench: part(bench, 'work bench'), chart: part(chart, 'chart on a barrel'), pots: part(pots, 'pots'), seat: part(seat, 'seat'),
     };
   }
@@ -161,7 +168,7 @@ export class GuestsModel {
     // Nobody looks out from inside a head, and nobody sees into a loft from across the meadow.
     if (!guests.out || g.hidden || far > 260 || Math.hypot(b.x - eye.x, b.y + 1.55 - eye.y, b.z - eye.z) < 0.55 || (g.bed !== null && far > 30)) return f.hide();
     if (g.bed !== null && home) {
-      f.stand(dt, 0, 0, 0, Math.PI, { ...IDLE, asleep: true, look: [0.2 - 0.2 * g.bed, 0] }, this.berth(home, g.bed)
+      f.stand(dt, 0, 0, 0, Math.PI, { ...IDLE, asleep: true, look: [0.2 - 0.2 * g.bed, 0] }, this.berth(guests, home, g.bed)
         .multiply(new THREE.Matrix4().makeTranslation(HOUSE.bed.x, HOUSE.bed.tall + 0.115, HOUSE.bed.z - HOUSE.bed.d + 0.1 + LYING[g.who])).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)));
       return;
     }
@@ -177,8 +184,11 @@ export class GuestsModel {
   }
 
   /** From the frame of the big bed to one place in the loft, head to the gable. */
-  private berth(h: HomeState, i: number): THREE.Matrix4 {
+  private berth(guests: Guests, h: HomeState, i: number): THREE.Matrix4 {
     const { bed } = HOUSE;
+    const own = guests.berth(h, i);
+    // In a house of your own it is a spare bed, or straw on the floor.
+    if (own) return new THREE.Matrix4().makeRotationY(own.turn).setPosition(own.x, own.y + (own.flat ? 0.1 - bed.tall : 0), own.z).multiply(new THREE.Matrix4().makeTranslation(-bed.x, 0, -bed.z));
     return new THREE.Matrix4().makeRotationY(h.turn).setPosition(h.x, h.y, h.z)
       .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition((LOFT.x0 + LOFT.x1) / 2, LOFT.y + 0.1, LOFT.beds[i]!))
       .multiply(new THREE.Matrix4().makeTranslation(-bed.x, -bed.tall, -bed.z));
@@ -191,8 +201,13 @@ export class GuestsModel {
     }
     const t = (this.things ??= this.furnish());
     const far = Math.hypot(h.x - eye.x, h.z - eye.z);
-    t.loft.put(far < 60 ? new THREE.Matrix4().makeRotationY(h.turn).setPosition(h.x, h.y, h.z) : null);
-    t.quilts.forEach((q, i) => q.put(far < 40 && guests.people[i]!.bed !== null ? this.berth(h, i) : null));
+    const drawn = guests.berth(h, 0) !== null;
+    t.straw.forEach((q, i) => {
+      const own = far < 40 && guests.people[i]!.bed !== null ? guests.berth(h, i) : null;
+      q.put(own?.flat ? new THREE.Matrix4().makeRotationY(own.turn).setPosition(own.x, own.y, own.z) : null);
+    });
+    t.loft.put(far < 60 && !drawn ? new THREE.Matrix4().makeRotationY(h.turn).setPosition(h.x, h.y, h.z) : null);
+    t.quilts.forEach((q, i) => q.put(far < 40 && guests.people[i]!.bed !== null ? this.berth(guests, h, i) : null));
     for (const p of [t.bench, t.chart, t.pots, t.seat]) p.put(null);
     if (far > 220) return;
     for (const post of guests.posts) {

@@ -26,6 +26,7 @@ export class Input {
   onThumb: (at: { x: number; y: number; dx: number; dy: number } | null) => void = () => {};
   /** On for screens worked by fingers: the left thumb walks, and the mouse is never captured. */
   thumbs = false;
+  private spun = 0;
   private settling = 0;
   private turn: [number, number] = [0, 0];
   private again = 0;
@@ -73,6 +74,10 @@ export class Input {
         this.onThumb(null);
       });
     }
+    canvas.addEventListener('wheel', (e) => {
+      if (this.active) this.spun += e.deltaY;
+      e.preventDefault();
+    }, { passive: false });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('pointermove', (e) => {
       if (this.thumbs && e.pointerType === 'touch') {
@@ -148,6 +153,19 @@ export class Input {
         if (on.size === 0) this.down.delete(code);
       });
     }
+  }
+
+  /** How far the mouse wheel has turned since this was last asked. A notch counts once, and a smooth pad not at every touch. */
+  /** Forgets what the wheel did while nothing asked for it. */
+  stillWheel(): void {
+    this.spun = 0;
+  }
+
+  takeWheel(): number {
+    if (Math.abs(this.spun) < 40) return 0;
+    const t = this.spun;
+    this.spun = 0;
+    return t;
   }
 
   takeTurn(): [number, number] {

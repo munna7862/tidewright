@@ -431,11 +431,12 @@ export class Forest {
   }
 
   /** Takes gorse and small stones off some ground, and puts back what was taken off before. */
-  clear(covered: (x: number, z: number) => boolean): void {
+  clear(covered: (x: number, z: number) => boolean, near?: { x: number; z: number; reach: number }): void {
     const fields: [string, Field][] = [['gorse', this.kinds[SPECIES.indexOf('gorse')]!.field], ...this.rocks.map((r, i): [string, Field] => [`rock ${i}`, r.field]), ...this.low.map((l): [string, Field] => [l.name, l.field])];
     for (const [name, field] of fields) {
       for (let at = 0; at < field.list.length; at += STRIDE) {
         const [x, z] = [field.list[at]!, field.list[at + 2]!];
+        if (near && (Math.abs(x - near.x) > near.reach || Math.abs(z - near.z) > near.reach)) continue;
         const gone = covered(x, z);
         if (gone || field.list[at + 3] === 0) this.set(name, field, x, z, gone ? 0 : null, null);
       }

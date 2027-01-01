@@ -29,7 +29,7 @@ export class Engine {
   private readonly clouds: Clouds;
   private readonly rain: Rain;
   private readonly groundShadows = new GroundShadows();
-  private readonly ground: GroundMesh;
+  readonly ground: GroundMesh;
   readonly water: Water;
   readonly meadow: ReturnType<typeof makeMeadow>;
   readonly forest: Forest;

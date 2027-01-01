@@ -61,7 +61,9 @@ export const DONE = PIECES.length;
 export const TOIL = 5;
 
 /** Everything that can be pegged out. A house has no kind written down, because houses came first. */
-export type Kind = 'house' | 'garden' | 'yard' | 'field' | 'byre' | BuiltBoat;
+export type Kind = 'house' | 'garden' | 'yard' | 'field' | 'byre' | 'hall' | BuiltBoat;
+/** What is pegged out whole. A house of your own drawing, a hall, grows piece by piece instead. */
+export type Pegged = Exclude<Kind, 'hall'>;
 export const KINDS = ['house', 'garden', 'yard', 'field', 'byre', ...BUILT_BOATS] as const;
 /** Boats go up on the beach like houses, and leave it when they are done. */
 export const floats = (kind: Kind | undefined): kind is BuiltBoat => kind === 'skiff' || kind === 'cutter';
@@ -76,6 +78,28 @@ export interface HomeState {
   turn: number;
   /** How many of the pieces stand. */
   built: number;
+  /** A house of your own drawing answers these for itself. */
+  readonly lot?: Plan;
+  /** Ground that is taken, by what is only marked out and by the steps as well. */
+  claims?(x: number, z: number, margin: number): boolean;
+  covers?(x: number, z: number, margin?: number): boolean;
+  sheltered?(x: number, y: number, z: number): boolean;
+  readonly comforts?: Comforts;
+  /** Doorways cut through the walls of a house that has been built on to. */
+  cuts?: readonly { x: number; z: number; /** 0 at the back, then round to the right. */ way: number }[];
+}
+
+export type Berth = { x: number; y: number; z: number; turn: number };
+/** What a house holds for the people in it, in the world's own metres. */
+export interface Comforts {
+  /** There is a bed in a closed room, with a way in. */
+  ready: boolean;
+  /** Middles of the beds. A turn of 0 has the head at the back. */
+  beds: readonly Berth[];
+  fires: readonly Berth[];
+  seats: readonly Berth[];
+  /** Free floor. */
+  floor: readonly Berth[];
 }
 
 /** What there is to know about each kind before a single peg is in. Lengths are halves, in metres; the way in looks along +z. */
@@ -102,7 +126,7 @@ export interface Plan {
 /** Poles and laths, which can as well be bamboo. */
 const LIGHT = new Set(['posts', 'rails', 'roof', 'scare', 'coop']);
 const piece = (id: string, name: string, wood: number, rope: number, at: readonly [number, number, number]): Piece => ({ id, name, wood, rope, at, ...(LIGHT.has(id) && { light: true }) });
-const LOTS: Record<Exclude<Kind, BuiltBoat>, Plan> = {
+const LOTS: Record<Exclude<Pegged, BuiltBoat>, Plan> = {
   house: {
     name: 'house', w: HOUSE.w, d: HOUSE.d, front: 2.6, steep: 1.75, most: 12, gate: { x: HOUSE.door.x, half: HOUSE.door.half }, post: HOUSE.post, stack: HOUSE.stack, pieces: PIECES,
     done: 'The fire takes, and smoke goes up over Skerrow. This house is yours. Press B to peg out a garden, a hen yard or a field beside it.',
@@ -159,10 +183,10 @@ const BOATS: Record<BuiltBoat, Plan> = {
     done: 'The wedges come out, and the cutter goes down the beach like something that always knew the way. She is the fastest thing on this sea.',
   },
 };
-export const PLANS: Record<Kind, Plan> = { ...LOTS, ...BOATS };
-export const plan = (h: { kind?: Kind }): Plan => PLANS[h.kind ?? 'house'];
+export const PLANS: Record<Pegged, Plan> = { ...LOTS, ...BOATS };
+export const plan = (h: { kind?: Kind; lot?: Plan }): Plan => h.lot ?? PLANS[(h.kind ?? 'house') as Pegged];
 /** How many pieces it has when it is finished. */
-export const whole = (h: { kind?: Kind }): number => plan(h).pieces.length;
+export const whole = (h: { kind?: Kind; lot?: Plan }): number => plan(h).pieces.length;
 
 /** From the house's own metres to the world. */
 export const outward = (h: { x: number; z: number; turn: number }, x: number, z: number): { x: number; z: number } => ({
@@ -174,13 +198,25 @@ export const inward = (h: { x: number; z: number; turn: number }, x: number, z: 
 };
 
 export const within = (h: HomeState, x: number, z: number, margin = 0): boolean => {
+  if (h.covers) return h.covers(x, z, margin);
   const p = inward(h, x, z);
   const { w, d } = plan(h);
   return Math.abs(p.x) < w + margin && Math.abs(p.z) < d + margin;
 };
 /** Under a roof with walls all round, for ears and rain. */
 export const roofed = (h: HomeState, x: number, y: number, z: number): boolean =>
-  h.built >= HAS.roof && within(h, x, z, -HOUSE.wall) && y > h.y - 0.5 && y < h.y + 3.4;
+  h.sheltered ? h.sheltered(x, y, z) : h.built >= HAS.roof && within(h, x, z, -HOUSE.wall) && y > h.y - 0.5 && y < h.y + 3.4;
+
+/** Beds, fire and seats of any house. */
+export function comforts(h: HomeState): Comforts {
+  if (h.comforts) return h.comforts;
+  const at = (p: { x: number; z: number }, turn = 0): Berth => ({ ...outward(h, p.x, p.z), y: h.y, turn: h.turn + turn });
+  return { ready: !h.kind && h.built >= HAS.inside, beds: [at(HOUSE.bed)], fires: [at(HOUSE.hearth, -Math.PI / 2)], seats: [at(HOUSE.stool)], floor: [at({ x: 0.1, z: -0.9 })] };
+}
+/** Somebody can live in it. */
+export const livable = (h: HomeState): boolean => (!h.kind || h.kind === 'hall') && comforts(h).ready;
+/** Whether the walls of a house stand between two people. */
+export const between = (h: HomeState, a: { x: number; z: number }, b: { x: number; z: number }): boolean => h.built >= HAS.front && within(h, a.x, a.z) !== within(h, b.x, b.z);
 
 /** What the ground has to say about a house. */
 export interface Site {
@@ -216,7 +252,7 @@ const NEEDED: readonly { x: number; z: number; r: number }[] = [
 /** Whether the island needs this spot itself: no more than `most` metres round each such place count. */
 export const wanted = (x: number, z: number, most = Infinity): boolean => NEEDED.some((p) => Math.hypot(p.x - x, p.z - z) < Math.min(p.r, most)) || WRECK_SITES.some((p) => Math.hypot(p.x - x, p.z - z) < WRECK_ROOM);
 
-type Placed = { x: number; z: number; turn: number; kind?: Kind };
+type Placed = { x: number; z: number; turn: number; kind?: Kind; lot?: Plan };
 /** Whether two plots lie too close together for two people to pass between them. */
 function touch(a: Placed, b: Placed): boolean {
   const corners = (h: Placed): { x: number; z: number }[] => {
@@ -232,7 +268,7 @@ function touch(a: Placed, b: Placed): boolean {
 }
 
 /** Looks a spot over. The floor goes just above the highest ground under it. */
-export function survey(plot: Plot, x: number, z: number, turn: number, others: readonly HomeState[], kind: Kind = 'house'): Site {
+export function survey(plot: Plot, x: number, z: number, turn: number, others: readonly HomeState[], kind: Pegged = 'house'): Site {
   const lot = PLANS[kind];
   let [lo, hi, path] = [Infinity, -Infinity, 0];
   let blocked: string | null = null;
@@ -264,6 +300,17 @@ export function survey(plot: Plot, x: number, z: number, turn: number, others: r
     blocked ??= plot.blocked(p.x, p.z, 0.5);
   }
   const front = outward(here, lot.gate.x, lot.d + 0.6);
+  // Houses of your own drawing may have any shape, and what is marked out for them is theirs already.
+  const crowded = others.some((h) => {
+    if (!h.claims) return touch(h, here);
+    const long = 2 * lot.d + lot.front;
+    const [n, m] = [Math.ceil((2 * lot.w) / 0.8), Math.ceil(long / 0.8)];
+    for (let j = 0; j <= m; j++) for (let i = 0; i <= n; i++) {
+      const p = outward(here, -lot.w + (i / n) * 2 * lot.w, -lot.d + (j / m) * long);
+      if (h.claims(p.x, p.z, 1)) return true;
+    }
+    return false;
+  });
   const river = nearestOnLine(RIVER, x, z).dist;
   const canal = Math.abs(z - LOCK.z) < 20 && x > LOCK.pool.x0 - 14 && x < LOCK.cut.x1 + 12;
   let why: string | null = null;
@@ -276,14 +323,14 @@ export function survey(plot: Plot, x: number, z: number, turn: number, others: r
     else if (blocked) why = blocked;
     else if (wanted(x, z, 8)) why = 'This ground is wanted for other things';
     else if (path > 0.12) why = 'The path has to stay free';
-    else if (others.some((h) => touch(h, here))) why = 'Too close to what stands here already';
+    else if (crowded) why = 'Too close to what stands here already';
     return { x, z, y, turn, why };
   }
   if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 30 || lo < 2.2) why = 'The sea would come in here';
   else if (river < 13 || (plot.stream?.(x, z) ?? 99) < Math.max(lot.w, lot.d) + 2 || canal || nearestOnLine(CAUSEWAY.points, x, z).dist < 9) why = 'Too close to the water';
   else if (wanted(x, z)) why = 'This ground is wanted for other things';
   else if (path > 0.12) why = 'The path has to stay free';
-  else if (others.some((h) => touch(h, here))) why = 'Too close to what stands here already';
+  else if (crowded) why = 'Too close to what stands here already';
   else if (hi - lo > lot.steep) why = 'The ground is too steep';
   else if (foot === 0 || (kind === 'house' && plot.height(front.x, front.z) > y + 0.1)) why = 'There is no way up to the door from here';
   else if (blocked) why = blocked;
@@ -319,6 +366,20 @@ const BOXES: readonly Box[] = [
   { x0: HOUSE.hearth.x - 0.42, x1: W + 4, z0: HOUSE.hearth.z - 0.8, z1: HOUSE.hearth.z + 0.8, from: HAS.inside, y0: 0, y1: HOUSE.tall, inner: true },
   { x0: -W - 4, x1: HOUSE.bed.x + HOUSE.bed.w + 0.02, z0: -D - 4, z1: HOUSE.bed.z + HOUSE.bed.d + 0.02, from: HAS.inside, y0: 0, y1: HOUSE.tall, inner: true },
 ];
+
+/** The same with doorways cut through to what has been built on. */
+function opened(cuts: NonNullable<HomeState['cuts']>): readonly Box[] {
+  let boxes = BOXES;
+  for (const c of cuts) {
+    boxes = boxes.flatMap((b) => {
+      if (b.inner) return [b];
+      if (c.way === 0 && b.z1 - b.z0 < 0.17 && b.z0 === -D && c.x > b.x0 && c.x < b.x1) return [{ ...b, x1: c.x - GAP }, { ...b, x0: c.x + GAP }];
+      if (c.way !== 0 && b.x1 - b.x0 < 0.17 && (c.way === 1 ? b.x1 === W : b.x0 === -W) && c.z > b.z0 && c.z < b.z1) return [{ ...b, z1: c.z - GAP }, { ...b, z0: c.z + GAP }];
+      return [b];
+    });
+  }
+  return boxes;
+}
 
 /** Height of the steps in front of the door, or -Infinity beside them. */
 function stair(x: number, z: number): number {
@@ -377,7 +438,7 @@ export function homeShape(h: HomeState): Shape {
           }
         }
       }
-      for (const b of BOXES) if (h.built >= b.from && feet > b.y0 - 1.6 && feet < b.y1 - STEP && (!b.inner || (Math.abs(p.x) < W && Math.abs(p.z) < D))) out(b);
+      for (const b of h.cuts?.length ? opened(h.cuts) : BOXES) if (h.built >= b.from && feet > b.y0 - 1.6 && feet < b.y1 - STEP && (!b.inner || (Math.abs(p.x) < W && Math.abs(p.z) < D))) out(b);
       return x === p.x && z === p.z ? [px, pz] : (({ x: a, z: b }) => [a, b])(outward(h, x, z));
     },
   };

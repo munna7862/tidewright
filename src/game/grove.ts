@@ -140,7 +140,7 @@ export class Grove {
       if (plot.path(x + Math.cos(a) * r, z + Math.sin(a) * r) > 0.08) return 'The path has to stay free';
     }
     // The steps of a house and the gate of a garden need room as well.
-    if (lots.some((h) => within(h, x, z, 2.2))) return 'Too close to what stands here already';
+    if (lots.some((h) => within(h, x, z, 2.2) || h.claims?.(x, z, 2.2))) return 'Too close to what stands here already';
     let near = this.trees.some((t) => Math.hypot(t.x - x, t.z - z) < ROOM);
     let stump = false;
     this.woods.near(x, z, ROOM, (t, d) => {

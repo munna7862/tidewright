@@ -1,3 +1,4 @@
+import { MOST_BITS, MOST_HALLS } from './halls.ts';
 import { HALF, place, WRECK_SITES } from '../world/layout.ts';
 import type { Spot } from '../world/streams.ts';
 import { newLight, NOTCHES, type LightState } from './light.ts';
@@ -127,8 +128,11 @@ function readHomestead(v: unknown): HomesteadState {
     .map(({ kind, ...p }) => ({ ...p, built: Math.min(p.built, PLANS[kind].pieces.length), ...(kind === 'house' ? {} : { kind }) }));
   const homes = lots(h.homes, MOST_HOMES).filter((p) => !p.kind);
   const works = lots(h.works, 60).filter((p) => p.kind);
+  const halls = array(h.halls, MOST_HALLS).map(record)
+    .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), y: number(p.y, 0, 500, NaN), turn: number(p.turn, -100, 100, 0), ...(p.on === true && { on: true }), bits: typeof p.bits === 'string' ? p.bits.slice(0, MOST_BITS * 9) : '' }))
+    .filter((p) => !Number.isNaN(p.x + p.z + p.y) && p.bits);
   return {
-    homes, works, farm: readFarm(h.farm), angling: readAngling(h.angling), told: array(h.told, 90).filter((t): t is string => typeof t === 'string' && t.length < 40), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope), cane: count(s.cane) },
+    homes, works, ...(halls.length > 0 && { halls }), farm: readFarm(h.farm), angling: readAngling(h.angling), told: array(h.told, 90).filter((t): t is string => typeof t === 'string' && t.length < 40), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope), cane: count(s.cane) },
     woods: { felled: marks(w.felled), bare: marks(w.bare), piles, ...(Array.isArray(w.gone) && { gone: array(w.gone, 9000).filter((n): n is number => Number.isInteger(n)) }), ...(typeof w.deep === 'number' && { deep: number(w.deep, 0, 1, 0) }) }, grove: readGrove(h.grove),
   };
 }
@@ -174,7 +178,7 @@ function readKept(v: unknown, home: HomesteadState): Spot[] {
   const round = (n: number): number => Math.round(n * 10) / 10;
   return [
     ...[...home.homes, ...home.works].map((h) => ({ x: round(h.x), z: round(h.z), r: round(Math.hypot(plan(h).w, plan(h).d) + 2) })),
-    ...(home.grove?.trees ?? []).map((t) => ({ x: round(t.x), z: round(t.z), r: 1.5 })),
+    ...(home.grove?.trees ?? []).map((t) => ({ x: round(t.x), z: round(t.z), r: 1.5 })), ...(home.halls ?? []).map((h) => ({ x: round(h.x), z: round(h.z), r: 18 })),
   ];
 }
 
@@ -228,7 +232,7 @@ export function readSave(text: string | null): Save | null {
   const cycle = readCycle(raw.cycle, (afloat && b.aboard === true) || fleet.some((p) => p.aboard));
   const wreck = readWreck(raw.wreck, () => [
     ...[...homestead.homes, ...homestead.works].map((h) => ({ x: h.x, z: h.z, r: Math.hypot(plan(h).w, plan(h).d) + 2 })),
-    ...(homestead.grove?.trees ?? []).map((t) => ({ x: t.x, z: t.z, r: 2 })), ...homestead.woods.piles.map((p) => ({ x: p.x, z: p.z, r: 1.5 })),
+    ...(homestead.halls ?? []).map((h) => ({ x: h.x, z: h.z, r: 18 })), ...(homestead.grove?.trees ?? []).map((t) => ({ x: t.x, z: t.z, r: 2 })), ...homestead.woods.piles.map((p) => ({ x: p.x, z: p.z, r: 1.5 })),
     ...[...(afloat ? [b as BoatState] : []), ...fleet].map((p) => ({ x: p.x, z: p.z, r: 5 })), { x: cycle.x, z: cycle.z, r: 1 }, ...(lost ? [] : [{ x, z, r: 1 }]),
   ]);
   return {

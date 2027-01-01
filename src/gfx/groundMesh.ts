@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { CELL } from '../game/halls.ts';
+import { HOUSE } from '../game/homes.ts';
 import { HALF, WORLD_SIZE } from '../world/layout.ts';
 import type { Terrain } from '../world/terrain.ts';
 import { G, makeMaterial } from './globals.ts';
@@ -37,7 +39,16 @@ Tex layer(vec2 p,vec2 dx,vec2 dy,int i,float mixer){ const mat2 R=mat2(.36,-.29,
   /* Rock's second copy is much bigger, so far cliffs show slabs and not a net of cracks. */
   v=i==4?R*p/t*.55+.37:v; if(i==4){ ex*=.55; ey*=.55; } vec4 c=textureGrad(uColour,vec3(u,i),dx,dy),d=textureGrad(uColour,vec3(v,i),ex,ey),s=textureGrad(uShape,vec3(u,i),dx,dy),q=textureGrad(uShape,vec3(v,i),ex,ey);
   float k=i==4?smoothstep(12.,70.,length(px3))*.75+.2:smoothstep(.35,.65,mixer+(d.a-c.a)*.5); c=mix(c,d,k); vec2 qn=(q.xy*2.-1.); qn=transpose(R)*qn*2.1; s.xy=mix(s.xy*2.-1.,qn,k); s.zw=mix(s.zw,q.zw,k); return Tex(c.rgb*c.rgb,c.a,s.xy,s.z,s.w); }
-void main(){ px3=vPos-uCamPos; vec3 px=dFdx(vPos),py=dFdy(vPos); vec2 xz=vPos.xz; vec2 uv=groundUv(xz); vec2 grad=texture(uNormalMap,uv).rg; vec3 n=normalize(vec3(-grad.x,1.,-grad.y)); vec4 mask=texture(uMaskMap,uv);
+#ifdef DUG
+uniform sampler2D uDig; uniform vec4 uDigAt[4];
+/* Floors dug into a slope: the ground over them is taken away, square by square. */
+bool dug(vec2 p){ for(int i=0;i<4;i++){ vec2 q=p-uDigAt[i].xy; q=vec2(q.x*uDigAt[i].z-q.y*uDigAt[i].w,q.x*uDigAt[i].w+q.y*uDigAt[i].z); ivec2 c=ivec2(floor((q+vec2(0.,BACK))/CELL))+32; if(c.x>=0&&c.y>=0&&c.x<64&&c.y<64&&texelFetch(uDig,ivec2(c.x,c.y+i*64),0).r>.5) return true; } return false; }
+#endif
+void main(){
+#ifdef DUG
+  if(dug(vPos.xz)) discard;
+#endif
+  px3=vPos-uCamPos; vec3 px=dFdx(vPos),py=dFdy(vPos); vec2 xz=vPos.xz; vec2 uv=groundUv(xz); vec2 grad=texture(uNormalMap,uv).rg; vec3 n=normalize(vec3(-grad.x,1.,-grad.y)); vec4 mask=texture(uMaskMap,uv);
   float dist=distance(vPos,uCamPos); float slope=length(grad); float y=vPos.y;
   float n1=vfbm(xz*.09),n2=vfbm(xz*.53+9.),big=vfbm(xz*.017+4.);
   /* What grows or lies where: turf unless something argues against it. */
@@ -95,6 +106,9 @@ export class GroundMesh {
   private readonly frustum = new THREE.Frustum();
   private readonly box = new THREE.Box3();
   private count = 0;
+  private pierced: THREE.ShaderMaterial | null = null;
+  private readonly holes = new THREE.DataTexture(new Uint8Array(64 * 256), 64, 256, THREE.RedFormat, THREE.UnsignedByteType);
+  private readonly places = Array.from({ length: 4 }, () => new THREE.Vector4());
 
   constructor(
     renderer: THREE.WebGLRenderer, terrain: Terrain,
@@ -144,9 +158,29 @@ export class GroundMesh {
         uColour: { value: textures.colour }, uShape: { value: textures.shape },
       },
     });
+    this.holes.needsUpdate = true;
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 10;
+  }
+
+  /** Takes the ground away over floors that lie in it: squares by column and row, for the houses nearest to you. */
+  dig(all: readonly { x: number; z: number; turn: number; squares: readonly [number, number][] }[]): void {
+    if (!all.length && !this.pierced) return;
+    if (!this.pierced) {
+      const defines = { DUG: '', CELL: CELL.toFixed(3), BACK: HOUSE.d.toFixed(3) };
+      this.pierced = this.material.clone();
+      Object.assign(this.pierced, { uniforms: { ...this.material.uniforms, uDig: { value: this.holes }, uDigAt: { value: this.places } }, defines });
+    }
+    const data = this.holes.image.data as Uint8Array;
+    data.fill(0);
+    all.slice(0, 4).forEach((h, n) => {
+      this.places[n]!.set(h.x, h.z, Math.cos(h.turn), Math.sin(h.turn));
+      for (const [i, j] of h.squares) if (i >= -32 && i < 32 && j >= -32 && j < 32) data[(n * 64 + j + 32) * 64 + i + 32] = 255;
+    });
+    this.holes.needsUpdate = true;
+    // Ground with holes costs a little more to draw, so it is used only where there are some.
+    this.mesh.material = all.length ? this.pierced : this.material;
   }
 
   /** Lowest and highest ground in every patch, from the smallest patches up. */

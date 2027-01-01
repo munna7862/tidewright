@@ -63,6 +63,7 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 24. **A cycle for two.** An old bicycle at the bay with a seat behind. It follows slopes, slides past trunks, and comes when you whistle.
 25. **The wreck.** A ship broken on the sand, with four crates of supplies and three people shut in behind a fallen mast. Tori, Kira and Lyra camp there until you have a house, walk home with you, sleep in its loft, work round it by day, and lay something by every morning.
 26. **What you have.** A row along the top with a small picture, a name and a count for every thing you carry or have laid by.
+27. **Houses of your own drawing.** Floors, walls, windows, doors, railings, stairs, roofs and furniture, one piece at a time, up to three storeys and in any shape, on open ground or on to a house that stands. Roofs shape themselves, floors dig into a slope, and a piece you cannot pay for is marked out for Juno and you to put up later. Any house with walls, a roof, a door and a bed is a home.
 
 ### Growing it into a bigger open world
 

@@ -20,9 +20,10 @@ class Croft {
   private spent = 0;
   readonly farm: Farm;
   readonly lot: Lot;
+  readonly home = house();
   constructor(works: HomeState[], state: FarmState = newFarm()) {
     this.lot = {
-      homes: [house()], works,
+      houses: () => [this.home], works,
       labour: (id, dt, seconds) => {
         if (id !== this.held) [this.held, this.spent] = [id, 0];
         this.spent += dt;
@@ -175,11 +176,11 @@ test('the goat never starts inside a house, and a roosting hen is left in peace'
     const g = garden(0, 0);
     const c = new Croft([g], { ...newFarm(), picked: true });
     const near = outward(g, Math.sin(k / 3.8) * 10, Math.cos(k / 3.8) * 10);
-    Object.assign(c.lot.homes[0]!, { ...near, turn: k });
+    Object.assign(c.home, { ...near, turn: k });
     for (let s = 0; s < 40; s += 0.05) {
       c.farm.step(0.05, 3, 0, 0, []);
       const goat = c.farm.beasts[0]!;
-      assert.ok(!within(c.lot.homes[0]!, goat.x, goat.z), `house ${k}`);
+      assert.ok(!within(c.home, goat.x, goat.z), `house ${k}`);
     }
   }
   const y = yard();

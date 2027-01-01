@@ -75,6 +75,25 @@ kbd { font: inherit; font-size: 0.95em; color: var(--night); background: var(--i
 /* Upright, it stands to the right of the column of buttons. */
 @media (orientation: portrait) { .by-touch #bag { top: 126px; left: auto; right: 14px; transform: none; max-width: calc(100vw - 134px); justify-content: flex-end; } .by-touch #hud #arrival { top: 37%; } .by-touch #hud #stores { top: 40%; } }
 
+/* Pieces of a house, while you draw one. */
+#tray { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; text-shadow: none; }
+#tray[hidden] { display: none; }
+#tray button { position: relative; display: grid; justify-items: center; min-width: 62px; margin: 0; padding: 5px 6px 4px; border-radius: 10px; background: rgb(232 218 180 / 0.82); color: var(--umber); font-size: 12.5px; line-height: 1.15; box-shadow: 0 1px 4px rgb(0 0 0 / 0.35); pointer-events: auto; touch-action: manipulation; }
+#tray button.on { background: #fff3cf; box-shadow: 0 0 0 3px var(--brass), 0 2px 8px rgb(0 0 0 / 0.5); }
+#tray svg { width: 28px; height: 28px; display: block; margin-bottom: 2px; }
+#tray i { position: absolute; left: 5px; top: 3px; font: 600 11px/1 system-ui, 'Segoe UI', sans-serif; opacity: 0.6; }
+#tray small { font-size: 11px; opacity: 0.8; white-space: nowrap; }
+#tray p#bill { position: static; transform: none; opacity: 1; flex-basis: 100%; width: auto; max-width: none; margin: 0 0 2px; text-shadow: var(--shade); color: var(--ink); font-size: 1rem; }
+#tray p#bill:empty { display: none; }
+.drawing #hud #prompt { bottom: 128px; max-width: min(94vw, 62rem); }
+.drawing #hud #said { bottom: 190px; }
+@media (max-width: 1040px), (max-height: 520px) { #tray { gap: 3px; } #tray button { min-width: 44px; padding: 3px 4px; font-size: 10px; } #tray svg { width: 20px; height: 20px; margin: 0; } #tray i, #tray small { display: none; } }
+.by-touch #tray { bottom: 10px; max-width: calc(100vw - 128px); left: 12px; transform: none; justify-content: flex-start; }
+.by-touch .drawing #hud #prompt { left: 30vw; right: 14px; bottom: 74px; } .by-touch .drawing #t-jump { bottom: 156px !important; }
+#t-draw { left: 14px; top: 302px; }
+@media (orientation: portrait) { .by-touch #tray { max-width: calc(100vw - 24px); } .by-touch .drawing #hud #prompt { bottom: 112px; } .by-touch .drawing #t-jump { bottom: 236px !important; } }
+@media (max-height: 420px) { .by-touch .drawing #t-draw { top: 12px; left: 104px; } .by-touch #t-draw { top: 244px; left: 96px; } }
+
 /* Touch screens: the words of the prompt become a button, and a few more stand at the edges. */
 #touch button {
   position: absolute; pointer-events: auto; margin: 0; min-width: 64px; min-height: 48px; padding: 0 1rem; touch-action: none; user-select: none; -webkit-user-select: none;

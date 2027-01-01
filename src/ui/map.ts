@@ -103,7 +103,7 @@ export class Chart {
     c.stroke();
     for (const h of homes) {
       const [hx, hz] = [at(h.x), at(h.z)];
-      if (h.kind && h.kind !== 'house') {
+      if (h.kind && h.kind !== 'house' && h.kind !== 'hall') {
         c.save();
         c.translate(hx, hz);
         c.rotate(-(h.turn ?? 0));

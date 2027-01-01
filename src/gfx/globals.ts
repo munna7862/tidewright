@@ -54,6 +54,10 @@ export const G = {
   uRoof: u(new THREE.Vector4(1e6, 1e6, 1, 0)),
   /** The room with the fire that lamp 3 stands for: its place and turn, and the height of its floor. */
   uRoom: u(new THREE.Vector4(1e6, 1e6, 1, 0)), uRoomFloor: u(0),
+  /** Half its length and width, and 1 if it is a house of somebody's own drawing. */
+  uRoomSize: u(new THREE.Vector3(1, 1, 0)),
+  /** Houses of your own, seen from above: red where a floor lies, green where it is dry. And the middle of that picture. */
+  uPlan: u<THREE.Texture | null>(null), uPlanAt: u(new THREE.Vector2()),
   uSkyLut: u<THREE.Texture | null>(null),
   uPano: u<THREE.Texture | null>(null),
   uIrradiance: u<THREE.Texture | null>(null),
@@ -88,7 +92,7 @@ uniform vec2 uResolution,uRun,uCloudMove;
 uniform sampler2D uSkyLut,uPano,uIrradiance,uHeightMap,uNormalMap,uMaskMap,uCoastMap,uGroundShadow,uCloudShadow;
 uniform sampler2DShadow uCsm0,uCsm1,uCsm2;
 uniform mat4 uCsmMatrix[3];
-uniform vec4 uHomes[6],uRoof,uRoom; uniform float uRoomFloor;
+uniform vec4 uHomes[6],uRoof,uRoom; uniform float uRoomFloor; uniform vec3 uRoomSize; uniform sampler2D uPlan; uniform vec2 uPlanAt;
 uniform vec4 uLampPos[4]; uniform vec3 uLampColor[4];
 ${AIR}
 ${NOISE}
@@ -98,7 +102,8 @@ float groundHeight(vec2 xz){ return textureLod(uHeightMap,groundUv(xz),0.).r; }
 vec3 groundNormal(vec2 xz){ vec2 g=textureLod(uNormalMap,groundUv(xz),0.).rg; return normalize(vec3(-g.x,1.,-g.y)); }
 /* Whether a spot lies under a house, give or take a margin. */
 bool under(vec2 p,vec4 h,float m){ vec2 d=p-h.xy; return abs(d.x*h.z-d.y*h.w)<${HOUSE.w.toFixed(2)}+m&&abs(d.x*h.w+d.y*h.z)<${HOUSE.d.toFixed(2)}+m; }
-bool built(vec2 p){ for(int i=0;i<6;i++) if(under(p,uHomes[i],.08)) return true; return false; }
+vec2 planned(vec2 p){ vec2 q=(p-uPlanAt)/96.+.5; return q.x<0.||q.y<0.||q.x>1.||q.y>1.?vec2(0.):textureLod(uPlan,q,0.).rg; }
+bool built(vec2 p){ if(planned(p).r>.5) return true; for(int i=0;i<6;i++) if(under(p,uHomes[i],.08)) return true; return false; }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 /* Wind as a slow swell of gusts that travels across the land: x and z push, and strength. */
 vec3 windAt(vec2 p){ vec2 d=uWind.xy;
@@ -129,7 +134,7 @@ float gGloss=1.;
 /* Indoors, daylight has bounced off walls and lost its blue. */
 float gIndoor=0.;
 /* Firelight stays between the inner faces of the walls, over the floor and under the roof. */
-bool inRoom(vec3 p){ vec2 q=p.xz-uRoom.xy; q=vec2(q.x*uRoom.z-q.y*uRoom.w,q.x*uRoom.w+q.y*uRoom.z); float y=p.y-uRoomFloor; return abs(q.x)<3.13&&abs(q.y)<(abs(q.x+1.2)<.58&&y<2.?2.375:2.33)&&y>-.012&&y<4.17-.708*abs(q.y); }
+bool inRoom(vec3 p){ vec2 q=p.xz-uRoom.xy; q=vec2(q.x*uRoom.z-q.y*uRoom.w,q.x*uRoom.w+q.y*uRoom.z); float y=p.y-uRoomFloor; if(uRoomSize.z>.5) return abs(q.x)<uRoomSize.x-.07&&abs(q.y)<uRoomSize.y-.07&&y>-.012&&y<2.47&&planned(p.xz).r>.3; return abs(q.x)<3.13&&abs(q.y)<(abs(q.x+1.2)<.58&&y<2.?2.375:2.33)&&y>-.012&&y<4.17-.708*abs(q.y); }
 struct Surface{ vec3 albedo; vec3 normal; float rough; float metal; float ao; float thin; vec3 glow; };
 float ggx(float nh,float a){ float a2=a*a,d=nh*nh*(a2-1.)+1.; return a2/(PI*d*d); }
 float smith(float nv,float nl,float a){ float k=a*a; return .5/(nl*sqrt(nv*nv*(1.-k)+k)+nv*sqrt(nl*nl*(1.-k)+k)+1e-5); }
