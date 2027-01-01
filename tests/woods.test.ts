@@ -150,7 +150,7 @@ test('the woods are as you left them after a save, also in the middle of a fall'
 });
 
 test('older saves and rubbish give an untouched wood', () => {
-  const { gone: _, ...woods } = newHomestead().woods;
+  const { gone: _, deep: __, ...woods } = newHomestead().woods;
   assert.deepEqual(readSave('{"version":1}')!.homestead, { ...newHomestead(), woods });
   const odd = readSave(JSON.stringify({ version: 1, homestead: {
     axe: 'yes', stores: { wood: -4, vine: 1e99, rope: 'x' }, woods: { felled: [[1, null], 'a', [2.5, 3]], bare: 7, piles: [{ x: 'a' }, null, { x: 1, z: 1, logs: 4 }] },

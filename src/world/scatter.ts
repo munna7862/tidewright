@@ -2,10 +2,10 @@ import { clamp, smoothstep, wrapAngle } from '../core/math.ts';
 import { fbm2, hash2, noise2 } from '../core/noise.ts';
 import { nearestOnLine } from '../core/spline.ts';
 import { toStream } from './waterways.ts';
-import { BLOCK, COPSE, HALF, HIDEAWAY, JETTY, LOCK, MERROW, THING_SPOTS, MILL, PADS, PLACES, QUAY, RIVER_HALF_WIDTH, TARN } from './layout.ts';
+import { BLOCK, COPSE, HALF, HIDEAWAY, JETTY, LOCK, MERROW, THING_SPOTS, MILL, PADS, PLACES, QUAY, RIVER_HALF_WIDTH, TARN, LIGHT, PASTURES, STONES } from './layout.ts';
 import type { Ground, Terrain } from './terrain.ts';
 
-export const SPECIES = ['pine', 'oak', 'birch', 'thorn', 'gorse', 'palm', 'bamboo', 'banana', 'mango'] as const;
+export const SPECIES = ['pine', 'oak', 'birch', 'thorn', 'gorse', 'palm', 'bamboo', 'banana', 'mango', 'flame', 'treefern'] as const;
 export type Species = (typeof SPECIES)[number];
 
 /** One list per kind: x, y, z, size, turn, tint, lean x, lean z for each. */
@@ -14,6 +14,8 @@ export interface Scatter {
   plants: Record<Species, Float32Array>;
   /** Boulders in three shapes. */
   rocks: Float32Array[];
+  /** How many of each kind came before the deep forest did. */
+  first: Record<Species, number>;
   /** Round things you cannot walk through: x, z, radius, top. */
   solids: Float32Array;
 }
@@ -48,11 +50,8 @@ const WARM = {
   palm: { room: 3.4, trunk: 0.2 }, bamboo: { room: 3.0, trunk: 0.62 }, banana: { room: 2.6, trunk: 0.17 }, mango: { room: 6, trunk: 0.38 },
 } as const;
 
-/**
- * They came to the island after everything else, so they stand only where there is
- * room between what was there before.
- */
-function warm(ground: Ground, plants: Record<Species, number[]>, rocks: readonly number[][], solids: number[], nearRiver: (x: number, z: number) => number): void {
+/** Keeps trees from standing in each other, and in rocks. */
+function crowding(plants: Record<Species, number[]>, rocks: readonly number[][]): { take: (x: number, z: number, r: number) => void; free: (x: number, z: number, room: number) => boolean } {
   const taken = new Map<number, [number, number, number][]>();
   const key = (x: number, z: number): number => Math.floor((z + HALF) / 10) * 1000 + Math.floor((x + HALF) / 10);
   const take = (x: number, z: number, r: number): void => {
@@ -68,6 +67,15 @@ function warm(ground: Ground, plants: Record<Species, number[]>, rocks: readonly
     for (const d of [-1001, -1000, -999, -1, 0, 1, 999, 1000, 1001]) for (const [a, b, r] of taken.get(mid + d) ?? []) if (Math.hypot(a - x, b - z) < room + r) return false;
     return true;
   };
+  return { take, free };
+}
+
+/**
+ * They came to the island after everything else, so they stand only where there is
+ * room between what was there before.
+ */
+function warm(ground: Ground, plants: Record<Species, number[]>, rocks: readonly number[][], solids: number[], nearRiver: (x: number, z: number) => number): void {
+  const { take, free } = crowding(plants, rocks);
   const n = Math.floor((HALF * 2) / SPACING);
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
@@ -112,8 +120,80 @@ function warm(ground: Ground, plants: Record<Species, number[]>, rocks: readonly
   }
 }
 
-export function scatter(ground: Ground): Scatter {
-  const plants: Record<Species, number[]> = { pine: [], oak: [], birch: [], thorn: [], gorse: [], palm: [], bamboo: [], banana: [], mango: [] };
+/** Metres between the places where the deep forest tries to grow a tree. */
+export const DEEP = 5;
+/** Ground where no forest closes in: to build on, to graze, and to see what matters. */
+const GLADES: readonly (readonly [number, number, number])[] = [
+  [58, 642, 60], [MILL.x, MILL.z, 72], [520, 466, 58], [LIGHT.x, LIGHT.z, 60], [STONES.x, STONES.z, 40], [-6, -356, 46], [MERROW.x, MERROW.z, 90],
+  ...PASTURES.map((p) => [p.x, p.z, 40] as const), [-122, 498, 14], [184, -180, 20], [-250, 470, 34], [330, 420, 42], [60, 150, 38], [330, -20, 30],
+];
+/** How close together each kind stands, and how thick its trunk is. */
+const GROWS = {
+  pine: { room: 3.1, trunk: 0.32 }, oak: { room: 4.1, trunk: 0.42 }, birch: { room: 3.1, trunk: 0.2 }, palm: { room: 3.2, trunk: 0.2 }, bamboo: { room: 3, trunk: 0.62 },
+  banana: { room: 2.7, trunk: 0.17 }, mango: { room: 5.2, trunk: 0.38 }, flame: { room: 4.8, trunk: 0.34 }, treefern: { room: 2.6, trunk: 0.16 },
+} as const;
+type Grown = keyof typeof GROWS;
+
+/** How much the forest wants a spot, 0 to 1: nothing in the glades and on the moor, all of it in the sheltered valleys. */
+export function shelter(ground: Ground, x: number, z: number, y: number): number {
+  let open = 1;
+  for (const [a, b, r] of GLADES) open = Math.min(open, smoothstep(r, r + 18, Math.hypot(x - a, z - b)));
+  if (open <= 0) return 0;
+  const patch = smoothstep(-0.48, -0.26, fbm2(x / 130, z / 130, SEED + 400, 3));
+  const wind = 0.12 + 0.88 * smoothstep(-700, -430, x);
+  return open * patch * wind * smoothstep(3.4, 7, y) * smoothstep(240, 150, y) * (0.7 + 0.3 * smoothstep(0.15, 0.45, ground.mask(x, z, 1)));
+}
+
+/**
+ * The deep forest, which closed the gaps between the first trees. Each kind keeps to
+ * the ground it likes, and gathers in groves. `share` leaves trees out for slow machines.
+ */
+function deep(ground: Ground, plants: Record<Species, number[]>, rocks: readonly number[][], solids: number[], nearRiver: (x: number, z: number) => number, share: number): void {
+  const { take, free } = crowding(plants, rocks);
+  const n = Math.floor((HALF * 2) / DEEP);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const h = (k: number): number => hash2(i, j, SEED + 420 + k);
+      const x = (i + 0.08 + 0.84 * h(1)) * DEEP - HALF;
+      const z = (j + 0.08 + 0.84 * h(2)) * DEEP - HALF;
+      const y = ground.height(x, z);
+      if (y < 3.4 || y > 240) continue;
+      const wants = shelter(ground, x, z, y);
+      if (h(3) > wants * 0.86) continue;
+      if (ground.slope(x, z, 2) > 0.72) continue;
+      const brook = toStream(ground, x, z);
+      const water = Math.min(nearRiver(x, z) - 9.5, brook - 1.6);
+      if (water < 0) continue;
+      const mild = smoothstep(60, 330, z + 0.25 * x) * smoothstep(-640, -260, x);
+      const wet = smoothstep(46, 8, water);
+      const grove = (k: number): number => 0.25 + 1.6 * smoothstep(-0.25, 0.4, noise2(x / 42, z / 42, SEED + 440 + k));
+      const weights: [Grown, number][] = [
+        ['pine', (0.05 + smoothstep(48, 100, y)) * grove(0)],
+        ['oak', 0.75 * smoothstep(115, 55, y) * smoothstep(5, 14, y) * grove(1)],
+        ['birch', 0.42 * smoothstep(160, 90, y) * smoothstep(5, 14, y) * grove(2)],
+        ['flame', 0.13 * mild * smoothstep(64, 34, y) * grove(3)],
+        ['mango', 0.14 * mild * smoothstep(52, 34, y) * grove(4)],
+        ['palm', 1.1 * mild * smoothstep(17, 6, y) * grove(5)],
+        ['banana', 0.5 * mild * wet * smoothstep(44, 28, y) * grove(6)],
+        ['bamboo', 0.4 * mild * wet * smoothstep(50, 34, y) * grove(7)],
+        ['treefern', (0.85 * wet + 0.1) * smoothstep(135, 80, y) * grove(8)],
+      ];
+      let pick = h(4) * weights.reduce((sum, [, w]) => sum + w, 0);
+      const kind = (weights.find(([, w]) => (pick -= w) <= 0) ?? weights[0]!)[0];
+      const { room, trunk } = GROWS[kind];
+      if ((kind !== 'banana' && kind !== 'treefern' && inTheWay(x, z)) || kept(ground, x, z, 2.1) || !free(x, z, room)) continue;
+      // A tree that is left out still keeps its place, so that a thinner forest has no tree of its own.
+      take(x, z, 0);
+      if (h(10) > share) continue;
+      const size = 0.78 + 0.4 * h(5);
+      plants[kind].push(x, y - 0.1, z, size, h(6) * Math.PI * 2, h(7), (h(8) - 0.5) * 0.07, (h(9) - 0.5) * 0.07);
+      solids.push(x, z, trunk * size, y + 6);
+    }
+  }
+}
+
+export function scatter(ground: Ground, share = 1): Scatter {
+  const plants: Record<Species, number[]> = { pine: [], oak: [], birch: [], thorn: [], gorse: [], palm: [], bamboo: [], banana: [], mango: [], flame: [], treefern: [] };
   const rocks: number[][] = [[], [], []];
   const solids: number[] = [];
   const wood = PLACES.find((p) => p.id === 'pines')!;
@@ -198,11 +278,14 @@ export function scatter(ground: Ground): Scatter {
   }
   pebbles(ground, rocks, solids);
   warm(ground, plants, rocks, solids, nearRiver);
+  const first = Object.fromEntries(SPECIES.map((s) => [s, plants[s].length / STRIDE])) as Record<Species, number>;
+  deep(ground, plants, rocks, solids, nearRiver, share);
   const pack = (a: number[]): Float32Array => new Float32Array(a);
   return {
     plants: Object.fromEntries(SPECIES.map((s) => [s, pack(plants[s])])) as Record<Species, Float32Array>,
     rocks: rocks.map(pack),
     solids: pack(solids),
+    first,
   };
 }
 

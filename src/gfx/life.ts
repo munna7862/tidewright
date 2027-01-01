@@ -8,6 +8,9 @@ const COLONIES = [
   [-660, -260, 95, 120, 16], [930, 790, 40, 50, 12], [600, 480, 22, 70, 9], [60, 760, 26, 110, 8], [-860, 60, 40, 90, 10],
 ] as const;
 
+/** Where parties of parrots fly. */
+const PARTIES = [[240, 520], [-40, 250], [130, 330], [360, 250], [-230, 560], [420, 360], [60, 420], [560, 200]] as const;
+
 const GULL_VERTEX = /* glsl */ `
 in vec3 aHome; in vec4 aWay; out vec3 vNormal,vPos; out float vTint;
 void main(){ float t=uTime*aWay.y+aWay.z; float wide=aHome.z*(.55+.45*sin(t*.31+aWay.z*3.)); vec3 mid=vec3(aHome.x,0.,aHome.y); float a=t; vec2 o=vec2(cos(a),sin(a))*wide; vec2 flow=vec2(-sin(a),cos(a))*sign(aWay.y);
@@ -19,6 +22,9 @@ void main(){ float t=uTime*aWay.y+aWay.z; float wide=aHome.z*(.55+.45*sin(t*.31+
   float bend=w>.35?(w-.35)*.55:0.; float lift=flap*w*.9-bend*(.35+flap*.4); p.y+=lift; float size=1.7*smoothstep(.72,.42,uNight+aWay.w*.12)*smoothstep(.85,.5,uRain-aWay.w*.1); vec3 q=c+(r2*p.x+u2*p.y-f*p.z)*size; vPos=q; vec3 n=normal; vNormal=normalize(r2*(n.x-sign(p.x)*flap*.7*step(.12,w))+u2*n.y-f*n.z); vTint=w>.74?0.:p.y>.0&&w>.1?.55:1.; gl_Position=projectionMatrix*viewMatrix*vec4(q,1.); }`;
 const GULL_FRAGMENT = /* glsl */ `in vec3 vNormal,vPos; in float vTint; layout(location=0) out vec4 o;
 void main(){ vec3 n=normalize(vNormal); if(!gl_FrontFacing) n=-n; Surface s; s.albedo=mix(vec3(.05),vec3(.80,.81,.82),smoothstep(0.,.5,vTint))*mix(.72,1.,smoothstep(.5,.9,vTint)); s.normal=n; s.rough=.7; s.metal=0.; s.ao=1.; s.thin=.35; s.glow=vec3(0.); vec3 v=normalize(uCamPos-vPos); o=vec4(shade(s,vPos,v,groundShade(vPos)*cloudShade(vPos)),1.); }`;
+
+const PARROT_FRAGMENT = /* glsl */ `in vec3 vNormal,vPos; in float vTint; layout(location=0) out vec4 o;
+void main(){ vec3 n=normalize(vNormal); if(!gl_FrontFacing) n=-n; Surface s; s.albedo=mix(vec3(.02,.10,.42),mix(vec3(.62,.35,.03),vec3(.55,.028,.02),smoothstep(.55,.9,vTint)),smoothstep(.2,.5,vTint)); s.normal=n; s.rough=.6; s.metal=0.; s.ao=1.; s.thin=.3; s.glow=vec3(0.); vec3 v=normalize(uCamPos-vPos); o=vec4(shade(s,vPos,v,keyShade(vPos,n,gl_FragCoord.xy)),1.); }`;
 
 /** Small things that live close to you: butterflies by day and fireflies by night, in a box that moves along. */
 const SMALL_VERTEX = /* glsl */ `
@@ -151,6 +157,26 @@ export class Life {
     gulls.setAttribute('aWay', new THREE.InstancedBufferAttribute(new Float32Array(way), 4));
     gulls.instanceCount = home.length / 3;
     const birds = new THREE.Mesh(gulls, makeMaterial({ name: 'gulls', vertex: GULL_VERTEX, fragment: GULL_FRAGMENT, params: { side: THREE.DoubleSide } }));
+
+    // Bright birds skim the tops of the forest, in small parties.
+    const parrots = new THREE.InstancedBufferGeometry().copy(gullGeometry() as THREE.InstancedBufferGeometry);
+    const perch: number[] = [];
+    const course: number[] = [];
+    for (const [x, z] of PARTIES) {
+      const r = 26 + rnd() * 30;
+      const at = rnd() * 6.28;
+      const way2 = rnd() < 0.5 ? -1 : 1;
+      for (let i = 0; i < 6; i++) {
+        perch.push(x + rnd() * 7, z + rnd() * 7, r + rnd() * 5);
+        course.push(6 + rnd() * 5, (7.5 / r) * way2, at + i * 0.09 + rnd() * 0.05, rnd());
+      }
+    }
+    parrots.setAttribute('aHome', new THREE.InstancedBufferAttribute(new Float32Array(perch), 3));
+    parrots.setAttribute('aWay', new THREE.InstancedBufferAttribute(new Float32Array(course), 4));
+    parrots.instanceCount = perch.length / 3;
+    const bright = new THREE.Mesh(parrots, makeMaterial({ name: 'parrots', vertex: GULL_VERTEX.replace('float size=1.7', 'float size=.62'), fragment: PARROT_FRAGMENT, params: { side: THREE.DoubleSide } }));
+    bright.frustumCulled = false;
+    this.group.add(bright);
 
     const small = (fly: number, count: number): THREE.Mesh => {
       const g = new THREE.InstancedBufferGeometry();

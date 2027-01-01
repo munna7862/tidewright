@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp, lerp } from '../core/math.ts';
 import { makeRng } from '../core/noise.ts';
 import type { Species } from '../world/scatter.ts';
+import type { Under } from '../world/undergrowth.ts';
 import { LEAF_TILE, TILES } from './leaves.ts';
 
 /** Collects triangles for one plant. `aBend`: sway, flutter, depth inside the crown, leaf or bark. */
@@ -527,10 +528,79 @@ function banana(far: boolean): THREE.BufferGeometry {
   return b.build();
 }
 
+const FERN_TALL = 3.1;
+function treefern(far: boolean): THREE.BufferGeometry {
+  const rng = makeRng(191);
+  const b = new Builder();
+  const sway = (p: THREE.Vector3): number => 0.6 * clamp(p.y / 4) ** 1.8;
+  const line = [0, 0.35, 0.7, 1].map((t) => new V(0.28 * t * t, FERN_TALL * t, 0.08 * Math.sin(t * 3)));
+  const stem = far ? [line[0]!, line[3]!] : line;
+  b.tube(stem, stem.map((_, i) => lerp(0.17, 0.11, i / (stem.length - 1))), far ? 4 : 8, sway);
+  fronds(b, rng, line[3]!, far ? 10 : 17, far ? 3 : 6, 2.5, 0.46, sway);
+  return b.build();
+}
+
+/** Fronds that rise from one crown and bow over. */
+function fronds(b: Builder, rng: () => number, top: THREE.Vector3, n: number, steps: number, long: number, wide: number, sway: (p: THREE.Vector3) => number): void {
+  for (let k = 0; k < n; k++) {
+    const age = k / (n - 1);
+    const a = k * 2.39996 + rng() * 0.3;
+    const reach = long * (0.72 + 0.28 * Math.min(1, age * 3)) * (0.88 + rng() * 0.24);
+    let rise = lerp(1.25, 0.42, age ** 0.7) + (rng() - 0.5) * 0.2;
+    const p = top.clone();
+    const line = [p.clone()];
+    for (let i = 0; i < steps; i++) {
+      p.add(new V(Math.cos(a) * Math.cos(rise), Math.sin(rise), Math.sin(a) * Math.cos(rise)).multiplyScalar(reach / steps));
+      line.push(p.clone());
+      rise -= (1.1 + 0.55 * age) / steps;
+    }
+    b.blade(line, line.map(() => wide), LEAF_TILE.fern, 0.25, sway, 0.45);
+  }
+}
+
+/** The low plants of the forest floor and the banks. */
+export function growUnder(): Record<Under, THREE.BufferGeometry> {
+  const rng = makeRng(197);
+  const sway = (k: number) => (p: THREE.Vector3): number => k * clamp(p.y) ** 1.5;
+  const fern = new Builder();
+  fronds(fern, rng, new V(0, 0.02, 0), 10, 4, 0.95, 0.2, sway(0.16));
+  const taro = new Builder();
+  for (let k = 0; k < 7; k++) {
+    const a = k * 2.39996;
+    const tall = 0.45 + 0.5 * rng();
+    const top = new V(Math.cos(a) * 0.34, tall, Math.sin(a) * 0.34);
+    taro.tube([new V(Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04), new V(Math.cos(a) * 0.12, tall * 0.6, Math.sin(a) * 0.12), top], [0.018, 0.014, 0.01], 3, sway(0.2));
+    const out = new V(Math.cos(a), 0, Math.sin(a));
+    const size = 0.3 + 0.16 * rng();
+    const from = top.clone().addScaledVector(out, -size * 0.3);
+    taro.blade([0, 1, 2, 3].map((i) => from.clone().addScaledVector(out, (size * 2 * i) / 3).add(new V(0, 0.1 - 0.075 * i * i * size, 0))), [size, size, size, size], LEAF_TILE.taro, 0.2, sway(0.3), 0.3);
+  }
+  const hibiscus = new Builder();
+  for (let k = 0; k < 20; k++) {
+    const out = randomUnit(rng);
+    out.y = Math.abs(out.y);
+    const p = new V(out.x * 0.62, 0.3 + out.y * 0.85, out.z * 0.62).multiplyScalar(0.7 + rng() * 0.3);
+    const face = out.clone().add(randomUnit(rng).multiplyScalar(0.4)).normalize();
+    const right = new V().crossVectors(new V(0, 1, 0), face).normalize();
+    hibiscus.card(p, right, new V().crossVectors(face, right).normalize(), 0.4 * (0.85 + rng() * 0.3), LEAF_TILE.hibiscus, new V(out.x, out.y + 0.45, out.z).normalize(), 0.08 * p.y, 0.4, clamp(0.4 + p.y * 0.6));
+  }
+  for (let k = 0; k < 4; k++) hibiscus.tube([new V(0, 0, 0), new V(Math.cos(k * 1.7) * 0.34, 0.75, Math.sin(k * 1.7) * 0.34)], [0.03, 0.012], 3, sway(0.06));
+  const reed = new Builder();
+  for (let k = 0; k < 13; k++) {
+    const a = k * 2.39996;
+    const foot = new V(Math.cos(a), 0, Math.sin(a)).multiplyScalar(0.3 * Math.sqrt((k + 0.5) / 13));
+    const tall = 0.95 + 0.7 * rng();
+    const lean = 0.22 + 0.3 * rng();
+    reed.blade([0, 0.5, 1].map((t) => foot.clone().add(new V(Math.cos(a) * lean * t * t, tall * (t - 0.08 * t * t), Math.sin(a) * lean * t * t))), [0.022, 0.024, 0.004], LEAF_TILE.banana, 0.3, sway(0.5), 0.5);
+  }
+  return { fern: fern.build(), taro: taro.build(), hibiscus: hibiscus.build(), reed: reed.build() };
+}
+
 export function growAll(): Record<Species, TreeShape> {
   const birch: Crown = { seed: 47, height: 10.5, trunk: 0.15, radius: 0.7, fork: 0.92, limbs: 9, spread: 0.85, tile: LEAF_TILE.birch, leaf: 0.46, leaves: 4, droop: 0.4, from: 0.3, limb: 0.2 };
   const thorn: Crown = { seed: 59, height: 4.2, trunk: 0.15, radius: 0.5, fork: 0.42, limbs: 4, spread: 1.05, tile: LEAF_TILE.oak, leaf: 0.32, leaves: 6, droop: 0, from: 0.5, limb: 0.7 };
   const mango: Crown = { seed: 83, height: 8.2, trunk: 0.38, radius: 1.2, fork: 0.3, limbs: 7, spread: 1.1, tile: LEAF_TILE.mango, leaf: 0.6, leaves: 10, droop: 0.1, from: 0.55, limb: 0.98 };
+  const flame: Crown = { seed: 89, height: 8.8, trunk: 0.33, radius: 1.25, fork: 0.4, limbs: 6, spread: 1.3, tile: LEAF_TILE.flame, leaf: 0.6, leaves: 7, droop: 0.05, from: 0.66, limb: 0.92 };
   const shape = (make: (far: boolean) => THREE.BufferGeometry): TreeShape => {
     const near = make(false);
     near.computeBoundingBox();
@@ -550,5 +620,7 @@ export function growAll(): Record<Species, TreeShape> {
     bamboo: shape(bamboo),
     banana: shape(banana),
     mango: shape((f) => broadleaf(mango, f)),
+    flame: shape((f) => broadleaf(flame, f)),
+    treefern: shape(treefern),
   };
 }

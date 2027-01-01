@@ -1,9 +1,9 @@
 import { clamp } from '../core/math.ts';
 import { hash2 } from '../core/noise.ts';
 import { HALF } from '../world/layout.ts';
-import { SPACING, STRIDE, type Scatter, type Solids } from '../world/scatter.ts';
+import { DEEP, SPACING, STRIDE, type Scatter, type Solids } from '../world/scatter.ts';
 
-export const TREE_KINDS = ['pine', 'oak', 'birch', 'palm', 'bamboo', 'banana', 'mango'] as const;
+export const TREE_KINDS = ['pine', 'oak', 'birch', 'palm', 'bamboo', 'banana', 'mango', 'flame', 'treefern'] as const;
 export type TreeKind = (typeof TREE_KINDS)[number];
 /** What bears fruit, which hangs there again some island hours after it is picked. */
 export type Fruit = 'coconut' | 'banana' | 'mango';
@@ -33,6 +33,8 @@ export const TREES: Record<TreeKind, TreeRule> = {
   bamboo: { name: 'bamboo', hours: 16, back: 14, shy: 25, gives: 'cane', light: true, late: true },
   banana: { name: 'banana plant', hours: 18, back: 24, shy: 40, gives: 'vine', fruit: { what: 'banana', n: 5, hours: 18 }, late: true },
   mango: { name: 'mango tree', hours: 44, back: 60, shy: 90, gives: 'wood', fruit: { what: 'mango', n: 5, hours: 24 }, late: true },
+  flame: { name: 'flame tree', hours: 40, back: 52, shy: 90, gives: 'wood', late: true },
+  treefern: { name: 'tree fern', hours: 20, back: 28, shy: 60, gives: 'vine', light: true, late: true },
 };
 /** As in "2 mango seedlings". */
 export const seedlingOf = (kind: TreeKind): string => TREES[kind].name.replace(/ (plant|tree)$/, '');
@@ -43,6 +45,7 @@ export const aTree = (kind: TreeKind): string => (kind === 'bamboo' ? 'bamboo' :
 export const TIMBER: Record<TreeKind, { strokes: number; logs: number }> = {
   pine: { strokes: 5, logs: 4 }, oak: { strokes: 6, logs: 5 }, birch: { strokes: 4, logs: 3 },
   palm: { strokes: 5, logs: 3 }, bamboo: { strokes: 2, logs: 5 }, banana: { strokes: 2, logs: 3 }, mango: { strokes: 7, logs: 6 },
+  flame: { strokes: 5, logs: 4 }, treefern: { strokes: 2, logs: 2 },
 };
 /** Seconds from one stroke of the axe to the next. */
 export const BEAT = 0.62;
@@ -91,9 +94,11 @@ export interface WoodsState {
   piles: Pile[];
   /** Late trees that never came up, because somebody had already built or planted there. Older saves do not say. */
   gone?: number[];
+  /** How much of the deep forest has made way for what stood there before, from 0 to 1. */
+  deep?: number;
 }
 
-export const newWoods = (): WoodsState => ({ felled: [], bare: [], piles: [], gone: [] });
+export const newWoods = (): WoodsState => ({ felled: [], bare: [], piles: [], gone: [], deep: 1 });
 
 export interface Falling {
   tree: Tree;
@@ -108,6 +113,9 @@ export interface Heard { noise: Noise; x: number; z: number }
 
 /** Late trees have numbers of their own, above those of the first ones. */
 const LATE = 1_000_000;
+/** And so do the trees of the deep forest, which grows on a finer grid. */
+const DEEPEST = 2_000_000;
+export const isDeep = (t: { id: number }): boolean => t.id >= DEEPEST && t.id < 2 * DEEPEST;
 export const treeId = (x: number, z: number): number =>
   Math.floor((z + HALF) / SPACING) * 1000 + Math.floor((x + HALF) / SPACING);
 
@@ -120,6 +128,10 @@ export class Woods {
   readonly piles: Pile[];
   /** Trees that never came up. */
   readonly gone: Tree[] = [];
+  /** The same, for trees that this picture quality leaves out. */
+  private readonly lost: number[] = [];
+  private readonly away: Pick<WoodsState, 'felled' | 'bare'>;
+  deep: number;
   /** Seconds of chopping each wounded tree has had. */
   readonly wear = new Map<number, number>();
   readonly falling: Falling[] = [];
@@ -145,7 +157,8 @@ export class Woods {
       const list = plants.plants[kind];
       for (let i = 0; i < list.length; i += STRIDE) {
         const [x, y, z, size] = [list[i]!, list[i + 1]!, list[i + 2]!, list[i + 3]!];
-        const id = treeId(x, z) + (TREES[kind].late ? LATE : 0);
+        const id = i / STRIDE < plants.first[kind] ? treeId(x, z) + (TREES[kind].late ? LATE : 0)
+          : DEEPEST + Math.floor((z + HALF) / DEEP) * 1000 + Math.floor((x + HALF) / DEEP);
         const tree: Tree = {
           id, kind, x, y, z, size, solid: at.get(`${x},${z}`) ?? -1,
           vine: (kind === 'oak' || kind === 'pine') && hash2(id % 1000, Math.floor(id / 1000), 5077) < (kind === 'oak' ? 0.6 : 0.36),
@@ -157,6 +170,7 @@ export class Woods {
     const rest: number[] = [];
     for (let i = 0; i < plants.solids.length; i += 4) if (!timber.has(i / 4)) rest.push(plants.solids[i]!, plants.solids[i + 1]!, plants.solids[i + 2]!);
     this.rocks = new Float32Array(rest);
+    this.away = { felled: state.felled.filter(([id]) => isDeep({ id }) && !this.trees.has(id)), bare: state.bare.filter(([id]) => isDeep({ id }) && !this.trees.has(id)) };
     this.felled = new Map(state.felled.filter(([id]) => this.trees.has(id)));
     this.bare = new Map(state.bare.filter(([id]) => {
       const t = this.trees.get(id);
@@ -164,12 +178,17 @@ export class Woods {
     }));
     this.piles = state.piles.map((p) => ({ ...p }));
     for (const id of this.felled.keys()) this.stump(this.trees.get(id)!);
-    for (const id of state.gone ?? []) this.vanish(this.trees.get(id));
+    for (const id of state.gone ?? []) {
+      const t = this.trees.get(id);
+      if (t) this.vanish(t);
+      else this.lost.push(id);
+    }
+    this.deep = state.deep ?? 0;
   }
 
   /** A late tree makes way for what was there before it. */
   vanish(tree: Tree | undefined): void {
-    if (!tree || !TREES[tree.kind].late || tree.planted) return;
+    if (!tree || tree.id < LATE || tree.planted) return;
     this.forget(tree);
     if (tree.solid >= 0) this.solids.cut(tree.solid, -Infinity);
     this.gone.push(tree);
@@ -179,7 +198,7 @@ export class Woods {
   get state(): WoodsState {
     // A tree that is just coming down counts as down, with its logs beside it.
     const down = this.falling.map((f) => this.pileOf(f));
-    return { felled: [...this.felled].filter(([id]) => !this.trees.get(id)!.planted), bare: [...this.bare].filter(([id]) => this.trees.has(id) && !this.trees.get(id)!.planted), gone: this.gone.map((t) => t.id), piles: [...this.piles, ...down].map((p) => ({ ...p })) };
+    return { felled: [...[...this.felled].filter(([id]) => !this.trees.get(id)!.planted), ...this.away.felled], bare: [...[...this.bare].filter(([id]) => this.trees.has(id) && !this.trees.get(id)!.planted), ...this.away.bare], gone: [...this.lost, ...this.gone.map((t) => t.id)], deep: this.deep, piles: [...this.piles, ...down].map((p) => ({ ...p })) };
   }
 
   /** One more tree that can be cut. */

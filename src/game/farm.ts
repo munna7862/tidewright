@@ -129,7 +129,7 @@ export type Cry = 'cluck' | 'goat' | 'purr' | 'meow' | 'splash' | 'dig' | 'pluck
 /** A hen inside her house, whom nobody sees. */
 export const roosting = (b: Beast): boolean => b.kind === 'hen' && b.rest > 0.7;
 
-const CALLS: Record<Beast['kind'], Cry> = { hen: 'cluck', goat: 'goat', cat: 'meow', cow: 'moo', calf: 'moo' };
+const CALLS: Record<Beast['kind'], Cry> = { hen: 'cluck', goat: 'goat', cat: 'meow', cow: 'moo', calf: 'moo', deer: 'goat', rabbit: 'cluck' };
 /** Animals that stop your feet: half the length of the back, and half its width. */
 const BULK: Partial<Record<Beast['kind'], { long: number; wide: number }>> = { cow: { long: 0.62, wide: 0.34 }, calf: { long: 0.32, wide: 0.2 }, goat: { long: 0.3, wide: 0.19 } };
 /** The most that animals move anybody in one step. */

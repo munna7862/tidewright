@@ -38,7 +38,9 @@ test('each new tree grows near Landing Bay and has the ground that suits it', ()
   for (const kind of late) {
     const list = plants.plants[kind];
     let near = Infinity;
-    for (let i = 0; i < list.length; i += STRIDE) {
+    // The deep forest has its own test.
+    if (!plants.first[kind]) continue;
+    for (let i = 0; i < plants.first[kind] * STRIDE; i += STRIDE) {
       const [x, y, z] = [list[i]!, list[i + 1]!, list[i + 2]!];
       near = Math.min(near, Math.hypot(x - bay.x, z - bay.z));
       if (kind === 'palm') assert.ok(y < 8.5, `a palm at ${y.toFixed(1)} m`);
