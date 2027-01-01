@@ -202,7 +202,7 @@ function readFest(v: unknown): FestState {
   return {
     ...newFest(), site: Math.floor(number(f.site, 0, FEST_SITES.length - 1, 0)), built, laid: f.laid === true && built >= 1,
     lit: built >= 1 && typeof f.lit === 'number' ? number(f.lit, 0, 1e7, 0) : null, held: Math.floor(number(f.held, 0, 1e5, 0)), last: number(f.last, -99, 1e7, -99),
-    asked: f.asked === true, pot: [...new Set(array(f.pot, 6))].filter((p) => FOODS.some((q) => q === p)) as FestState['pot'], served: f.served === true,
+    asked: f.asked === true, pot: [...new Set(array(f.pot, 6))].filter((p) => FOODS.some((q) => q === p)) as FestState['pot'], served: f.served === true, let: Math.floor(number(f.let, 0, 99, 0)),
   };
 }
 

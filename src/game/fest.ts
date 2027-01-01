@@ -53,8 +53,10 @@ export interface FestState {
   asked: boolean;
   pot: Food[];
   served: boolean;
+  /** How many lanterns you have let go this evening. */
+  let: number;
 }
-export const newFest = (): FestState => ({ site: 0, built: 0, laid: false, lit: null, held: 0, last: -99, asked: false, pot: [], served: false });
+export const newFest = (): FestState => ({ site: 0, built: 0, laid: false, lit: null, held: 0, last: -99, asked: false, pot: [], served: false, let: 0 });
 
 /** What somebody does just now, and where. `glide` is for feet that follow a moving spot. */
 export interface Part { x: number; z: number; look: { x: number; z: number }; act: Act; phase: number; glide: boolean }
@@ -74,17 +76,18 @@ export class Fest {
   readonly tell: Told[] = [];
   /** Who has come. Set by whoever knows, before each step. */
   party: readonly Reveller[] = [];
+  /** Where somebody is just now, or null for whoever cannot be seen; set by whoever knows. */
+  find: (who: Reveller) => { x: number; y: number; z: number } | null = () => null;
+  /** Those of them who have reached the fire. */
+  readonly here = new Set<Reveller>();
   dance: Dance | null = null;
   tune = 0;
   /** Beats since the tune began. */
   beat = 0;
   readonly papers: Paper[] = [];
   /** Set for one step when it is over, and when a dance has been danced to its end. */
-  over = false;
+  over: { whole: boolean; here: readonly Reveller[] } | null = null;
   danced: { with: Reveller; /** 0 to 1. */ score: number } | null = null;
-  /** Set for one step when everybody gets a bowl: how many kinds were in the pot. */
-  feast = 0;
-  lights = false;
   private clock = 0;
   private waited = 0;
   private ring = 0;
@@ -92,7 +95,8 @@ export class Fest {
   private hours = 0;
   private rain = 0;
   private sinceLook = 9;
-  private let = 0;
+  /** How the pair stands towards the ring. */
+  private spin = 0;
   private queue: number[] = [];
   private readonly stead: Homestead;
   private readonly height: (x: number, z: number) => number;
@@ -139,7 +143,9 @@ export class Fest {
   private settle(): void {
     if (this.on || !this.taken(this.state.site)) return;
     const free = FEST_SITES.findIndex((_, i) => !this.taken(i));
-    if (free >= 0) this.state.site = free;
+    if (free < 0) return;
+    this.state.site = free;
+    if (this.state.built > 0) this.tell.push({ text: 'Something of yours has its place on the festival ground now, so the poles and the pot have moved along the beach.  (Tab shows the place)', keep: true });
   }
 
   /** Who makes the music: Lyra and Kira if they are here and you do not dance with them, and otherwise whoever is left. */
@@ -151,14 +157,20 @@ export class Fest {
     return { tune, drum: drum === tune ? null : drum };
   }
 
+  /** Those who play and have got here. Nobody hears a fiddle that is still on its way. */
+  get playing(): { tune: Reveller | null; drum: Reveller | null; /** Somebody sings, as there is nobody left to play. */ voice: boolean } {
+    const { tune, drum } = this.band;
+    const on = (p: Reveller | null): Reveller | null => (p && this.here.has(p) ? p : null);
+    return { tune: on(tune), drum: on(drum), voice: !tune && this.here.size > 0 };
+  }
+
   step(dt: number, around: { hours: number; rain: number; wind: { x: number; z: number; force: number }; you: { x: number; z: number }; /** Seconds until somebody has the idea. */ soon: number; asleep: boolean }): void {
     const { state: s } = this;
     this.clock += dt;
     this.hours = around.hours;
     this.rain = around.rain;
-    this.over = false;
+    this.over = null;
     this.danced = null;
-    this.feast = 0;
     this.sinceLook += dt;
     if (this.sinceLook > 1.5) {
       this.sinceLook = 0;
@@ -168,12 +180,18 @@ export class Fest {
     const h = this.hours % 24;
     if (!s.asked && around.soon < Infinity && this.party.length) {
       this.waited += dt;
-      if (this.waited > around.soon && h > 7 && h < 23) {
+      const who = this.party.includes('lyra') ? 'lyra' : this.party[0]!;
+      const p = this.find(who);
+      if (this.waited > around.soon && p && Math.hypot(p.x - around.you.x, p.z - around.you.z) < 20 && h > 7 && h < 23) {
         s.asked = true;
         this.tell.push({ text: this.party.includes('lyra') ? 'Lyra: “We have a house and a whole beach, and nobody has danced yet! Let us put up a festival ground by the sea. Twelve logs, two ropes, and I bring the fiddle.”  (Tab shows the place)' : 'Your companion looks out at the bay: “We should have a fire on the beach one evening. Music, a pot, paper lanterns. Twelve logs and two ropes would do.”  (Tab shows the place)', keep: true });
       }
     }
     if (!this.on) return;
+    for (const who of this.party) {
+      const p = this.find(who);
+      if (p && Math.hypot(p.x - this.at.x, p.z - this.at.z) < 9) this.here.add(who);
+    }
     const t = TUNES[this.tune]!;
     this.beat += (dt * t.bpm) / 60;
     this.ring += dt * (this.slow ? 0.1 : 0.17);
@@ -191,7 +209,8 @@ export class Fest {
     const begun = s.lit!;
     // It goes on past midnight, and for three hours at least.
     const until = begun + Math.max(3, 25 - (begun % 24));
-    if (this.hours > until || around.asleep || you > 150) this.end();
+    // A dance is danced to its end.
+    if ((this.hours > until && !this.dance) || around.asleep || you > 150) this.end();
   }
 
   private next(): number {
@@ -202,10 +221,12 @@ export class Fest {
 
   private end(): void {
     const { state: s } = this;
-    Object.assign(s, { lit: null, laid: false, held: s.held + 1, last: this.hours, pot: [], served: false });
+    const whole = this.hours - s.lit! > 1;
+    Object.assign(s, { lit: null, laid: false, held: s.held + 1, last: this.hours, pot: [], served: false, let: 0 });
     this.dance = null;
-    this.over = true;
-    this.tell.push({ text: 'The fire burns down, and the last tune goes home with whoever hums it. Six more logs, and there can be another festival.', good: true, keep: true });
+    this.over = { whole, here: [...this.here] };
+    this.here.clear();
+    this.tell.push({ text: !whole ? 'The fire burns down with nobody by it. Six more logs, and there can be another.' : this.over.here.length ? 'The fire burns down, and the last tune goes home with whoever hums it. Six more logs, and there can be another festival.' : 'The fire burns down. Six more logs, and there can be another.', good: whole, keep: true });
   }
 
   // --- Paper lanterns ---
@@ -229,7 +250,7 @@ export class Fest {
   // --- Dancing ---
 
   /** They strike up a tune from its beginning, and you have eight beats to find your feet. */
-  ask(who: Reveller): void {
+  ask(who: Reveller, you: { x: number; z: number } = this.at): void {
     const late = this.hours % 24 > 22 || this.hours % 24 < 6;
     this.tune = late ? SLOW : this.tune === SLOW ? 0 : this.tune;
     this.beat = 0;
@@ -241,6 +262,12 @@ export class Fest {
       steps.push({ want, got: null });
     }
     this.dance = { with: who, from: 0, steps, told: null };
+    // The dance begins where she stands, with each of you on your own side.
+    const p = this.find(who) ?? you;
+    const { at } = this;
+    if (Math.hypot(p.x - at.x, p.z - at.z) > 0.1) this.ring = Math.atan2(p.z - at.z, p.x - at.x);
+    this.spin = Math.hypot(you.x - p.x, you.z - p.z) > 0.1 ? Math.atan2(you.z - p.z, you.x - p.x) : 0;
+    this.began = this.ring;
   }
 
   get pace(): typeof QUICK | typeof WALTZ {
@@ -283,18 +310,24 @@ export class Fest {
   /** The two of you turn about each other, and together round the fire. `calm` keeps the picture from turning. */
   private pair(side: 1 | -1): { x: number; z: number } {
     const c = this.spot(this.ring, RING);
-    const a = this.ring * (this.slow ? 2 : 2.6);
+    const a = this.spin + (this.ring - this.began) * (this.slow ? 2 : 2.6);
     return { x: c.x + Math.cos(a) * 0.72 * side, z: c.z + Math.sin(a) * 0.72 * side };
   }
   calm = false;
+  private began = 0;
 
   /** Moves you through the dance. */
   lead(you: Player, dt: number): void {
     if (this.calm) this.ring -= dt * (this.slow ? 0.1 : 0.17);
     const to = this.pair(1);
     const o = this.pair(-1);
-    const k = 1 - Math.exp(-4 * dt);
+    const off = Math.hypot(to.x - you.x, to.z - you.z);
+    const k = Math.min(1 - Math.exp(-4 * dt), (3 * dt) / Math.max(off, 1e-6));
     [you.x, you.z] = [you.x + (to.x - you.x) * k, you.z + (to.z - you.z) * k];
+    // Round the fire, never through it.
+    const { at } = this;
+    const r = Math.hypot(you.x - at.x, you.z - at.z);
+    if (r < 2.4 && r > 1e-3) [you.x, you.z] = [at.x + ((you.x - at.x) / r) * 2.4, at.z + ((you.z - at.z) / r) * 2.4];
     you.y = this.height(you.x, you.z);
     you.vx = you.vy = you.vz = 0;
     you.grounded = true;
@@ -365,6 +398,7 @@ export class Fest {
         act: (dt) => {
           if (!ready) return;
           if (!s.built) {
+            s.asked = true;
             stead.gain('wood', -GROUND.wood);
             stead.gain('rope', -GROUND.rope);
           }
@@ -405,43 +439,44 @@ export class Fest {
       const dish = (): void => this.serve();
       const other = { turn: () => void this.choice++, turnsTo: 'Other food' };
       const base = { id: 'fest-pot', x: pot.x, y: pot.y + 0.7, z: pot.z, near: 2.6, aim: 0.7 };
-      if (full && serve) list.push({ ...base, label: 'Fill everybody’s bowl', act: dish });
+      if (full && serve) list.push({ ...base, label: this.party.length ? 'Fill everybody’s bowl' : 'Fill your bowl', act: dish });
       else if (serve) list.push({ ...base, label: `Put ${some(food!)} in the pot  (Q: fill the bowls)`, act: put, turn: dish, turnsTo: 'Fill the bowls' });
       else if (food) list.push({ ...base, label: `Put ${some(food)} in the pot${foods.length > 1 ? '  (Q: something else)' : ''}`, act: put, ...(foods.length > 1 && other) });
       else list.push({ ...base, mute: true, label: `The pot wants ${3 - s.pot.length} more kinds of food, and you have none with you`, act: () => {} });
     }
     const basket = this.spot(BASKET.a, BASKET.far);
-    if (this.let < 8) list.push({ id: 'fest-paper', x: basket.x, y: basket.y + 0.5, z: basket.z, near: 2.6, aim: 0.7, label: 'Let a paper lantern go', act: () => this.letGo(basket) });
+    if (s.let < 8) list.push({ id: 'fest-paper', x: basket.x, y: basket.y + 0.5, z: basket.z, near: 2.6, aim: 0.7, label: 'Let a paper lantern go', act: () => this.letGo(basket) });
     for (const who of this.party) {
       const b = where(who);
       if (!b || Math.hypot(b.x - you.x, b.z - you.z) > 4.5) continue;
-      list.push({ id: `fest-${who}`, x: b.x, y: b.y + 1.3, z: b.z, near: 4.2, faint: true, aim: 0.9, label: `Dance with ${nameOf(who)}  (Q: talk)`, act: () => this.ask(who), turn: () => talk(who), turnsTo: 'Talk' });
+      list.push({ id: `fest-${who}`, x: b.x, y: b.y + 1.3, z: b.z, near: 4.2, faint: true, aim: 0.9, label: `Dance with ${nameOf(who)}  (Q: talk)`, act: () => this.ask(who, you), turn: () => talk(who), turnsTo: 'Talk' });
     }
     return list;
   }
 
   private letGo(p: { x: number; y: number; z: number }): void {
     this.launch(p.x, p.y + 1.5, p.z);
-    if (!this.let++) {
+    if (!this.state.let++) {
       // The first one is an invitation.
       this.party.forEach((_, i) => this.queue.push(this.clock + 4 + i * 2.5));
-      this.tell.push({ text: 'It tugs, and is gone. One after another the others let theirs go too, and each of them has a wish in it.', good: true });
+      this.tell.push({ text: this.party.length ? 'It tugs, and is gone. One after another the others let theirs go too, and each of them has a wish in it.' : 'It tugs, and is gone, a small warm light over the water.', good: true });
     }
   }
 
   light(): void {
-    Object.assign(this.state, { lit: this.hours, pot: [], served: false });
-    this.beat = this.tune = this.let = 0;
+    Object.assign(this.state, { lit: this.hours, pot: [], served: false, let: 0 });
+    this.here.clear();
+    this.beat = this.tune = 0;
     this.queue.length = 0;
     this.tell.push({ text: this.party.length ? 'The fire goes up with a roar. Here they come! Look at somebody and press E to dance. The pot wants three kinds of food, and the lanterns are in the basket.' : 'The fire goes up with a roar. It would be merrier with company.', good: true, keep: true });
   }
 
   private serve(): void {
     this.state.served = true;
-    this.feast = this.state.pot.length;
+    const kinds = this.state.pot.length;
     const { farm } = this.stead;
-    farm.fed = Math.max(farm.fed, this.hours + 2 * this.feast);
-    this.tell.push({ text: `${this.feast > 4 ? 'The best pot of food that this beach has ever seen' : 'Hot food out of one pot, and everybody has some'}. You will be quick on your feet until tomorrow.`, good: true });
+    farm.fed = Math.max(farm.fed, this.hours + 2 * kinds);
+    this.tell.push({ text: `${!this.party.length ? 'Hot food under the stars' : kinds > 4 ? 'The best pot of food that this beach has ever seen' : 'Hot food out of one pot, and everybody has some'}. You will be quick on your feet until tomorrow.`, good: true });
   }
 
   /** What the journal says. */

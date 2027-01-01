@@ -540,7 +540,7 @@ export class Minds {
 export function weight(m: Memory): number {
   const kind = m.key.split(':')[0]!;
   return kind === 'mill' || kind === 'light' || kind === 'lock' || kind === 'rescue' || kind === 'house' ? 3
-    : kind === 'walk' || kind === 'both' || kind === 'fish' || kind === 'dish' || kind === 'storm' || kind === 'post' || kind === 'place' ? 1 : 2;
+    : kind === 'walk' || kind === 'dance' || kind === 'both' || kind === 'fish' || kind === 'dish' || kind === 'storm' || kind === 'post' || kind === 'place' ? 1 : 2;
 }
 
 const GOODS: Partial<Record<Goods, readonly [string, string]>> = {

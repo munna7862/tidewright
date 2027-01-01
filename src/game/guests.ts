@@ -274,7 +274,7 @@ export class Guests {
     const part = this.revel?.(g.who);
     if (!part || this.listens(g, i, you, dt)) return;
     const b = g.body;
-    if (g.hidden || g.bed !== null || g.rung !== null || Math.hypot(b.x - part.x, b.z - part.z) > 45 || (this.legs[i]!.way.tries > 5 && !this.seen(you, b.x, b.z))) {
+    if (g.hidden || g.bed !== null || g.rung !== null || ((Math.hypot(b.x - part.x, b.z - part.z) > 45 || this.legs[i]!.way.tries > 5) && !this.seen(you, b.x, b.z))) {
       const p = this.arriving?.(i, you);
       if (!p) {
         // Nowhere to come from just now without stepping out of the air.
@@ -374,8 +374,8 @@ export class Guests {
       if (this.listens(g, i, you, dt)) return;
       const p = this.round(i);
       const off = Math.hypot(g.body.x - p.x, g.body.z - p.z);
-      if (g.hidden || leapt || (off > 1 && far > 70)) this.put(g, p.x, p.z);
-      if (far > 130) return;
+      if (g.hidden || leapt || (off > 1 && far > 70 && !this.seen(you, g.body.x, g.body.z))) this.put(g, p.x, p.z);
+      if (far > 130 && off < 2) return;
       const firm = this.legs[i]!;
       if (!this.walk(g, i, 'camp', p.x, p.z, 0.45, dt, you, mate)) {
         if (firm.way.tries > 5 && !this.seen(you, g.body.x, g.body.z)) this.put(g, p.x, p.z);

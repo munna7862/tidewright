@@ -48,6 +48,7 @@ class Evening {
     const wreck = new Wreck({ ...newWreck(), spar: 1 }, height, this.stead);
     solids.shape(wreck.shape());
     this.guests = new Guests(this.world, this.stead, wreck, { how: 'home', ...home, day: 1e6 });
+    this.fest.find = (who) => (who === 'juno' ? null : ((g) => (g.hidden ? null : g.body))(this.guests.people.find((g) => g.who === who)!));
     this.guests.revel = (who) => this.fest.part(who);
     this.guests.arriving = (i, you) => this.fest.arrival(i, you, this.world);
     const { at } = this.fest;
@@ -67,7 +68,7 @@ class Evening {
   }
 
   deed(id: string): ReturnType<Fest['deeds']>[number] | undefined {
-    return this.fest.deeds(this.you, null, nameOf, (who) => this.guests.people.find((g) => g.who === who)?.body ?? null, () => {}).find((d) => d.id === id);
+    return this.fest.deeds(this.you, null, nameOf, this.fest.find, () => {}).find((d) => d.id === id);
   }
 }
 const house = (x: number, z: number, turn = 0): HomeState => ({ x, z, turn, y: survey({ height, path: () => 0, blocked: () => null }, x, z, turn, []).y, built: DONE });
@@ -121,7 +122,7 @@ test('it takes wood and rope once, a fire in the evening, and wood again for the
   let over = 0;
   for (let i = 0; i < 30 * 420 && e.fest.on; i++) {
     e.tick();
-    over += Number(e.fest.over);
+    over += Number(!!e.fest.over);
   }
   assert.equal(over, 1);
   assert.ok(Math.abs(e.hours - 25) < 0.1, `it ended at ${e.hours}`);
@@ -171,13 +172,19 @@ test('a dance follows the beat: right steps in time count, others do not', () =>
   const dance = (play: (f: Fest) => void, hours = 20): number => {
     const e = new Evening({ ...READY, lit: hours });
     e.hours = hours;
-    e.wait(1);
-    e.fest.ask('tori');
+    e.wait(40);
+    const tori = e.guests.people[0]!.body;
+    // From outside the ring and from inside it.
+    const out = hours > 21 ? 1.15 : 1.3;
+    e.you.put(e.fest.at.x + (tori.x - e.fest.at.x) * out, tori.y, e.fest.at.z + (tori.z - e.fest.at.z) * out);
+    e.fest.ask('tori', e.you);
     for (let i = 0; i < 30 * 90; i++) {
       play(e.fest);
+      const was = [e.you.x, e.you.z] as const;
       e.fest.lead(e.you, DT);
       const r = Math.hypot(e.you.x - e.fest.at.x, e.you.z - e.fest.at.z);
-      if (i > 60) assert.ok(r > RING - 1 && r < RING + 1, `${r}`);
+      assert.ok(Math.hypot(e.you.x - was[0], e.you.z - was[1]) < 3.1 * DT && r > 2.3, `step ${i}: ${r}`);
+      if (i > 90) assert.ok(r > RING - 1 && r < RING + 1, `${r}`);
       e.tick();
       if (e.fest.danced) return e.fest.danced.score;
     }
@@ -252,9 +259,13 @@ test('going off or to sleep ends the evening', () => {
 });
 
 test('the idea comes once, from somebody who lives with you', () => {
-  const e = new Evening();
+  const e = new Evening({}, { homes: [house(70, 612)] }, { x: 70, z: 612 });
   e.hours = 10;
   for (let i = 0; i < 30 * 70; i++) e.tick(60);
+  assert.equal(e.said.length, 0, 'nobody calls across the island');
+  const lyra = e.guests.people[2]!.body;
+  e.you.put(lyra.x + 4, lyra.y, lyra.z);
+  for (let i = 0; i < 30 * 5; i++) e.tick(60);
   assert.equal(e.said.filter((t) => t.includes('Lyra')).length, 1);
   assert.match(e.fest.aim!, /12 logs/);
   assert.equal(new Evening().fest.aim, null);
@@ -273,8 +284,63 @@ test('the tunes are whole: the same length everywhere, and every note has a pitc
   assert.ok(TUNES[SLOW]!.bpm < 90);
 });
 
+test('nobody who can be seen vanishes, before the festival or after it', () => {
+  for (const how of ['home', 'wait'] as const) {
+    const e = new Evening({ ...READY }, { homes: [house(70, 600)] }, { x: 70, z: 600 });
+    Object.assign(e.guests.state, { how });
+    e.hours = 20;
+    const look = (): void => {
+      const g = e.guests.people.find((p) => !p.hidden);
+      if (g) e.you.yaw = Math.atan2(e.you.x - g.body.x, e.you.z - g.body.z);
+    };
+    e.wait(2);
+    let was = e.guests.people.map((g) => ({ x: g.body.x, z: g.body.z, seen: false }));
+    const watch = (seconds: number): void => {
+      for (let t = 0; t < seconds; t += DT) {
+        look();
+        const now = e.guests.people.map((g) => {
+          const [dx, dz] = [g.body.x - e.you.x, g.body.z - e.you.z];
+          const far = Math.hypot(dx, dz);
+          return { x: g.body.x, z: g.body.z, seen: !g.hidden && far < 88 && (dx * -Math.sin(e.you.yaw) + dz * -Math.cos(e.you.yaw)) / far > 0.37 };
+        });
+        e.tick();
+        e.guests.people.forEach((g, i) => assert.ok(!now[i]!.seen || Math.hypot(g.body.x - now[i]!.x, g.body.z - now[i]!.z) < 0.5, `${how}: ${g.who} leaps ${Math.hypot(g.body.x - now[i]!.x, g.body.z - now[i]!.z)}`));
+        was = now;
+      }
+    };
+    watch(2);
+    e.fest.light();
+    watch(60);
+    assert.ok(e.fest.here.size >= 3 || was.length === 0, `${how}: ${[...e.fest.here]}`);
+    // Lit long ago, so that it goes out without the clock leaping.
+    e.fest.state.lit = -30;
+    watch(25);
+    assert.ok(!e.fest.on);
+  }
+});
+
+test('an evening that was hardly begun is not one to remember, and alone nobody plays', () => {
+  const e = new Evening({ ...READY });
+  e.party = [];
+  e.tick();
+  e.fest.light();
+  e.wait(3);
+  assert.deepEqual(e.fest.playing, { tune: null, drum: null, voice: false });
+  e.asleep = true;
+  e.tick();
+  assert.deepEqual(e.fest.over, { whole: false, here: [] });
+});
+
+test('the festival ground says so when it moves', () => {
+  const e = new Evening({ ...READY });
+  e.stead.homes.push(house(FEST_SITES[0].x, FEST_SITES[0].z));
+  e.wait(2);
+  assert.equal(e.fest.state.site, 1);
+  assert.match(e.said.join(), /moved along the beach/);
+});
+
 test('a festival is kept in the save, and rubbish is not', () => {
-  const kept: FestState = { site: 2, built: 1, laid: false, lit: 20.5, held: 3, last: 18, asked: true, pot: ['fish', 'potato'], served: false };
+  const kept: FestState = { site: 2, built: 1, laid: false, lit: 20.5, held: 3, last: 18, asked: true, pot: ['fish', 'potato'], served: false, let: 3 };
   assert.deepEqual(readSave(JSON.stringify({ version: 1, fest: kept }))!.fest, kept);
   assert.equal(readSave('{"version":1}')!.fest, undefined);
   assert.deepEqual(readSave(JSON.stringify({ version: 1, fest: { site: 99, lit: 5, pot: ['mud', 'fish', 'fish'], held: 'x' } }))!.fest, { ...newFest(), pot: ['fish'] });

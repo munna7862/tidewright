@@ -540,6 +540,7 @@ export class Crew {
     if (!this.met) return this.wait(dt);
     const part = this.revel?.(mate.who) ?? null;
     if (part && !this.talking) return this.feast(part, dt);
+    if (this.feasting && !part && !this.talking && this.goBack(dt)) return;
     if (this.talking) {
       this.still(dt);
       if (mate.act !== 'sit') {
@@ -577,15 +578,35 @@ export class Crew {
   /** Where somebody can come from who was far off. */
   arrive: ((you: Player) => { x: number; y: number; z: number } | null) | null = null;
 
+  /** Where the festival called somebody away from. */
+  private feasting: { x: number; z: number; stay: boolean } | null = null;
+
+  /** Whoever was asked to stay somewhere goes back there. True while on the way. */
+  private goBack(dt: number): boolean {
+    const from = this.feasting!;
+    const b = this.mate.body;
+    const there = !from.stay || this.order === 'along' || Math.hypot(b.x - from.x, b.z - from.z) < 1.5;
+    if (!there && !this.seen(b.x, b.z) && !this.seen(from.x, from.z)) b.put(from.x, this.world.height(from.x, from.z, 1e6), from.z);
+    else if (!there && this.legs.way.tries < 12) {
+      this.mate.act = 'none';
+      if (!this.legs.go(b, this.you.body, [this.you.body], 'back', from.x, from.z, 1.2, dt)) return true;
+    }
+    this.feasting = null;
+    this.forget();
+    return false;
+  }
+
   /** Off to the festival, with the work left lying. */
   private feast(part: Part, dt: number): void {
     const { you, mate } = this;
-    this.forget();
+    if (!this.feasting) {
+      this.feasting = { x: mate.body.x, z: mate.body.z, stay: this.order === 'stay' };
+      this.forget();
+    }
     if (mate.logs) this.stead.gain('wood', mate.logs);
     mate.logs = 0;
-    this.order = 'along';
     const b = mate.body;
-    if (Math.hypot(b.x - part.x, b.z - part.z) > 45 || (this.legs.way.tries > 5 && !this.seen(b.x, b.z))) {
+    if ((Math.hypot(b.x - part.x, b.z - part.z) > 45 || this.legs.way.tries > 5) && !this.seen(b.x, b.z)) {
       const p = this.arrive?.(you.body);
       if (p) {
         b.put(p.x, p.y, p.z);

@@ -56,7 +56,7 @@ export class StepsRow {
     const fresh = dance.told && fest.beat - dance.told.beat < 1;
     this.box.classList.toggle('hit', !!fresh && dance.told!.good);
     const done = dance.steps.filter((s) => s.got).length;
-    const text = fest.beat < fest.due(0) - 1 ? 'Step with W A S D or the arrow keys, each as it reaches the ring' : `${done} of ${dance.steps.length} in step`;
+    const text = fest.beat < fest.due(0) - 1 ? (document.documentElement.classList.contains('by-touch') ? 'Tap each arrow as it reaches the ring' : 'Step with W A S D or the arrow keys, each as it reaches the ring') : `${done} of ${dance.steps.length} in step`;
     if (this.words.textContent !== text) this.words.textContent = text;
   }
 }

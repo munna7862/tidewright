@@ -652,7 +652,7 @@ export class Game {
     const two = this.crew.met && this.crew.order === 'along' && Math.hypot(mate.body.x - x, mate.body.z - z) < 8;
     // Faint, so that whoever or whatever you look at beside it comes first.
     const saddle: Deed = { id: 'cycle', x: cycle.state.x, y: cycle.y + 0.8, z: cycle.state.z, near: 2.4, aim: 0.7, faint: true, label: two ? `Ride the cycle with ${NAMES[mate.who]}` : 'Ride the cycle', act: () => this.mount(true) };
-    const here = pickDeed([...(this.player.swimming || Math.hypot(cycle.state.x - x, cycle.state.z - z) > 2.5 || !(cycle.shut || cycle.open(this.player, cycle.state, this.player.y)) ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z, this.player.y), ...this.wreck.deeds(this.player, this.helper()), ...this.fest.deeds(this.player, this.helper(), nameOf, (who) => this.whereabouts(who), (who) => this.minds.open(who)), ...(this.sinceWork < 1.2 || this.fest.on ? [] : [...this.crew.deeds(), ...this.guests.deeds(this.player)])], eye, look, (x, z) => this.ground.height(x, z), this.grip);
+    const here = pickDeed([...(this.player.swimming || Math.hypot(cycle.state.x - x, cycle.state.z - z) > 2.5 || !(cycle.shut || cycle.open(this.player, cycle.state, this.player.y)) ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z, this.player.y), ...this.wreck.deeds(this.player, this.helper()), ...this.fest.deeds(this.player, this.helper(), nameOf, this.fest.find, (who) => this.minds.open(who)), ...(this.sinceWork < 1.2 ? [] : this.fest.on && Math.hypot(x - this.fest.at.x, z - this.fest.at.z) < 14 ? (this.crew.met ? [] : this.crew.deeds()) : [...this.crew.deeds(), ...this.guests.deeds(this.player)])], eye, look, (x, z) => this.ground.height(x, z), this.grip);
     // A rod in the hands wants water, unless you look straight at something to do.
     if (!rod.out || this.player.swimming || this.crew.home()) return here;
     if (here && !here.last && here.id !== this.grip) {
@@ -808,11 +808,11 @@ export class Game {
   }
 
   /** Where somebody stands who can be asked for a dance. */
-  private whereabouts(who: Reveller): { x: number; y: number; z: number } | null {
+  private readonly finds = (who: Reveller): { x: number; y: number; z: number } | null => {
     if (!isGuest(who)) return who === this.crew.mate.who ? this.crew.mate.body : null;
     const g = this.guests.people.find((p) => p.who === who)!;
     return g.hidden ? null : g.body;
-  }
+  };
 
   /** Steps by keys, while you dance. */
   private tread(): void {
@@ -831,7 +831,8 @@ export class Game {
   /** The festival: who is there, and what comes of it. */
   private revels(dt: number): void {
     const { fest, crew, guests, minds, homestead } = this;
-    fest.party = [...(crew.met ? [crew.mate.who] : []), ...(guests.out ? GUESTS : [])];
+    fest.find = this.finds;
+    fest.party = [...(crew.met && !crew.sailing ? [crew.mate.who] : []), ...(guests.out ? GUESTS : [])];
     const soon = guests.state.how === 'home' ? 60 : homestead.dwellings.length && crew.met && !guests.out ? 420 : Infinity;
     const wind = G.uWind.value;
     if (fest.dance && (minds.talk || this.nap)) fest.stop();
@@ -841,7 +842,7 @@ export class Game {
       minds.tell.push({ text: minds.danced(who, score, fest.state.held + 1), now: true });
       if (score >= 0.8) this.sound?.chime(false);
     }
-    if (fest.over) minds.remember(`fest:${fest.state.held}`, fest.party);
+    if (fest.over?.whole && fest.over.here.length) minds.remember(`fest:${fest.state.held}`, fest.over.here);
   }
 
   /** The notes of the next moment, a little before they are due, so that the picture cannot make them stumble. */
@@ -856,14 +857,15 @@ export class Game {
     const perBeat = 60 / t.bpm;
     if (tune !== this.played.tune || beat < this.played.beat - 0.01) this.played.next = Math.ceil(beat * t.split);
     Object.assign(this.played, { tune, beat });
-    const { band } = fest;
+    const { playing } = fest;
     while (this.played.next / t.split < beat + 0.14 / perBeat) {
       const n = this.played.next++;
       const wait = (n / t.split - beat) * perBeat;
       if (wait < -0.05 || n / t.split >= beatsOf(tune) * 2) continue;
       // With nobody left to play, somebody claps and everybody sings.
-      const by = band.tune === 'lyra' ? 'fiddle' : band.tune ? 'pipe' : 'voice';
-      sound.dance(wait, { note: noteAt(tune, n), under: under(tune, n), beat: n % t.split === 0, bar: n % (t.split * t.bar) === 0, step: perBeat / t.split }, by, band.drum !== null || !band.tune, loud, side);
+      const by = playing.tune === 'lyra' ? 'fiddle' : playing.tune ? 'pipe' : playing.voice ? 'voice' : null;
+      if (!by && !playing.drum) continue;
+      sound.dance(wait, { note: by ? noteAt(tune, n) : null, under: under(tune, n), beat: n % t.split === 0, bar: n % (t.split * t.bar) === 0, step: perBeat / t.split }, by ?? 'voice', playing.drum !== null || playing.voice, loud, side);
     }
     if (Math.random() < 0.2) sound.crackle(1 / (1 + (far / 6) ** 1.5), side);
   }
@@ -913,7 +915,7 @@ export class Game {
       line: (f) => (this.fest.on ? FEAST[f][Math.floor(this.time / 7) % FEAST[f].length]! : isGuest(f) ? this.guests.line(f) : null),
       advice: () => story.next,
       here: () => PLACES.filter((p) => near(p, reachOf(p.id))).map((p) => p.id),
-      requests: (f) => (this.fest.part(f) ? [{ label: 'Shall we dance?', act: () => (this.fest.ask(f), this.minds.close(), null) }] : isGuest(f) ? this.guests.requests(f) : [{ label: this.crew.order === 'along' ? (this.crew.site ? 'Stay here and work' : 'Wait here') : 'Come along', act: () => (this.crew.ask(), null) }]),
+      requests: (f) => (this.fest.part(f) ? [{ label: 'Shall we dance?', act: () => (this.fest.ask(f, this.player), this.minds.close(), null) }] : isGuest(f) ? this.guests.requests(f) : [{ label: this.crew.order === 'along' ? (this.crew.site ? 'Stay here and work' : 'Wait here') : 'Come along', act: () => (this.crew.ask(), null) }]),
       work: (f) => (this.fest.part(f) ? 'Tonight? Nothing at all, and as much of it as I can. There is a festival on.' : isGuest(f) ? this.guests.doing(f) : this.crew.doing),
     };
   }
