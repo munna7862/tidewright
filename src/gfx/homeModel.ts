@@ -328,6 +328,7 @@ export class HomeModel {
   private readonly ground: Ground;
   private laid = '';
   private cleared = '';
+  private most = 0;
   private readonly grown = new WeakMap<HomeState, string>();
 
   constructor(ground: Ground) {
@@ -392,7 +393,10 @@ export class HomeModel {
       else v.set(1e6, 1e6, 1, 0);
     };
     const floors = near.filter((h) => h.built > 0);
-    const lots = stead.all.filter((h) => h.built > 0 && h.kind !== 'hall').map((h) => `${h.x},${h.z}`).join(' ');
+    // A house that is gone altogether gives its ground back.
+    this.most = Math.max(this.most, stead.halls.length);
+    if (stead.halls.length < this.most) [this.most, this.cleared] = [stead.halls.length, ''];
+    const lots = stead.all.filter((h) => h.built > 0 && h.kind !== 'hall').map((h) => `${h.x},${h.z}`).join(' ') + '.';
     if (lots !== this.cleared) {
       this.cleared = lots;
       engine.forest.clear((x, z) => stead.all.some((h) => h.built > 0 && within(h, x, z, 0.5)));

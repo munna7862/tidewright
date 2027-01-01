@@ -156,6 +156,48 @@ test('a wall can be changed for a door, and a hearth does not hang on a window',
   assert.deepEqual(h.swap(behind, 'window').map((p) => p.bit), ['wall', 'hearth']);
 });
 
+test('what stands on something that is only marked out becomes a mark, and is paid back', () => {
+  const h = raised([...each('floor', block(0, 0, 2, 2)), ...rooms(block(0, 0, 1, 1), 0, { '0,0,1': null, '1,0,1': null, '0,1,0': null })]);
+  const wall = h.edgeAt(0, { i: 0, j: 0, d: 0 })!;
+  const up = h.mark({ bit: 'roof', l: 0, i: 0, j: 0, d: 0 })!;
+  h.raise(up);
+  up.cane = 1;
+  h.mark({ bit: 'wall', l: 0, i: 0, j: 0, d: 1 });
+  const down = h.take(wall);
+  assert.deepEqual(down.map((p) => [p.bit, p.up, p.cane]), [['wall', true, undefined], ['roof', true, 1]]);
+  assert.deepEqual([up.up, up.cane], [false, undefined]);
+});
+
+test('marks and steps keep their ground, and steps stay when a tree grows beside them', () => {
+  const h = raised(HUT);
+  const f = h.flights[0]!;
+  const foot = (out: number): { x: number; z: number } => outward(h.at, f.x + (f.way === 1 ? out : f.way === 3 ? -out : 0), f.z + (f.way === 2 ? out : f.way === 0 ? -out : 0));
+  assert.ok(h.claims(foot(1).x, foot(1).z, 0));
+  const only = new Hall(begin(flat(), SPOT.x + 40, SPOT.z, 0));
+  only.plot = flat();
+  only.mark({ bit: 'floor', l: 0, i: 0, j: 0, d: 0 });
+  const at = outward(only.at, 0.5 * CELL, -HOUSE.d + 0.5 * CELL);
+  assert.ok(only.holds(at.x, at.z, 0) && !only.covers(at.x, at.z));
+  const other = new Hall(begin(flat(), at.x, at.z, 0.3));
+  other.plot = flat();
+  assert.match(other.ground({ bit: 'floor', l: 0, i: 0, j: 0, d: 0 }, [only])!, /marked out/);
+  h.plot = { ...flat(), blocked: () => 'A tree is in the way' };
+  h.changes++;
+  assert.equal(h.flights.length, 1);
+});
+
+test('everybody finds a place beside every bed on the ground floor', () => {
+  const cells = block(0, 0, 4, 4);
+  const h = raised([...each('floor', cells), ...rooms(cells, 0, { '1,4,0': 'door' }), ...each('roof', cells),
+    { bit: 'bed', l: 0, i: 0, j: 1, d: 0 }, { bit: 'bed', l: 0, i: 2, j: 1, d: 0 }, { bit: 'bed', l: 0, i: 3, j: 1, d: 0 }]);
+  const out = outward(h.at, 12, 9);
+  for (const b of h.comforts.beds) {
+    const s = h.beside(b)!;
+    assert.ok(s && h.covers(s.x, s.z));
+    assert.ok(nextSpot([h], out, s), 'a way in');
+  }
+});
+
 test('a floor can be dug into a slope, and boards hold the bank back', () => {
   const slope = flat(0.25);
   const at = { ...SPOT, turn: 0 };

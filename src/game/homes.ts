@@ -80,6 +80,8 @@ export interface HomeState {
   built: number;
   /** A house of your own drawing answers these for itself. */
   readonly lot?: Plan;
+  /** Ground that is taken, by what is only marked out and by the steps as well. */
+  claims?(x: number, z: number, margin: number): boolean;
   covers?(x: number, z: number, margin?: number): boolean;
   sheltered?(x: number, y: number, z: number): boolean;
   readonly comforts?: Comforts;
@@ -298,6 +300,17 @@ export function survey(plot: Plot, x: number, z: number, turn: number, others: r
     blocked ??= plot.blocked(p.x, p.z, 0.5);
   }
   const front = outward(here, lot.gate.x, lot.d + 0.6);
+  // Houses of your own drawing may have any shape, and what is marked out for them is theirs already.
+  const crowded = others.some((h) => {
+    if (!h.claims) return touch(h, here);
+    const long = 2 * lot.d + lot.front;
+    const [n, m] = [Math.ceil((2 * lot.w) / 0.8), Math.ceil(long / 0.8)];
+    for (let j = 0; j <= m; j++) for (let i = 0; i <= n; i++) {
+      const p = outward(here, -lot.w + (i / n) * 2 * lot.w, -lot.d + (j / m) * long);
+      if (h.claims(p.x, p.z, 1)) return true;
+    }
+    return false;
+  });
   const river = nearestOnLine(RIVER, x, z).dist;
   const canal = Math.abs(z - LOCK.z) < 20 && x > LOCK.pool.x0 - 14 && x < LOCK.cut.x1 + 12;
   let why: string | null = null;
@@ -310,14 +323,14 @@ export function survey(plot: Plot, x: number, z: number, turn: number, others: r
     else if (blocked) why = blocked;
     else if (wanted(x, z, 8)) why = 'This ground is wanted for other things';
     else if (path > 0.12) why = 'The path has to stay free';
-    else if (others.some((h) => touch(h, here))) why = 'Too close to what stands here already';
+    else if (crowded) why = 'Too close to what stands here already';
     return { x, z, y, turn, why };
   }
   if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 30 || lo < 2.2) why = 'The sea would come in here';
   else if (river < 13 || (plot.stream?.(x, z) ?? 99) < Math.max(lot.w, lot.d) + 2 || canal || nearestOnLine(CAUSEWAY.points, x, z).dist < 9) why = 'Too close to the water';
   else if (wanted(x, z)) why = 'This ground is wanted for other things';
   else if (path > 0.12) why = 'The path has to stay free';
-  else if (others.some((h) => touch(h, here))) why = 'Too close to what stands here already';
+  else if (crowded) why = 'Too close to what stands here already';
   else if (hi - lo > lot.steep) why = 'The ground is too steep';
   else if (foot === 0 || (kind === 'house' && plot.height(front.x, front.z) > y + 0.1)) why = 'There is no way up to the door from here';
   else if (blocked) why = blocked;

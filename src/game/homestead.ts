@@ -49,6 +49,8 @@ export function blockSolids(solids: Solids, ground: (x: number, z: number) => nu
   solids.add(BLOCK.post.x, BLOCK.post.z, 0.12, ground(BLOCK.post.x, BLOCK.post.z) + 1.3);
 }
 
+const FULL = 'Skerrow has as much built on it as it can carry';
+
 /** Timber, vines and rope, and everything that is made with them. */
 export class Homestead {
   axe: boolean;
@@ -306,11 +308,11 @@ export class Homestead {
   aimDrawing(eye: { x: number; y: number; z: number }, feet: number, yaw: number, pitch: number): void {
     const { drawing: g, plot } = this;
     if (!g || !plot) return;
-    const near = (h: HomeState): boolean => within(h, eye.x, eye.z, 6.5);
+    const near = (h: HomeState): boolean => (h instanceof Hall ? h.holds(eye.x, eye.z, 6.5) : within(h, eye.x, eye.z, 6.5));
     // The house you began with stays the one for as long as you are near it.
     if (!g.hall || !near(g.hall) && !(g.hall.base && near(g.hall.base))) {
       const base = this.homes.find((h) => canGrow(h) && near(h));
-      g.hall = this.halls.find((h) => near(h) || (!h.built && Math.hypot(h.x - eye.x, h.z - eye.z) < 9)) ?? (base ? this.halls.find((h) => h.base === base) ?? new Hall({ ...base }, base) : null);
+      g.hall = this.halls.find(near) ?? (base ? this.halls.find((h) => h.base === base) ?? new Hall({ ...base }, base) : null);
       if (g.hall) g.hall.plot = plot;
     }
     const all = this.all;
@@ -323,13 +325,14 @@ export class Homestead {
     if (g.hall) {
       g.fresh = null;
       g.aim = g.hall.aim(g.bit, eye, feet, yaw, pitch, all);
+      if (!this.halls.includes(g.hall) && this.halls.length >= MOST_HALLS) g.aim.why = FULL;
       return;
     }
     const far = 4.2;
     const fresh = g.fresh = new Hall(begin(plot, eye.x - Math.sin(yaw) * far, eye.z - Math.cos(yaw) * far, yaw));
     fresh.plot = plot;
     const spec = { bit: 'floor' as const, l: 0, i: 0, j: 0, d: 0 };
-    g.aim = { ...spec, why: this.halls.length >= MOST_HALLS ? 'Skerrow has as much built on it as it can carry' : fresh.ground(spec, all), far: 0 };
+    g.aim = { ...spec, why: this.halls.length >= MOST_HALLS ? FULL : fresh.ground(spec, all), far: 0 };
   }
 
   /** What one piece takes, in words. */
@@ -345,21 +348,21 @@ export class Homestead {
     return [wood < s.wood && `${s.wood - wood} more wood${s.light ? ' or bamboo' : ''}`, this.stores.rope < s.rope && `${s.rope - this.stores.rope} more rope`].filter(Boolean).join(' and ') || null;
   }
 
-  /** Whether there is enough for a piece. */
-  affords(p: Placed): boolean {
-    return !this.short(p.bit);
+  /** Whether there is enough for a marked piece, and its place is still free. */
+  affords(h: Hall, p: Placed): boolean {
+    return !this.short(p.bit) && !h.ground(p, this.all);
   }
   /** Whether anything that is marked out could go up now. */
   able(h: Hall, by: { x: number; z: number }): boolean {
-    return h.marks.length > 0 && h.next(by.x, by.z, (p) => !this.affords(p)) !== null;
+    return h.marks.length > 0 && h.next(by.x, by.z, (p) => !this.affords(h, p)) !== null;
   }
 
   /** Puts up a piece that has been marked out. False if it cannot go up now. */
   finish(h: Hall, p: Placed): boolean {
-    if (p.up || !h.bits.includes(p) || !h.ready(p) || this.short(p.bit)) return false;
+    if (p.up || !h.bits.includes(p) || !h.ready(p) || !this.affords(h, p)) return false;
     const { wood, rope, light } = SORTS[p.bit];
     const ready = livable(h);
-    this.spend(wood, light);
+    p.cane = this.spend(wood, light);
     this.stores.rope -= rope;
     h.raise(p);
     this.join(h);
@@ -411,7 +414,9 @@ export class Homestead {
     // The piece you began with the key held down stays in your hands until it stands.
     const held = this.lately > 0 && this.piece && !this.piece.up && g.hall?.bits.includes(this.piece) ? this.piece : null;
     const there = held ?? g.hall?.there(aim);
-    const wait = there && !there.up ? there : null;
+    // A wall that is only marked out can still become a door.
+    const other = there && !there.up && !held && there.bit !== bit ? there : null;
+    const wait = there && !there.up && !other ? there : null;
     if (there?.up && !aim.why && there.bit !== bit && g.hall) {
       const { hall } = g;
       const lack = this.short(bit);
@@ -421,9 +426,9 @@ export class Homestead {
           if (this.lately > 0 && aim.far > 0.55) return void (this.lately = 0.12);
           this.lately = 0.12;
           if (lack || !this.labour(`swap ${there.l} ${there.i} ${there.j} ${there.d} ${bit}`, dt, 0.55, 'hands')) return;
-          this.spend(sort.wood, sort.light);
+          const cane = this.spend(sort.wood, sort.light);
           this.stores.rope -= sort.rope;
-          this.back(hall.swap(there, bit));
+          this.back(hall.swap(there, bit, cane));
           this.join(hall);
           this.woods.noises.push({ noise: 'knock', ...outward(hall.at, hall.middle(there).x, hall.middle(there).z) });
         },
@@ -432,6 +437,8 @@ export class Homestead {
     if (aim.why && !wait) return { ...base, mute: true, label: `No ${sort.name} here. ${aim.why}  ${keys}`, act: () => {} };
     const what = wait ? wait.bit : bit;
     const lack = this.short(what);
+    const shut = wait && g.hall ? g.hall.ground(wait, this.all) : null;
+    if (shut) return { ...base, mute: true, label: `The ${SORTS[what].name} is marked out. ${shut}  ${keys}`, act: () => {} };
     const begins = g.hall ? '' : ' of a new house';
     const label = lack ? (wait ? `The ${SORTS[what].name} is marked out. It needs ${lack}` : `Mark out ${a} ${sort.name}${begins}. It needs ${lack}`) : `Hold to put up ${a} ${SORTS[what].name}${begins}  (${this.price(what)})`;
     return {
@@ -444,6 +451,7 @@ export class Homestead {
           hall = g.hall = g.fresh!;
           this.settle(hall);
         } else if (!this.halls.includes(hall)) this.settle(hall);
+        if (other) this.back(hall.take(other));
         const p = wait ?? hall.mark(aim);
         if (!p) return;
         this.piece = p;
@@ -462,7 +470,9 @@ export class Homestead {
   /** What came down can be used again. */
   private back(down: readonly Placed[]): void {
     for (const p of down) if (p.up) {
-      this.gain('wood', SORTS[p.bit].wood);
+      const cane = p.cane ?? 0;
+      this.gain('cane', cane);
+      this.gain('wood', SORTS[p.bit].wood - cane);
       this.gain('rope', SORTS[p.bit].rope);
     }
   }
@@ -633,7 +643,7 @@ export class Homestead {
       return;
     }
     const out = plan(this.pegging).d + 3.8;
-    const others = this.all.filter((h) => h.built > 0);
+    const others = this.all.filter((h) => h.built > 0 || h.kind === 'hall');
     this.site = survey(this.plot, x - Math.sin(yaw) * out, z - Math.cos(yaw) * out, yaw + this.pegging.spin, others, this.pegging.kind);
   }
 
@@ -654,10 +664,11 @@ export class Homestead {
   }
 
   /** Uses bamboo first, where it will do. */
-  private spend(n: number, light: boolean | undefined): void {
+  private spend(n: number, light: boolean | undefined): number {
     const cane = light ? Math.min(this.stores.cane, n) : 0;
     this.stores.cane -= cane;
     this.stores.wood -= n - cane;
+    return cane;
   }
 
   /** Works on a house for a while. True when a piece goes up. */
@@ -772,7 +783,7 @@ export class Homestead {
 
   /** In a house of your own: whatever is marked out, and the beds. */
   private hallDeeds(list: Deed[], h: Hall, x: number, z: number, y: number): void {
-    const p = h.marks.length ? h.next(x, z, (q) => h.storey(y) < q.l - 1) : null;
+    const p = h.marks.length ? h.next(x, z, (q) => h.storey(y) < q.l - 1 || h.ground(q, this.all) !== null) : null;
     if (p) {
       const m = h.middle(p);
       const lack = this.short(p.bit);

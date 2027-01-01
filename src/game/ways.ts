@@ -90,11 +90,12 @@ export function nextSpot(all: readonly HomeState[], from: Spot, to: Spot, open: 
   const n = nodes.length;
   const far = new Array<number>(n).fill(Infinity);
   const before = new Array<number>(n).fill(-1);
+  const ahead = nodes.map((p) => Math.hypot(p.x - to.x, p.z - to.z));
   const seen = new Array<boolean>(n).fill(false);
   far[0] = 0;
   for (;;) {
     let i = -1;
-    for (let k = 0; k < n; k++) if (!seen[k] && far[k]! < Infinity && (i < 0 || far[k]! < far[i]!)) i = k;
+    for (let k = 0; k < n; k++) if (!seen[k] && far[k]! < Infinity && (i < 0 || far[k]! + ahead[k]! < far[i]! + ahead[i]!)) i = k;
     if (i < 0) return null;
     if (i === 1) break;
     seen[i] = true;
@@ -104,7 +105,7 @@ export function nextSpot(all: readonly HomeState[], from: Spot, to: Spot, open: 
       const d = far[i]! + leg;
       // Whoever stands at a corner already goes on to the next.
       if (i === 0 && k !== 1 && leg < 0.25) continue;
-      if (d < far[k]! && clear(nodes[i]!, nodes[k]!, i === 0 || k === 1 ? 0.1 : 0.3)) [far[k], before[k]] = [d, i];
+      if (d < far[k]! && d + ahead[k]! < far[1]! && clear(nodes[i]!, nodes[k]!, i === 0 || k === 1 ? 0.1 : 0.3)) [far[k], before[k]] = [d, i];
     }
   }
   let k = 1;

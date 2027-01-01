@@ -1,7 +1,7 @@
 import { clamp, wrapAngle } from '../core/math.ts';
 import type { Act } from './crew.ts';
 import { Hall, WAYS } from './halls.ts';
-import { between, comforts, outward, plan, within, type HomeState } from './homes.ts';
+import { between, comforts, outward, plan, within, type HomeState, livable } from './homes.ts';
 import type { Homestead } from './homestead.ts';
 import { insideMill } from './mill.ts';
 import { Player, type Footing } from './player.ts';
@@ -124,7 +124,12 @@ export class Guests {
   /** The house they live in, or null. Houses can change, so they go to the nearest one that is finished. */
   get home(): HomeState | null {
     if (this.state.how !== 'home') return null;
-    return this.nearest(this.state.x, this.state.z);
+    const { x, z } = this.state;
+    const near = this.nearest(x, z);
+    const here = (h: HomeState): boolean => Math.hypot(h.x - x, h.z - z) < 3;
+    if (near && here(near)) return near;
+    // A house that is being rebuilt, with a wall out for the moment, is still theirs.
+    return this.stead.halls.find((h) => h.built > 0 && here(h)) ?? near;
   }
 
   /** Where each of them sleeps in a house that you have drawn: in beds that are not yours, or in blankets on the floor. */
@@ -133,6 +138,7 @@ export class Guests {
     const { beds, floor } = comforts(h);
     const places = beds.slice(1).flatMap((b) => [-0.38, 0.38].map((side) => ({ ...outward(b, side, 0), y: b.y, turn: b.turn, flat: false })));
     const flat = floor.filter((_, k) => k % 2 === 0 || floor.length < 6).map((p) => ({ ...p, flat: true }));
+    if (!beds.length) return flat[i] ?? { ...outward(h, i - 1, 0), y: h.y, turn: h.turn, flat: true };
     return [...places, ...flat][i] ?? { ...beds[0]!, ...outward(beds[0]!, 0, 1.3 + i * 0.1), flat: true };
   }
 
@@ -366,7 +372,7 @@ export class Guests {
   private lay(h: HomeState): void {
     if (this.posts.length && this.clock - this.laid < 1 && this.postsAt === h) return;
     [this.laid, this.postsAt] = [this.clock, h];
-    const key = this.stead.grove.trees.length + [h, ...this.stead.all].map((q) => `${q.x.toFixed(1)},${q.z.toFixed(1)},${q.built > 0}`).join(' ');
+    const key = this.stead.grove.trees.length + [h, ...this.stead.all].map((q) => `${q.x.toFixed(1)},${q.z.toFixed(1)},${q.built > 0}${q instanceof Hall ? `${q.ground0} ${q.flights.map((f) => `${f.x},${f.z}`).join(' ')}` : ''}`).join(' ');
     if (key === this.postsFor) return;
     this.postsFor = key;
     this.laying = true;
@@ -417,7 +423,7 @@ export class Guests {
     }
     [this.state.x, this.state.z] = [h.x, h.z];
     this.lay(h);
-    const night = nightly(hours);
+    const night = nightly(hours) && livable(h);
     const far = Math.hypot(you.x - h.x, you.z - h.z);
     this.people.forEach((g, i) => {
       const post = this.posts[i]!;
@@ -491,10 +497,10 @@ export class Guests {
     // One after another, so that the door never sees three.
     if (this.hours % 24 >= UP && this.hours % 24 < UP + i * 0.12) return;
     const bed = this.berth(h, i);
-    const p = bed ?? outward(h, LOFT.foot.x, LOFT.foot.z);
+    const p = bed ? (!bed.flat && h instanceof Hall && h.beside(bed)) || bed : outward(h, LOFT.foot.x, LOFT.foot.z);
     this.busy[i] = this.busy[i]! + dt;
     if (bed) {
-      if (this.walk(g, i, 'bed', p.x, p.z, bed.flat ? 0.5 : 1.5, dt, you, mate) || (this.busy[i]! > 40 && (!this.seen(you, g.body.x, g.body.z) || this.busy[i]! > 70))) this.lie(g, i, h);
+      if (this.walk(g, i, 'bed', p.x, p.z, 0.5, dt, you, mate) || (this.busy[i]! > 40 && (!this.seen(you, g.body.x, g.body.z) || this.busy[i]! > 70))) this.lie(g, i, h);
       return;
     }
     if (this.walk(g, i, 'ladder', p.x, p.z, 0.4, dt, you, mate)) {

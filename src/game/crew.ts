@@ -776,7 +776,7 @@ export class Crew {
       return this.forget();
     }
     if (h instanceof Hall) {
-      const p = h.next(b.x, b.z, (q) => !stead.affords(q));
+      const p = h.next(b.x, b.z, (q) => !stead.affords(h, q));
       if (!p) return this.forget();
       const m = h.middle(p);
       const to = outward(h.at, m.x, m.z);

@@ -248,6 +248,7 @@ class Many {
 }
 
 interface Roof { hall: Hall; changes: number; part: Part | null }
+type Lists = Map<string, { make: (k: Kit) => void; all: THREE.Matrix4[] }>;
 interface Leaf { hall: Hall; x: number; y: number; z: number; along: 0 | 1; swing: number }
 
 const SIZE = 384;
@@ -267,6 +268,8 @@ export class HallModel {
   private readonly picture = new Uint8Array(SIZE * SIZE * 2);
   private readonly plan: THREE.DataTexture;
   private used = new Set<string>();
+  private readonly made = new WeakMap<Hall, { changes: number; lists: Lists; leaves: Leaf[] }>();
+  private readonly tops = new WeakMap<Hall, { changes: number; at: Map<string, number> }>();
 
   constructor() {
     this.door = new Many('doors', this, (k) => leaf(k));
@@ -289,10 +292,9 @@ export class HallModel {
     if (now !== this.shown) {
       this.shown = now;
       this.build(near);
-      engine.ground.dig(this.holes(near, eye));
       this.around.x = Infinity;
     }
-    if (halls.length && Math.hypot(eye.x - this.around.x, eye.z - this.around.z) > 8 || (!halls.length && this.around.x !== 1e9 && this.around.x !== Infinity)) this.draw(halls, eye);
+    if (halls.length ? Math.hypot(eye.x - this.around.x, eye.z - this.around.z) > 8 : this.around.x !== 1e9) this.draw(halls, eye, engine);
     this.ghost(stead);
     this.swing(dt, eye, people);
     for (const [name, m] of this.kinds) if (name.startsWith('window')) m.lit(0.05 + 0.75 * G.uNight.value);
@@ -301,15 +303,31 @@ export class HallModel {
 
   /** Lays everything out again. The shapes themselves are made once. */
   private build(halls: readonly Hall[]): void {
-    const lists = new Map<string, { make: (k: Kit) => void; all: THREE.Matrix4[] }>();
+    const lists: Lists = new Map();
+    this.leaves = [];
+    for (const h of halls) {
+      let made = this.made.get(h);
+      if (!made || made.changes !== h.changes) this.made.set(h, made = { changes: h.changes, ...this.lay(h, made?.leaves ?? []) });
+      this.leaves.push(...made.leaves);
+      for (const [name, { make, all }] of made.lists) {
+        const l = lists.get(name);
+        if (l) l.all.push(...all);
+        else lists.set(name, { make, all: [...all] });
+      }
+    }
+    this.raise(halls, lists);
+  }
+
+  /** Everything that one house is made of, and where. */
+  private lay(h: Hall, before: readonly Leaf[]): { lists: Lists; leaves: Leaf[] } {
+    const lists: Lists = new Map();
+    const leaves: Leaf[] = [];
     const put = (name: string, make: (k: Kit) => void, m: THREE.Matrix4): void => {
       const l = lists.get(name);
       if (l) l.all.push(m);
       else lists.set(name, { make, all: [m] });
     };
-    const before = this.leaves;
-    this.leaves = [];
-    for (const h of halls) {
+    {
       const frame = new THREE.Matrix4().makeRotationY(h.turn).setPosition(h.at.x, h.y, h.at.z);
       const at = (x: number, y: number, z: number, turn = 0): THREE.Matrix4 => frame.clone().multiply(new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z));
       const sky = (l: number, i: number, j: number): number => (h.ownAt(l, i, j) || h.inside(l, i, j) ? DIM : h.covered(l, i, j) ? 0.72 : 1);
@@ -359,8 +377,8 @@ export class HallModel {
             for (const s of [0, 1]) posts.add(p.d === 0 ? `${p.l},${p.i + s},${p.j}` : `${p.l},${p.i},${p.j + s}`);
           }
           if (p.bit === 'door') {
-            const was = before.find((l) => l.hall === h && l.x === m.x && l.z === m.z);
-            this.leaves.push({ hall: h, x: m.x, y, z: m.z, along: p.d ? 1 : 0, swing: was?.swing ?? 0 });
+            const was = before.find((l) => l.x === m.x && l.z === m.z);
+            leaves.push({ hall: h, x: m.x, y, z: m.z, along: p.d ? 1 : 0, swing: was?.swing ?? 0 });
           }
         } else if (on === 'room' || on === 'rug') {
           const s = sky(p.l, p.i, p.j);
@@ -391,6 +409,10 @@ export class HallModel {
       }
       for (const f of h.flights) put('flight', flight, at(f.x, 0, f.z, [Math.PI, Math.PI / 2, 0, -Math.PI / 2][f.way]!));
     }
+    return { lists, leaves };
+  }
+
+  private raise(halls: readonly Hall[], lists: Lists): void {
     for (const name of this.used) if (!lists.has(name)) this.kinds.get(name)?.place([]);
     for (const [name, { make, all }] of lists) this.kind(name, make).place(all);
     this.used = new Set(lists.keys());
@@ -436,6 +458,15 @@ export class HallModel {
   /** Where the smoke of a fire comes out, in the world. */
   chimney(home: HomeState, fire: { x: number; y: number; z: number }): number {
     if (!(home instanceof Hall)) return home.y + 5.3;
+    let tops = this.tops.get(home);
+    if (!tops || tops.changes !== home.changes) this.tops.set(home, tops = { changes: home.changes, at: new Map() });
+    const key = `${fire.x},${fire.y},${fire.z}`;
+    let top = tops.at.get(key);
+    if (top === undefined) tops.at.set(key, top = this.smoke(home, fire));
+    return top;
+  }
+
+  private smoke(home: Hall, fire: { x: number; y: number; z: number }): number {
     const l = home.storey(fire.y + 0.1);
     const p = inward(home.at, fire.x, fire.z);
     const q = home.bits.find((b) => b.bit === 'hearth' && b.l === l && Math.hypot((b.i + 0.5) * CELL - p.x, BACK + (b.j + 0.5) * CELL - p.z) < 0.5);
@@ -484,7 +515,7 @@ export class HallModel {
   }
 
   /** Paints the floors and the dry places near you from above, for grass, rain and the light of the fire. */
-  private draw(halls: readonly Hall[], eye: THREE.Vector3): void {
+  private draw(halls: readonly Hall[], eye: THREE.Vector3, engine: Engine): void {
     const { picture } = this;
     picture.fill(0);
     this.around = halls.length ? { x: eye.x, z: eye.z } : { x: 1e9, z: 0 };
@@ -508,6 +539,7 @@ export class HallModel {
         }
       }
     }
+    engine.ground.dig(this.holes(halls, eye));
     G.uPlanAt.value.set(eye.x, eye.z);
     this.plan.needsUpdate = true;
   }

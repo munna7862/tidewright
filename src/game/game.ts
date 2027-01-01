@@ -690,7 +690,7 @@ export class Game {
       BITS.forEach((bit, n) => {
         if (n < 10 && input.took(`Digit${(n + 1) % 10}`)) homestead.choose(bit);
       });
-    }
+    } else input.stillWheel();
     homestead.met = this.crew.met;
     if (story.boat.state.aboard) homestead.pegging = null;
     if (story.boat.state.aboard || this.player.swimming || riding) homestead.drawing = null;

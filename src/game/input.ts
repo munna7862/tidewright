@@ -156,6 +156,11 @@ export class Input {
   }
 
   /** How far the mouse wheel has turned since this was last asked. A notch counts once, and a smooth pad not at every touch. */
+  /** Forgets what the wheel did while nothing asked for it. */
+  stillWheel(): void {
+    this.spun = 0;
+  }
+
   takeWheel(): number {
     if (Math.abs(this.spun) < 40) return 0;
     const t = this.spun;

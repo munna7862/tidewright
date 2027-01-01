@@ -70,6 +70,8 @@ export interface Spec {
 export interface Placed extends Spec {
   /** It stands. Otherwise it is only marked out. */
   up: boolean;
+  /** How much of its wood was bamboo. */
+  cane?: number;
 }
 
 export interface HallState {
@@ -195,11 +197,11 @@ export class Hall implements HomeState {
     const h = new Hall(s, base);
     h.plot = plot;
     for (const part of s.bits.split(' ')) {
-      const m = /^(\d+)([!.])(\d)([a-z0-9]{2})(\d)$/.exec(part);
+      const m = /^(\d+)([!.+])(\d)([a-z0-9]{2})(\d)$/.exec(part);
       const bit = m && BITS[Number(m[1])];
       if (!m || !bit) continue;
       const [i, j] = [...m[4]!].map((c) => parseInt(c, 36) - 18) as [number, number];
-      const p = { bit, l: Number(m[3]), i, j, d: Number(m[5]), up: m[2] === '!' };
+      const p = { bit, l: Number(m[3]), i, j, d: Number(m[5]), up: m[2] !== '.', ...(m[2] === '+' && SORTS[bit].light && { cane: SORTS[bit].wood }) };
       if (p.l < STOREYS && p.d < 4 && h.fits(p) && h.bits.length < MOST_BITS) h.set(p);
     }
     // What has lost what it stood on is not there.
@@ -210,7 +212,7 @@ export class Hall implements HomeState {
 
   get state(): HallState {
     const c = (n: number): string => (n + 18).toString(36);
-    return { ...this.at, y: this.y, ...(this.base && { on: true }), bits: this.bits.map((p) => `${BITS.indexOf(p.bit)}${p.up ? '!' : '.'}${p.l}${c(p.i)}${c(p.j)}${p.d}`).join(' ') };
+    return { ...this.at, y: this.y, ...(this.base && { on: true }), bits: this.bits.map((p) => `${BITS.indexOf(p.bit)}${p.up ? (p.cane ? '+' : '!') : '.'}${p.l}${c(p.i)}${c(p.j)}${p.d}`).join(' ') };
   }
 
   /** How many pieces stand. */
@@ -390,9 +392,9 @@ export class Hall implements HomeState {
     if (p.bit !== 'floor') return null;
     const f = this.know;
     if (this.cells.size) {
-      if (Math.max(f.i1, p.i) - Math.min(f.i0, p.i) >= SPAN || Math.max(f.j1, p.j) - Math.min(f.j0, p.j) >= SPAN) return 'The house is as long as it can be';
+      if (Math.max(f.far.i1, p.i) - Math.min(f.far.i0, p.i) >= SPAN || Math.max(f.far.j1, p.j) - Math.min(f.far.j0, p.j) >= SPAN) return 'The house is as long as it can be';
     }
-    if ((this.cells.size || this.base) && !WAYS.some(([a, b]) => this.floorAt(0, p.i + a, p.j + b))) return 'It has to touch the floor that is there';
+    if ((this.cells.size || this.base) && !this.there(p) && !WAYS.some(([a, b]) => this.floorAt(0, p.i + a, p.j + b))) return 'It has to touch the floor that is there';
     if (this.base && p.j === 3 && (p.i === -2 || p.i === -1)) return 'The steps of the old house come down here';
     let [lo, hi, path, tree] = [Infinity, -Infinity, 0, null as string | null];
     for (const a of [0, 0.5, 1]) for (const b of [0, 0.5, 1]) {
@@ -407,6 +409,7 @@ export class Hall implements HomeState {
     if (wanted(c.x, c.z)) return 'This ground is wanted for other things';
     if (path > 0.12) return 'The path has to stay free';
     if (others.some((h) => h !== this && h !== this.base && h.built > 0 && crowds(h, c.x, c.z))) return 'Too close to what stands here already';
+    if (others.some((h) => h !== this && h.claims?.(c.x, c.z, CELL / 2 + 0.6))) return 'Too close to what is marked out here already';
     if (hi > y + DIG) return 'The hill is too high here';
     if (lo < y - 3.4) return 'The ground falls away too far here';
     return tree;
@@ -419,7 +422,7 @@ export class Hall implements HomeState {
   }
 
   /** The steps in front of an outer door, or null where none would reach the ground. */
-  flight(p: Spec): Flight | null {
+  flight(p: Spec, stands = false): Flight | null {
     const [a, b] = sides(p);
     const inner = this.floorAt(0, a.i, a.j) ? a : b;
     const way = WAYS.findIndex((_, w) => (({ i, j, d }) => i === p.i && j === p.j && d === p.d)(edgeOf(inner.i, inner.j, w)));
@@ -432,7 +435,8 @@ export class Hall implements HomeState {
     if (this.plot.height(front.x, front.z) > this.y + 0.1) return null;
     for (let n = 1; n <= STEPS.count; n++) {
       const q = ahead(THICK + (n - 0.5) * STEPS.run);
-      if (this.plot.blocked(q.x, q.z, 0.4)) return null;
+      // Steps that are there already stay, whatever grows beside them.
+      if (!stands && this.plot.blocked(q.x, q.z, 0.4)) return null;
       if (this.plot.height(q.x, q.z) >= this.y - n * STEPS.rise - 0.05) return { ...flight, count: n };
     }
     return null;
@@ -469,9 +473,9 @@ export class Hall implements HomeState {
   }
 
   /** Puts one kind of wall in the place of another. Gives back what came down with the old one. */
-  swap(old: Placed, bit: Bit): Placed[] {
+  swap(old: Placed, bit: Bit, cane = 0): Placed[] {
     this.unset(old);
-    this.set({ ...old, bit, up: true });
+    this.set({ bit, l: old.l, i: old.i, j: old.j, d: old.d, up: true, ...(cane && { cane }) });
     const down = [old];
     for (let more = this.fall(); more.length; more = this.fall()) down.push(...more);
     this.touch();
@@ -509,7 +513,39 @@ export class Hall implements HomeState {
       for (const p of map.values()) if (!held.has(cellKey(p.l, p.i, p.j)) && !loose.includes(p)) loose.push(p);
     }
     for (const p of loose) this.unset(p);
-    return loose;
+    // What stands needs something that stands. If that is only marked out, the piece becomes a mark as well.
+    if (loose.length) return loose;
+    const down: Placed[] = [];
+    for (const on of ['floor', 'roof'] as const) {
+      const map = on === 'roof' ? this.roofs : this.cells;
+      const held = new Set<Placed>();
+      const queue = [...map.values()].filter((p) => p.up && ((on === 'floor' && p.l === 0) || WAYS.some((_, w) => {
+        const e = this.edgeAt(on === 'roof' ? p.l : p.l - 1, edgeOf(p.i, p.j, w));
+        return e?.up && e.bit !== 'rail';
+      }) || (on === 'roof' && WAYS.some(([a, b]) => this.ownAt(p.l, p.i + a, p.j + b)))));
+      for (const p of queue) held.add(p);
+      while (queue.length) {
+        const p = queue.pop()!;
+        for (const [a, b] of WAYS) {
+          const q = map.get(cellKey(p.l, p.i + a, p.j + b));
+          if (q?.up && !held.has(q)) {
+            held.add(q);
+            queue.push(q);
+          }
+        }
+      }
+      for (const p of map.values()) if (p.up && !held.has(p)) down.push(Hall.sink(p));
+    }
+    for (const p of this.bits) if (p.up && !this.ready(p)) down.push(Hall.sink(p));
+    return down;
+  }
+
+  /** Turns a standing piece back into a mark. Gives what came down. */
+  private static sink(p: Placed): Placed {
+    const was = { ...p };
+    p.up = false;
+    delete p.cane;
+    return was;
   }
 
   /** The next thing that can go up, nearest to somebody; the lowest storey first. */
@@ -518,10 +554,9 @@ export class Hall implements HomeState {
     let far = Infinity;
     const q = inward(this.at, x, z);
     for (const p of this.marks) {
-      if (skip?.(p) || !this.ready(p)) continue;
       const m = this.middle(p);
       const cost = Math.hypot(m.x - q.x, m.z - q.z) + p.l * 40 + (SORTS[p.bit].on === 'roof' ? 12 : 0);
-      if (cost < far) [best, far] = [p, cost];
+      if (cost < far && this.ready(p) && !skip?.(p)) [best, far] = [p, cost];
     }
     return best;
   }
@@ -564,7 +599,9 @@ export class Hall implements HomeState {
     const solid = floors.filter((p) => p.up);
     for (const p of solid.length ? solid : floors) [i0, i1, j0, j1] = [Math.min(i0, p.i), Math.max(i1, p.i), Math.min(j0, p.j), Math.max(j1, p.j)];
     if (i0 === Infinity) [i0, i1, j0, j1] = [0, 0, 0, 0];
-    const flights = [...this.edges.values()].filter((p) => p.up && p.l === 0 && GATES.has(p.bit) && this.leadsOut(p)).map((p) => this.flight(p)).filter((f) => f !== null);
+    const far = { i0, i1, j0, j1 };
+    for (const p of floors) Object.assign(far, { i0: Math.min(far.i0, p.i), i1: Math.max(far.i1, p.i), j0: Math.min(far.j0, p.j), j1: Math.max(far.j1, p.j) });
+    const flights = [...this.edges.values()].filter((p) => p.up && p.l === 0 && GATES.has(p.bit) && this.leadsOut(p)).map((p) => this.flight(p, true)).filter((f) => f !== null);
     // Rooms: cells from which nobody gets out without opening a door, and with something overhead.
     const closed = new Set<number>();
     const seen = new Set<number>();
@@ -615,7 +652,7 @@ export class Hall implements HomeState {
       if (top > 0) banks.push({ ...e, top: top + 0.05 });
     }
     return {
-      dug, banks, up: this.bits.length - marks.length, marks, i0, i1, j0, j1, x0: i0 * CELL, x1: (i1 + 1) * CELL, z0: BACK + j0 * CELL, z1: BACK + (j1 + 1) * CELL,
+      far, nodes: null, dug, banks, up: this.bits.length - marks.length, marks, i0, i1, j0, j1, x0: i0 * CELL, x1: (i1 + 1) * CELL, z0: BACK + j0 * CELL, z1: BACK + (j1 + 1) * CELL,
       flights, closed, walls: null, lot: null, comforts: undefined,
       under: `${this.at.x},${this.at.z} ${solid.length} ${solid.reduce((t, p) => (t * 31 + p.i * 7 + p.j) % 1000003, 7)}`,
     };
@@ -670,6 +707,28 @@ export class Hall implements HomeState {
   /** The storey that somebody with their feet at y is on. */
   storey(y: number): number {
     return Math.max(0, Math.min(STOREYS - 1, Math.floor((y - this.y + 0.6) / RISE)));
+  }
+
+  /** Near a floor, whether it stands or is only marked out. */
+  holds(x: number, z: number, margin: number): boolean {
+    const p = inward(this.at, x, z);
+    const { far } = this.know;
+    if (p.x < far.i0 * CELL - margin || p.x > (far.i1 + 1) * CELL + margin || p.z < BACK + far.j0 * CELL - margin || p.z > BACK + (far.j1 + 1) * CELL + margin) return false;
+    const [i0, i1, j0, j1] = [Math.floor((p.x - margin) / CELL), Math.floor((p.x + margin) / CELL), Math.floor((p.z - BACK - margin) / CELL), Math.floor((p.z - BACK + margin) / CELL)];
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (this.cells.has(cellKey(0, i, j))) return true;
+    return false;
+  }
+
+  /** The same with room for the steps before every door. */
+  claims(x: number, z: number, margin: number): boolean {
+    if (this.holds(x, z, margin)) return true;
+    const p = inward(this.at, x, z);
+    return this.flights.some((f) => {
+      const [dx, dz] = WAYS[f.way]!;
+      const [out, off] = [(p.x - f.x) * dx + (p.z - f.z) * dz, (p.x - f.x) * dz - (p.z - f.z) * dx];
+      const more = Math.min(margin, 0.7);
+      return out > 0 && out < f.count * STEPS.run + 1 + more && Math.abs(off) < FLIGHT + more;
+    });
   }
 
   covers(x: number, z: number, margin = 0): boolean {
@@ -860,10 +919,40 @@ export class Hall implements HomeState {
 
   // --- For whoever walks by themself ---
 
+  /** A spot from which somebody can reach a bed: beside it, or at the foot of the stairs that lead up to it. */
+  beside(at: { x: number; y: number; z: number }): Spot | null {
+    if (at.y > this.y + 1) {
+      const all = this.bits.filter((p) => p.bit === 'stairs' && p.up && p.l === 0).map((p) => outward(this.at, mid(p.i) - WAYS[p.d]![0] * 1.3, row(p.j) - WAYS[p.d]![1] * 1.3));
+      return all.sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0] ?? null;
+    }
+    let best: Spot | null = null;
+    let far = 2.6;
+    for (const p of this.nodes()) {
+      const d = Math.hypot(p.x - at.x, p.z - at.z);
+      if (d < far && this.covers(p.x, p.z) && !this.parts({ ...p, y: at.y }, at)) [best, far] = [p, d];
+    }
+    return best && { x: best.x, z: best.z };
+  }
+
   /** Whether the straight way between two spots is free, as far as this house is concerned. */
   free(a: Spot, b: Spot, room: number): boolean {
+    const [u, v] = [a as Partial<Node>, b as Partial<Node>];
+    if (u.of !== this || v.of !== this) return this.look2(a, b, room);
+    // Between its own corners and doors nothing moves until something is built.
+    const k = (Math.min(u.n!, v.n!) * 1024 + Math.max(u.n!, v.n!)) * 2 + (room > 0.2 ? 1 : 0);
+    let is = this.seen.get(k);
+    if (is === undefined) this.seen.set(k, is = this.look2(a, b, room));
+    return is;
+  }
+  private readonly seen = new Map<number, boolean>();
+
+  private look2(a: Spot, b: Spot, room: number): boolean {
     const [p, q] = [inward(this.at, a.x, a.z), inward(this.at, b.x, b.z)];
-    for (const w of this.walls) if (hits(p, q, w, Math.max(0.02, room - (w.wall ? 0 : 0.05)))) return false;
+    const [x0, x1, z0, z1] = [Math.min(p.x, q.x) - room, Math.max(p.x, q.x) + room, Math.min(p.z, q.z) - room, Math.max(p.z, q.z) + room];
+    for (const w of this.walls) {
+      if (w.x1 < x0 || w.x0 > x1 || w.z1 < z0 || w.z0 > z1) continue;
+      if (hits(p, q, w, Math.max(0.02, room - (w.wall ? 0 : 0.05)))) return false;
+    }
     for (const f of this.know.flights) {
       const [dx, dz] = WAYS[f.way]!;
       const far = Math.max(1, f.count) * STEPS.run;
@@ -876,7 +965,16 @@ export class Hall implements HomeState {
   }
 
   /** Spots worth going by: both sides of every door, and past the corners of walls. */
-  nodes(): Spot[] {
+  nodes(): Node[] {
+    const f = this.know;
+    if (!f.nodes) {
+      this.seen.clear();
+      f.nodes = this.corners().slice(0, 1000).map((p, n) => ({ ...p, n, of: this }));
+    }
+    return f.nodes;
+  }
+
+  private corners(): Spot[] {
     const list: Spot[] = [];
     const put = (x: number, z: number): void => void list.push(outward(this.at, x, z));
     for (const p of this.edges.values()) {
@@ -956,7 +1054,8 @@ export class Hall implements HomeState {
       const marked = this.there(s);
       // And one kind of wall can take the place of another.
       const swap = on === 'edge' && marked?.up && marked.bit !== bit;
-      const taken = marked && !marked.up && marked.d === s.d ? null : swap ? this.wants(s) : this.refuses(s);
+      const mine = marked && !marked.up && marked.d === s.d && (marked.bit === bit || on === 'edge');
+      const taken = mine && marked.bit === bit ? null : mine || swap ? this.wants(s) : this.refuses(s);
       const why = taken ?? (d < 3.2 ? this.ground(s, others) : 'Too far away');
       const cost = d + (taken ? 2.6 : why ? 1.3 : swap ? 0.25 : 0);
       if (cost < least) [best, least] = [{ ...s, why, far: d }, cost];
@@ -1002,6 +1101,8 @@ export class Hall implements HomeState {
   }
 }
 
+/** A corner or a side of a door, which its house knows by number. */
+interface Node extends Spot { n: number; of: Hall }
 const NONE: readonly Piece[] = [];
 /** Half the width of the steps before a door. */
 export const FLIGHT = 0.76;
@@ -1009,6 +1110,8 @@ export const FLIGHT = 0.76;
 /** Ground that stands over the edge of a floor, and how high. */
 export interface Bank { i: number; j: number; d: number; top: number }
 interface Facts {
+  /** Rows and columns with the marks. */
+  far: { i0: number; i1: number; j0: number; j1: number }; nodes: Node[] | null;
   dug: Set<number>; banks: readonly Bank[];
   up: number; marks: readonly Placed[]; i0: number; i1: number; j0: number; j1: number; x0: number; x1: number; z0: number; z1: number;
   flights: readonly Flight[]; closed: Set<number>; walls: readonly (Box & { wall: boolean })[] | null; lot: Plan | null; comforts: Comforts | undefined; under: string;
