@@ -67,6 +67,7 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 28. **Lanterns and torches.** A lantern for your hand, and torches, hanging lanterns, lamp posts and fire bowls to set down. They come on by themselves at dusk, one after another. A light in a room stays in that room. The lamps of the mill and the causeway burn once their machines are mended.
 29. **Friends with minds of their own.** Juno, Tam, Tori, Kira and Lyra remember what happens and who saw it, have wishes that you can grant, grow fond of you, plan their days, help and visit each other, walk off alone and come back with something, and talk with you about all of it. Rules and written lines only.
 30. **A festival on the beach.** A ring of stones by the landing stage becomes a festival ground for 12 logs and 2 ropes. Light the fire in the evening and everybody comes: Lyra fiddles, Kira drums, and the others dance. You can dance with each of them by stepping on the beat, fill a pot with three kinds of food or more, and let paper lanterns go. Three tunes were written for it. If you have built on the place, the festival moves along the beach.
+31. **Closer than friends.** As Tam you can court Juno, Tori, Kira or Lyra, once you are friends. It grows by kind words, gifts, dances, granted wishes and sunsets on a bench by Gannet Mill, where time goes by faster while the light lasts. Each of them wants something else first, says no for as long as she is not sure, and notices when he courts somebody else; each may be the first to ask; and you can go back to being friends. All are grown women, and nothing goes further than an embrace, told in a line.
 
 ### Next: ten things to add
 
@@ -84,7 +85,7 @@ Chosen with the owner on 1 January 2027. Number 2 comes first and then number 1;
 | 8 | **A mystery** | Who lived on Skerrow before, told by letters that you find | Idea |
 | 9 | **Dolphins and whales** | They swim beside your boat on calm days | Idea |
 | 10 | **Play together** | A friend joins your island online. It needs a server, so it comes last | Idea |
-| 11 | **Closer relationships** | Added by the owner the same day. Friendship can grow into courtship with one of the four women, through talks, gifts, shared days and dances. All of them are grown women with minds of their own: each can say yes or no | Next |
+| 11 | **Closer relationships** | Added by the owner the same day. Friendship can grow into courtship with one of the four women, through talks, gifts, shared days and dances. All of them are grown women with minds of their own: each can say yes or no | Done |
 
 How they lean on each other: lights make festivals and the cave worth seeing; minds come before festivals, so that the friends have a reason to dance; the mystery can lead to the volcano island. Agents that live their own lives, the older idea below, begin with number 1: the rules already run without graphics, so the same minds could one day be stepped by a server.
 

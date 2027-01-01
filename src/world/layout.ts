@@ -159,6 +159,9 @@ export const LOCK = {
 /** Where sheep graze, and how many. */
 export const PASTURES = [{ x: -20, z: 524, count: 9 }, { x: -505, z: 284, count: 8 }] as const;
 
+/** A bench on the bluff by Gannet Mill. Nothing stands between it and the place where the sun goes down. */
+export const BENCH = { x: -434, z: 348, look: { x: -0.917, z: -0.399 }, half: 0.44 } as const;
+
 /** The Reckoners: nine standing stones around a flat one. */
 export const STONES = { x: -486, z: -300, radius: 11.5, count: 9 } as const;
 /** A small wood above the bay, near enough to cut timber in on your first morning. */

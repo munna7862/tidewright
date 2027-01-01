@@ -4,6 +4,7 @@ import { FISH } from './angling.ts';
 import { NAMES, type Who } from './crew.ts';
 import { DISHES, type Food } from './farm.ts';
 import { GUEST_NAMES, GUESTS, type GuestName } from './guests.ts';
+import { GOSSIP, Hearts, type HeartState, isWoman, NATURE, newHearts, TAM, type Woman } from './hearts.ts';
 import type { Told } from './story.ts';
 import { AGAIN, BOND, CHATTER, DANCED, DO, FEEL, GREET, HEARD, HOW, OPINION, RECALL, type Scrap, WEATHER } from './voices.ts';
 
@@ -30,7 +31,7 @@ export interface MindState {
   /** What has been remarked on already. */
   said: string[];
 }
-export interface MindsState { memories: Memory[]; /** What was forgotten, so that it does not happen for the first time again. */ lost: string[]; friends: Partial<Record<Friend, MindState>> }
+export interface MindsState { memories: Memory[]; /** What was forgotten, so that it does not happen for the first time again. */ lost: string[]; friends: Partial<Record<Friend, MindState>>; hearts?: HeartState }
 export const MOST_MEMORIES = 90;
 
 export type Doing = 'craft' | 'beds' | 'mend' | 'shore' | 'visit' | 'help' | 'trip' | 'fire';
@@ -112,13 +113,15 @@ export interface World {
   here(): string[];
   /** What a friend could be asked to do, and how to ask. */
   requests(f: Friend): { label: string; act: () => string | null }[];
+  /** Whose eyes you look through. */
+  you(): Who;
   /** What somebody is busy with who keeps to no plan just now, or null. */
   work(f: Friend): string | null;
 }
 
 export interface Choice { label: string; act: () => void }
 /** A conversation, as it stands on the screen. */
-export interface Talk { with: Friend; text: string; choices: Choice[]; pick: number }
+export interface Talk { with: Friend; text: string; choices: Choice[]; pick: number; /** Talking of the two of you, and not of the day. */ close?: boolean }
 
 const newMind = (): MindState => ({ bond: 0, day: -1, wish: null, told: false, granted: [], said: [] });
 /** Mornings begin at seven. */
@@ -140,24 +143,28 @@ export class Minds {
   /** What the house offers; set by whoever knows it. */
   needs: (who: GuestName) => Needs = () => ({ walks: [], garden: false, dry: false, works: false, shore: false });
   private strange: boolean;
+  readonly hearts: Hearts;
   private storm: { day: number; saw: Friend[] } | null = null;
 
   constructor(world: World, state?: MindsState) {
     this.world = world;
     this.strange = !state;
+    this.hearts = new Hearts(state?.hearts ?? newHearts());
     this.memories = (state?.memories ?? []).map((m) => ({ ...m, saw: [...m.saw] }));
     this.keys = new Set([...this.memories.map((m) => m.key), ...(state?.lost ?? [])]);
     this.friends = Object.fromEntries(FRIENDS.map((f) => {
       const s = state?.friends[f];
       return [f, s ? { ...s, granted: [...s.granted], said: [...s.said] } : newMind()];
     })) as Record<Friend, MindState>;
+    // In a game from before, what he has shared with them already counts.
+    if (!state?.hearts) for (const k of this.keys) this.hearts.notice(k);
   }
 
   /** Null until they have looked about them for the first time, so that nobody takes what was there for news. */
   get state(): MindsState | null {
     if (this.strange) return null;
     const kept = new Set(this.memories.map((m) => m.key));
-    return { memories: this.memories.map((m) => ({ ...m, saw: [...m.saw] })), lost: [...this.keys].filter((k) => !kept.has(k) && !/^(both|walk|storm|out|dance):/.test(k)).slice(-400), friends: Object.fromEntries(FRIENDS.map((f) => [f, { ...this.friends[f], granted: [...this.friends[f].granted], said: [...this.friends[f].said] }])) };
+    return { hearts: structuredClone(this.hearts.state), memories: this.memories.map((m) => ({ ...m, saw: [...m.saw] })), lost: [...this.keys].filter((k) => !kept.has(k) && !/^(both|walk|storm|out|dance|sunset):/.test(k)).slice(-400), friends: Object.fromEntries(FRIENDS.map((f) => [f, { ...this.friends[f], granted: [...this.friends[f].granted], said: [...this.friends[f].said] }])) };
   }
 
   // --- What they remember ---
@@ -165,6 +172,7 @@ export class Minds {
   remember(key: string, saw: readonly Friend[] = this.world.beside(), at = this.world.hours): void {
     if (this.keys.has(key)) return;
     this.keys.add(key);
+    if (this.world.you() === 'tam') this.hearts.notice(key);
     this.memories.push({ key, at, saw: [...saw] });
     // Small things are forgotten first, and the oldest of them before the rest.
     while (this.memories.length > MOST_MEMORIES) {
@@ -210,6 +218,7 @@ export class Minds {
       this.friends[f].bond += 1 + how;
       this.remember(key, [f]);
       this.friends[f].said.push(key);
+      this.warm(f, 1 + how * 0.75);
     }
     return `${nameOf(f)}: “${DANCED[f][how]}”${this.risen(f, before)}`;
   }
@@ -235,6 +244,7 @@ export class Minds {
     mind.wish = null;
     mind.told = false;
     mind.bond += 5;
+    this.warm(f, 1.5);
     this.remember(`wish:${f}.${w.id}`, [f, ...this.world.beside().filter((o) => o !== f)]);
     mind.said.push(`wish:${f}.${w.id}`);
     this.world.gain(w.gift[0], w.gift[1]);
@@ -244,7 +254,7 @@ export class Minds {
 
   private risen(f: Friend, before: number): string {
     const now = level(this.friends[f].bond);
-    return now > level(before) ? ` You have become ${now === 2 ? 'close friends' : 'friends'}.` : '';
+    return !this.fond(f) && now > level(before) ? ` You have become ${now === 2 ? 'close friends' : 'friends'}.` : '';
   }
 
   /** What the journal says: wishes you have been told of. */
@@ -347,6 +357,7 @@ export class Minds {
     const own = this.words(f, m);
     if (!own) return '';
     const there = m.saw.includes(f);
+    if (kind === 'sweet') return own[0]!.replace('{her}', detail(m.key));
     const opening = m.at < 0 ? '' : there ? this.fill(this.one(`${f} there`, GREET.there), m) : this.fill(this.one(`${f} heard`, GREET.heard), m);
     return `${opening ? `${opening} ` : ''}${this.fill(this.one(`${f} ${kind} ${there}`, own), m)}`;
   }
@@ -354,6 +365,7 @@ export class Minds {
   /** The lines somebody has for a memory: other ones for those who only heard of it. */
   private words(f: Friend, m: Memory): readonly string[] | null {
     const kind = m.key.split(':')[0]!;
+    if (kind === 'sweet') return [GOSSIP[f]];
     if (!m.saw.includes(f) && HEARD[kind]) {
       const list = HEARD[kind][f] ?? HEARD[kind].all;
       return list?.length ? list : null;
@@ -366,7 +378,12 @@ export class Minds {
     const [kind, what = ''] = m.key.split(':') as [string, string?];
     // They know the house only once they live in it.
     if (kind === 'house' && isGuest(f) && !this.keys.has('home')) return false;
-    return !!this.words(f, m) && this.knows(f, m) && ((kind !== 'wish' && kind !== 'walk' && kind !== 'dance') || what.startsWith(`${f}.`));
+    // What is said about a pair holds only while they are one, and the two of them have better things to say.
+    if (kind === 'sweet') {
+      const now = this.hearts.state.with;
+      return this.world.you() === 'tam' && now !== null && what.startsWith(`${now}.`) && f !== now && f !== 'tam' && this.knows(f, m);
+    }
+    return !!this.words(f, m) && this.knows(f, m) && ((kind !== 'wish' && kind !== 'walk' && kind !== 'dance' && kind !== 'sunset') || what.startsWith(`${f}.`));
   }
 
   /** Memories worth talking about, the best first: big ones, fresh ones, and those that both of you were there for. */
@@ -379,8 +396,10 @@ export class Minds {
     const { talk } = this;
     if (!talk) return;
     talk.text = text;
+    const was = talk.choices[talk.pick]?.label;
     talk.choices = this.choices(talk.with);
-    talk.pick = Math.min(talk.pick, talk.choices.length - 1);
+    // The mark stays on the same answer, and goes to the first one when that is gone.
+    talk.pick = Math.max(0, talk.choices.findIndex((c) => c.label === was));
     this.turn++;
   }
 
@@ -395,9 +414,11 @@ export class Minds {
       mind.bond += 1;
     }
     this.talk = { with: f, text: '', choices: [], pick: 0 };
+    if (isWoman(f) && this.confess(f)) return;
     const news = this.memories.filter((m) => m.at >= 0 && this.world.hours - m.at < 40 && weight(m) >= 2 && !mind.said.includes(m.key) && this.speaks(f, m)).at(-1);
     const fits = this.turn % 2 ? this.world.line(f) : null;
-    let text = fits ?? this.one(`${f} hello ${level(mind.bond)}`, HOW[f][level(mind.bond)]);
+    const fond = this.fond(f);
+    let text = fond ? this.one(`${f} love`, fond) : fits ?? this.one(`${f} hello ${level(mind.bond)}`, HOW[f][level(mind.bond)]);
     if (news) {
       text = this.recall(f, news);
       this.mention(f, news);
@@ -433,6 +454,7 @@ export class Minds {
   private choices(f: Friend): Choice[] {
     const { world } = this;
     const list: Choice[] = [];
+    if (this.talk?.close && this.courts(f)) return this.closer(f);
     const wish = this.wish(f);
     const mind = this.friends[f];
     list.push({ label: 'How are you?', act: () => this.reply(this.feeling(f)) });
@@ -459,6 +481,11 @@ export class Minds {
     const others = world.known().filter((o) => o !== f);
     if (others.length) list.push({ label: 'How do you get on with the others?', act: () => this.reply(this.opinion(f, others[this.turn % others.length]!)) });
     if (world.advice()) list.push({ label: 'What should I do next?', act: () => this.reply(`${this.one(`${f} advice`, FEEL[f].advice)} ${world.advice() ?? ''}`) });
+    if (this.courts(f)) list.push({ label: this.fond(f) ? 'Just the two of us …' : `About you and me, ${nameOf(f)} …`, act: () => {
+      this.talk!.close = true;
+      this.talk!.pick = 0;
+      this.reply(this.fond(f) ? 'Yes?' : 'You and me? Go on.');
+    } });
     for (const r of world.requests(f)) list.push({ label: r.label, act: () => {
       const answer = r.act();
       if (answer) this.tell.push({ text: `${nameOf(f)}: “${answer}”`, now: true });
@@ -466,6 +493,135 @@ export class Minds {
     } });
     list.push({ label: 'Goodbye', act: () => this.close() });
     return list;
+  }
+
+  // --- Closer than friends ---
+
+  /** Whether there is a talk to be had about more than friendship: Tam leads it, and only with a friend. */
+  private courts(f: Friend): f is Woman {
+    return isWoman(f) && this.world.you() === 'tam' && level(this.friends[f].bond) > 0;
+  }
+
+  /** What somebody says who is together with you, or null. Seen from Juno, that is Tam. */
+  private fond(f: Friend): readonly string[] | null {
+    const { with: now } = this.hearts.state;
+    if (this.world.you() === 'juno') return f === 'tam' && now === 'juno' ? TAM.love : null;
+    return isWoman(f) && now === f ? NATURE[f].love : null;
+  }
+
+  /** It grows by what they share, as long as he is not with somebody else, and they are friends already. */
+  private warm(f: Friend, n: number): void {
+    if (this.courts(f) && this.hearts.free(f)) this.hearts.add(f, n);
+  }
+
+  /** The sun has gone down, and somebody sat there with you. */
+  sunset(f: Friend): void {
+    const day = dayOf(this.world.hours);
+    const before = this.friends[f].bond;
+    const key = `sunset:${f}.${day}${this.world.you() === 'juno' ? '.juno' : ''}`;
+    if (this.keys.has(key)) return;
+    this.friends[f].bond += 1.5;
+    this.remember(key, [f]);
+    this.warm(f, 3);
+    const risen = this.risen(f, before);
+    if (risen) this.tell.push({ text: `${nameOf(f)} and you watched the sun go down.${risen}`, good: true, keep: true });
+  }
+
+  /** What is said on the bench while the light goes. */
+  dusk(f: Friend): string {
+    if (f === 'tam') return TAM.sunset[this.fond(f) ? 1 : 0];
+    if (!isWoman(f)) return '';
+    return NATURE[f].sunset[this.fond(f) || (this.courts(f) && this.hearts.sure(f) && this.hearts.free(f)) ? 1 : 0];
+  }
+
+  private together(w: Woman): void {
+    this.hearts.begin(w, this.world.hours);
+    this.remember(`sweet:${w}.${dayOf(this.world.hours)}`, [w]);
+    this.tell.push({ text: `You and ${nameOf(w)} are walking out together.`, good: true, keep: true });
+  }
+
+  /** The talk about the two of you. She has her own mind, and nothing here makes it up for her. */
+  private closer(w: Woman): Choice[] {
+    const { hearts, world } = this;
+    const nature = NATURE[w];
+    // A talk may go on past the morning.
+    const day = (): number => dayOf(world.hours);
+    const mine = hearts.sweet(w);
+    const list: Choice[] = [{ label: 'Tell me about yourself', act: () => this.reply(this.one(`${w} about`, nature.about)) }];
+    if (hearts.free(w)) {
+      list.push({ label: 'Say something kind', act: () => {
+        const close = mine || hearts.sure(w);
+        hearts.daily(w, 0, day(), 1.5);
+        this.reply(this.one(`${w} kind ${close}`, nature.kind[close ? 1 : 0]!));
+      } });
+      list.push({ label: `Give ${nameOf(w)} ${counted(nature.gift, 1).replace(/^one/, 'a')}`, act: () => {
+        if (hearts.state.days[w][1] === day()) return this.reply(nature.enough);
+        if (world.has(nature.gift) < 1) return this.reply(`You have no ${nature.gift} with you. But you thought of it, and I am keeping the thought.`);
+        world.gain(nature.gift, -1);
+        hearts.daily(w, 1, day(), 2);
+        this.reply(nature.given);
+      } });
+    }
+    if (mine) list.push({ label: 'Hold her close', act: () => {
+      this.tell.push({ text: this.one(`${w} hug`, nature.hug), now: true });
+      this.close();
+    } });
+    else list.push({ label: 'Will you walk out with me?', act: () => {
+      const answer = hearts.answer(w, day());
+      if (answer === 'taken') return this.reply(nature.taken.replaceAll('{her}', nameOf(hearts.state.with!)));
+      if (answer !== 'second') hearts.state.asked = { who: w, day: day() };
+      if (answer === 'yes') this.together(w);
+      this.reply(nature[answer]);
+    } });
+    list.push({ label: 'Let us talk of something else', act: () => {
+      this.talk!.close = false;
+      this.talk!.pick = 0;
+      this.reply('Gladly. What is it?');
+    } });
+    // Last of all, so that no other answer is ever in its place, and asked twice.
+    if (mine) list.push({ label: 'I think we should be friends again', act: () => {
+      const { talk } = this;
+      if (!talk) return;
+      talk.text = 'Do you mean that?';
+      talk.pick = 0;
+      talk.choices = [
+        { label: 'No. Forget that I said it', act: () => this.reply('Forgotten. Nearly.') },
+        { label: 'Yes. Let us be friends', act: () => {
+          hearts.part(day());
+          this.reply(nature.parting);
+        } },
+      ];
+    } });
+    return list;
+  }
+
+  private readonly waits = new Map<Woman, number>();
+
+  /** She may be the first to say it. He can say yes, or that he would rather stay friends. */
+  private confess(w: Woman): boolean {
+    const { state } = this.hearts;
+    const { talk } = this;
+    const day = dayOf(this.world.hours);
+    if (!talk || !this.courts(w) || state.with !== null || state.told.includes(w) || state.warm[w] < NATURE[w].sure + 3 || this.hearts.answer(w, day) !== 'yes') return false;
+    // Left without an answer, she waits a day or two before she says it again.
+    if (day - (this.waits.get(w) ?? -9) < 2) return false;
+    this.waits.set(w, day);
+    talk.text = NATURE[w].asks;
+    talk.choices = [
+      { label: 'Yes, with all my heart', act: () => {
+        state.told.push(w);
+        this.together(w);
+        talk.close = true;
+        this.reply(this.one(`${w} love`, NATURE[w].love));
+      } },
+      { label: 'You are very dear to me, as a friend', act: () => {
+        state.told.push(w);
+        state.warm[w] = Math.min(state.warm[w], NATURE[w].sure * 0.5);
+        this.reply(NATURE[w].friends);
+      } },
+      { label: 'Give me time to think', act: () => this.close() },
+    ];
+    return true;
   }
 
   private feeling(f: Friend): string {
@@ -486,6 +642,14 @@ export class Minds {
 
   /** A remark that nobody asked for: something new, from whoever is close. */
   private remark(near: readonly Friend[]): boolean {
+    // Somebody who has grown fond of him cannot quite hide it.
+    const { state } = this.hearts;
+    if (this.world.you() === 'tam' && state.with === null) for (const f of near) {
+      if (!isWoman(f) || !this.hearts.sure(f) || state.shown.includes(f)) continue;
+      state.shown.push(f);
+      this.tell.push({ text: NATURE[f].sign, keep: true });
+      return true;
+    }
     for (const f of near) {
       const { said } = this.friends[f];
       const m = this.memories.filter((q) => q.at >= 0 && this.world.hours - q.at < 30 && this.world.hours - q.at > 0.4 && weight(q) >= 2 && !said.includes(q.key) && this.speaks(f, q)).at(-1);
@@ -532,15 +696,15 @@ export class Minds {
 
   /** How fond of you each of them is, for the journal. */
   standing(f: Friend): string {
-    return LEVELS[level(this.friends[f].bond)];
+    return this.fond(f) ? 'your sweetheart' : LEVELS[level(this.friends[f].bond)];
   }
 }
 
 /** How much something matters: 1 is small, 3 is a day to remember. */
 export function weight(m: Memory): number {
   const kind = m.key.split(':')[0]!;
-  return kind === 'mill' || kind === 'light' || kind === 'lock' || kind === 'rescue' || kind === 'house' ? 3
-    : kind === 'walk' || kind === 'dance' || kind === 'both' || kind === 'fish' || kind === 'dish' || kind === 'storm' || kind === 'post' || kind === 'place' ? 1 : 2;
+  return kind === 'mill' || kind === 'light' || kind === 'lock' || kind === 'rescue' || kind === 'house' || kind === 'sweet' ? 3
+    : kind === 'walk' || kind === 'dance' || kind === 'sunset' || kind === 'both' || kind === 'fish' || kind === 'dish' || kind === 'storm' || kind === 'post' || kind === 'place' ? 1 : 2;
 }
 
 const GOODS: Partial<Record<Goods, readonly [string, string]>> = {
@@ -555,6 +719,7 @@ function detail(key: string): string {
   const [kind, what = ''] = key.split(':') as [string, string?];
   const named = (id = ''): string => PLACES.find((p) => p.id === id)?.name ?? 'the far shore';
   if (kind === 'place') return named(what);
+  if (kind === 'sweet') return nameOf(what.split('.')[0] as Friend);
   if (kind === 'walk') return named(what.split('.')[1]);
   if (kind === 'fest') return ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'][Number(what) - 1] ?? 'last';
   if (kind === 'fish') return `a ${FISH[what as keyof typeof FISH]?.name ?? 'fish'}`;

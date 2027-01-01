@@ -284,7 +284,7 @@ function settled(h: HomeState, hours: number): { s: Shore; minds: Minds; back: s
   s.hours = hours;
   const back: string[] = [];
   const minds: Minds = new Minds({
-    get hours() { return s.hours; }, rain: 0, storm: false, night: 0, facts: () => [], beside: () => [], along: () => [], runs: () => true, line: () => null, known: () => [...GUESTS], has: () => 0, gain: () => {}, advice: () => null, here: () => [], requests: () => [], work: () => null,
+    get hours() { return s.hours; }, rain: 0, storm: false, night: 0, facts: () => [], beside: () => [], along: () => [], runs: () => true, you: () => 'tam' as const, line: () => null, known: () => [...GUESTS], has: () => 0, gain: () => {}, advice: () => null, here: () => [], requests: () => [], work: () => null,
   }, { memories: [], lost: [], friends: {} });
   minds.needs = (who) => s.guests.needs(who);
   s.guests.minds = minds;

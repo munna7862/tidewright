@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { lerp, smoothstep, wrapAngle } from '../core/math.ts';
+import { clamp, lerp, smoothstep, wrapAngle } from '../core/math.ts';
 import { Ears, type Heard } from '../audio/ears.ts';
 import type { Sound } from '../audio/sound.ts';
 import { Life } from '../gfx/life.ts';
@@ -25,12 +25,13 @@ import { DIRS, Fest, newFest, type Reveller } from './fest.ts';
 import { beatsOf, noteAt, TUNES, under } from './tunes.ts';
 import { FEAST } from './voices.ts';
 import { FestModel } from '../gfx/festModel.ts';
+import { HeartModel } from '../gfx/heartModel.ts';
 import { newWreck, Wreck } from './wreck.ts';
 import { DialModel } from '../gfx/dialModel.ts';
 import { LockModel } from '../gfx/lockModel.ts';
 import { LANTERN, MillModel } from '../gfx/millModel.ts';
 import { WoodsModel } from '../gfx/woodsModel.ts';
-import { LOCK, LIGHT, MILL, PASTURES, place, PLACES } from '../world/layout.ts';
+import { BENCH, LOCK, LIGHT, MILL, PASTURES, place, PLACES } from '../world/layout.ts';
 import { Solids } from '../world/scatter.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt, toStream } from '../world/waterways.ts';
@@ -41,6 +42,7 @@ import type { Noise } from './woods.ts';
 import { BITS, Hall } from './halls.ts';
 import { comforts, type Berth, HOUSE, outward, plan, roofed, within } from './homes.ts';
 import { Nap } from './nap.ts';
+import { BENCH_YAW, Dusk, type Sitting, SITS } from './dusk.ts';
 import type { Angler, Noise as Plash, Pools } from './angling.ts';
 import { blockSolids, Homestead } from './homestead.ts';
 import { Flock } from './flock.ts';
@@ -92,6 +94,8 @@ export class Game {
   readonly minds: Minds;
   readonly fest: Fest;
   readonly festModel = new FestModel();
+  readonly dusk = new Dusk();
+  private readonly heartModel: HeartModel;
   /** Called after every step, for whatever on the page moves with the picture. */
   drawn: () => void = () => {};
   readonly wreckModel: WreckModel;
@@ -241,6 +245,10 @@ export class Game {
     this.solids.shape(this.guests.shape());
     this.fest = new Fest(save?.fest ?? newFest(), (x, z) => this.ground.height(x, z), this.homestead);
     this.solids.shape(this.fest.shape());
+    this.heartModel = new HeartModel({ x: BENCH.x, y: this.ground.height(BENCH.x, BENCH.z), z: BENCH.z, yaw: BENCH_YAW });
+    this.engine.built.add(this.heartModel.group);
+    this.engine.builtShadows.add(this.heartModel.shadows);
+    for (const s of [-0.5, 0.5]) this.solids.add(BENCH.x - BENCH.look.z * s, BENCH.z + BENCH.look.x * s, 0.34, this.ground.height(BENCH.x, BENCH.z) + 3);
     this.engine.built.add(this.festModel.group);
     this.engine.builtShadows.add(this.festModel.shadows);
     this.engine.water.scene.add(this.festModel.airs);
@@ -257,7 +265,8 @@ export class Game {
     this.engine.water.scene.add(this.wreckModel.airs);
     this.crew = new Crew(world, this.homestead, { x: save?.x ?? start.x, z: save?.z ?? start.z, yaw: save?.yaw ?? 0.62, ...(save?.y ? { y: save.y } : {}) }, save?.crew ?? newCrew());
     this.crew.round = (a, b) => this.wreck.way(a, b);
-    this.crew.revel = (who) => this.fest.part(who);
+    this.crew.revel = (who) => this.fest.part(who) ?? this.dusk.part(who);
+    this.guests.sits = (who) => this.dusk.part(who);
     this.crew.arrive = (you) => this.fest.arrival(3, you, world);
     this.minds = new Minds(this.mindful(), save ? save.minds : { memories: [], lost: [], friends: {} });
     this.minds.needs = (who) => this.guests.needs(who);
@@ -352,18 +361,19 @@ export class Game {
 
   step(dt: number): void {
     this.time += dt;
-    this.hours += (dt * 24 * this.clockRate) / DAY_SECONDS;
+    this.hours += (dt * 24 * this.clockRate) / DAY_SECONDS + this.dusk.hurry(dt);
     G.uTime.value = this.time;
     this.engine.aim(heavens(this.hours));
     this.weather(dt);
     const wind = G.uWind.value;
     const [dx, dy] = this.input.takeTurn();
     if (!this.paused) {
-      if (!this.nap) this.player.look(dx, dy);
+      if (!this.nap && !this.dusk.sitting) this.player.look(dx, dy);
       if (this.story.boat.state.aboard) this.sail(dt);
       else if (this.cycle.state.riding) this.ride(dt);
       this.drift(dt);
-      if (this.fest.dance) this.fest.lead(this.player, dt);
+      if (this.dusk.sitting) this.linger(dt);
+      else if (this.fest.dance) this.fest.lead(this.player, dt);
       else if (!this.story.boat.state.aboard && !this.cycle.state.riding && !this.nap) {
         this.player.pace = this.hours < this.homestead.farm.fed ? 1.18 : 1;
         this.player.step(dt, this.input.steer());
@@ -399,6 +409,7 @@ export class Game {
       }
       this.meddle(dt);
       const { boat } = this.story;
+      this.evening(dt);
       this.revels(dt);
       if (!this.nap) this.crew.step(dt, { hours: this.hours, water: (x, z) => this.waterAt(x, z), seat: boat.state.aboard ? boat.bench() : this.cycle.state.riding ? this.cycle.perch() : null, cycle: this.cycle.state.riding ? this.cycle.state.yaw : null, waters: this.casting });
       this.wreck.step(dt, this.player, this.time - (this.fresh ? 240 : 0));
@@ -434,12 +445,19 @@ export class Game {
     const { boat, boats } = this.story;
     if (this.abed) this.crewModel.sleep(dt, this.abed);
     else this.crewModel.update(dt, this.crew, this.engine.camera.position, this.crew.riding ? { pose: this.cycleModel.pose, bench: PERCH, yaw: 0 } : this.crew.sailing ? { pose: this.boatModels[boats.indexOf(boat)]!.pose, bench: boat.make.bench } : null);
+    if (this.aback > 0.25) {
+      const at = Dusk.side(1);
+      const t = this.dusk.sitting?.t ?? 0;
+      this.crewModel.seat(dt, this.crew.you.who, { ...at, y: this.ground.height(at.x, at.z), yaw: BENCH_YAW }, this.dusk.sitting?.with && t > SITS * 0.45 && t < SITS * 0.62 ? 0.7 : 0);
+    }
     this.rodModel.update(dt, this.homestead.angling, this.engine.camera, this.crew, this.crewModel);
     this.lockModel.update(this.story.lock, this.story.found, this.time);
     this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);
     this.light();
     this.wreckModel.update(dt, this.engine);
     this.guestsModel.update(dt, this.guests, this.engine.camera.position, this.time > 20 && Math.hypot(this.player.x - this.wreck.at.x, this.player.z - this.wreck.at.z) < 260, (x, z) => this.ground.height(x, z));
+    const dear = this.minds.hearts.state.with;
+    this.heartModel.update(!dear || dear === this.crew.you.who ? null : isGuest(dear) ? this.guestsModel.figure(dear) : this.crewModel.figures[dear]);
     this.festModel.update(dt, this.fest, this.engine, (who) => (isGuest(who) ? this.guestsModel.figure(who) : this.crewModel.figures[who]));
     this.lanterns(dt);
     this.drawn();
@@ -626,6 +644,7 @@ export class Game {
     const { boat } = this.story;
     const { angling: rod } = this.homestead;
     if (this.fest.dance) return { id: 'fest-stop', x: 0, y: 0, z: 0, near: 0, label: 'Stop dancing', act: () => this.fest.stop() };
+    if (this.dusk.sitting) return { id: 'rise', x: 0, y: 0, z: 0, near: 0, label: 'Stand up', act: () => (this.dusk.sitting && this.dusk.sitting.t > 0.6 ? this.dusk.stop() : undefined) };
     if (boat.state.aboard && rod.busy) return rod.deed(this.angler, this.pools());
     if (boat.state.aboard && rod.out && Math.abs(boat.speed) < 1.2) {
       // The shore you look at comes before the water beside it.
@@ -652,7 +671,7 @@ export class Game {
     const two = this.crew.met && this.crew.order === 'along' && Math.hypot(mate.body.x - x, mate.body.z - z) < 8;
     // Faint, so that whoever or whatever you look at beside it comes first.
     const saddle: Deed = { id: 'cycle', x: cycle.state.x, y: cycle.y + 0.8, z: cycle.state.z, near: 2.4, aim: 0.7, faint: true, label: two ? `Ride the cycle with ${NAMES[mate.who]}` : 'Ride the cycle', act: () => this.mount(true) };
-    const here = pickDeed([...(this.player.swimming || Math.hypot(cycle.state.x - x, cycle.state.z - z) > 2.5 || !(cycle.shut || cycle.open(this.player, cycle.state, this.player.y)) ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z, this.player.y), ...this.wreck.deeds(this.player, this.helper()), ...this.fest.deeds(this.player, this.helper(), nameOf, this.fest.find, (who) => this.minds.open(who)), ...(this.sinceWork < 1.2 ? [] : this.fest.on && Math.hypot(x - this.fest.at.x, z - this.fest.at.z) < 14 ? (this.crew.met ? [] : this.crew.deeds()) : [...this.crew.deeds(), ...this.guests.deeds(this.player)])], eye, look, (x, z) => this.ground.height(x, z), this.grip);
+    const here = pickDeed([...(this.player.swimming || Math.hypot(cycle.state.x - x, cycle.state.z - z) > 2.5 || !(cycle.shut || cycle.open(this.player, cycle.state, this.player.y)) ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z, this.player.y), ...this.wreck.deeds(this.player, this.helper()), ...this.dusk.deeds(this.hours, this.fair, this.partner(), this.ground.height(BENCH.x, BENCH.z)), ...this.fest.deeds(this.player, this.helper(), nameOf, this.fest.find, (who) => this.minds.open(who)), ...(this.sinceWork < 1.2 ? [] : this.fest.on && Math.hypot(x - this.fest.at.x, z - this.fest.at.z) < 14 ? (this.crew.met ? [] : this.crew.deeds()) : [...this.crew.deeds(), ...this.guests.deeds(this.player)])], eye, look, (x, z) => this.ground.height(x, z), this.grip);
     // A rod in the hands wants water, unless you look straight at something to do.
     if (!rod.out || this.player.swimming || this.crew.home()) return here;
     if (here && !here.last && here.id !== this.grip) {
@@ -712,6 +731,8 @@ export class Game {
     const up = homestead.wake === null;
     if (this.minds.talk) this.converse();
     if (this.fest.dance) this.tread();
+    // And while you sit, only getting up is for the hands.
+    if (this.dusk.sitting) for (const k of ['KeyB', 'KeyT', 'KeyH', 'KeyC', 'KeyF', 'KeyV', 'KeyL', 'KeyQ']) input.took(k);
     const riding = this.cycle.state.riding;
     this.sinceRide = riding ? this.sinceRide + dt : 0;
     if (input.took('KeyV') && up) this.whistle();
@@ -828,6 +849,78 @@ export class Game {
     for (const k of ['KeyB', 'KeyT', 'KeyH', 'KeyC', 'KeyF', 'KeyV', 'KeyL', 'KeyQ']) input.took(k);
   }
 
+  /** Weather to see the sun go down in. */
+  private get fair(): boolean {
+    const { rain, thunder, cover, mist } = this.mood.air;
+    return rain < 0.15 && thunder < 0.3 && cover < 0.78 && mist < 0.002;
+  }
+
+  /** Who has come to the bench with you: somebody you asked out, or else whoever stands nearest. */
+  private partner(): { id: Friend; name: string } | null {
+    const { crew, guests, player: p } = this;
+    const all = [
+      ...(crew.met && !crew.sailing && crew.order === 'along' ? [{ id: crew.mate.who as Friend, b: crew.mate.body }] : []),
+      ...guests.people.filter((g) => !g.hidden && g.bed === null && (guests.state.how === 'along' || guests.state.out === g.who)).map((g) => ({ id: g.who as Friend, b: g.body })),
+    ].map((e) => ({ id: e.id, d: Math.hypot(e.b.x - p.x, e.b.z - p.z) })).filter((e) => e.d < 9).sort((a, b) => a.d - b.d);
+    const best = all.find((e) => e.id === guests.state.out) ?? all[0];
+    return best ? { id: best.id, name: nameOf(best.id) } : null;
+  }
+
+  /** You sit on the bench, and the sun goes down. */
+  private linger(dt: number): void {
+    const { player: p, input, dusk } = this;
+    const at = Dusk.side(1);
+    const k = 1 - Math.exp(-6 * dt);
+    p.x += (at.x - p.x) * k;
+    p.z += (at.z - p.z) * k;
+    p.y = this.ground.height(p.x, p.z);
+    p.vx = p.vy = p.vz = 0;
+    p.eye += (p.y + 1.24 - p.eye) * k;
+    if (dusk.sitting!.t < 1.6) {
+      p.yaw += Math.atan2(Math.sin(BENCH_YAW - p.yaw), Math.cos(BENCH_YAW - p.yaw)) * k;
+      p.pitch += (0.02 - p.pitch) * k;
+    }
+    const steer = input.steer();
+    if (dusk.sitting!.t > 1 && (Math.hypot(steer.forward, steer.side) > 0.5 || steer.jump)) dusk.stop();
+  }
+
+  /** How far the picture has drawn back from your eyes to show who sits on the bench, 0 to 1. */
+  private aback = 0;
+
+  /** Who sat here a moment ago, if anybody did. */
+  private sat: Sitting | null = null;
+
+  /** Both of you get up, and stand in front of the bench. */
+  private rise(who: Friend | null): void {
+    const { player: p, crew, guests, engine: { camera } } = this;
+    const turn = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+    this.flight = { x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw: turn.y, pitch: turn.x, t: 0 };
+    this.aback = 0;
+    const put = (b: Player, s: 1 | -1): void => {
+      const at = Dusk.side(s);
+      const [x, z] = [at.x + BENCH.look.x * 0.95, at.z + BENCH.look.z * 0.95];
+      b.put(x, this.ground.height(x, z), z);
+    };
+    const yaw = p.yaw;
+    put(p, 1);
+    p.yaw = yaw;
+    const mate = who === null ? null : isGuest(who) ? guests.people.find((g) => g.who === who) : crew.mate.who === who ? crew.mate : null;
+    if (!mate) return;
+    put(mate.body, -1);
+    mate.act = 'none';
+  }
+
+  private evening(dt: number): void {
+    const { dusk, minds } = this;
+    dusk.step(dt, this.mood.air.rain < 0.3);
+    if (this.sat && !dusk.sitting) this.rise(this.sat.with);
+    this.sat = dusk.sitting;
+    const t = dusk.sitting?.t ?? SITS;
+    this.aback = clamp(this.aback + (t > 1.2 && t < SITS - 1.8 ? dt : -dt) / 1.7);
+    if (dusk.speaks) minds.tell.unshift({ text: `${nameOf(dusk.speaks)}: “${minds.dusk(dusk.speaks)}”`, now: true });
+    if (dusk.over?.with) minds.sunset(dusk.over.with);
+  }
+
   /** The festival: who is there, and what comes of it. */
   private revels(dt: number): void {
     const { fest, crew, guests, minds, homestead } = this;
@@ -911,6 +1004,7 @@ export class Game {
         ...(this.crew.met && this.crew.order === 'along' && near(this.crew.mate.body, 45) ? [this.crew.mate.who] : []),
         ...this.guests.people.filter((g) => !g.hidden && g.bed === null && near(g.body, 45) && (this.guests.state.how === 'along' || this.guests.state.out === g.who)).map((g) => g.who),
       ],
+      you: () => this.crew.you.who,
       runs: (id) => story.runs(id),
       line: (f) => (this.fest.on ? FEAST[f][Math.floor(this.time / 7) % FEAST[f].length]! : isGuest(f) ? this.guests.line(f) : null),
       advice: () => story.next,
@@ -948,7 +1042,7 @@ export class Game {
   /** Answers by keys, while a talk is on the screen. */
   private converse(): void {
     const { input, minds } = this;
-    for (let n = 0; n < 9; n++) if (input.took(`Digit${n + 1}`) && minds.talk) minds.choose(n);
+    for (let n = 0; n < 10; n++) if (input.took(`Digit${(n + 1) % 10}`) && minds.talk) minds.choose(n);
     const wheel = input.takeWheel();
     if (wheel) minds.next(Math.sign(wheel));
     if (input.took('KeyQ')) minds.next();
@@ -966,7 +1060,7 @@ export class Game {
   /** You become the other one. */
   private trade(): void {
     const { crew, player: p } = this;
-    if (!crew.met || this.story.boat.state.aboard || this.cycle.state.riding || this.homestead.wake !== null) return;
+    if (!crew.met || this.dusk.sitting || this.story.boat.state.aboard || this.cycle.state.riding || this.homestead.wake !== null) return;
     this.homestead.pegging = this.homestead.planting = this.homestead.drawing = this.homestead.lights.placing = null;
     this.homestead.angling.away();
     this.flight = { x: p.x, y: p.eye, z: p.z, yaw: p.yaw, pitch: p.pitch, t: 0 };
@@ -1161,6 +1255,14 @@ export class Game {
       const to = outward(bed, side * 0.1, side ? -0.55 : -0.5);
       cam.position.set(at.x, bed.y + 2.05, at.z);
       cam.lookAt(to.x, bed.y + 0.6, to.z);
+    }
+    if (this.aback > 0) {
+      const k = smoothstep(0, 1, this.aback);
+      const { look } = BENCH;
+      const y = this.ground.height(BENCH.x, BENCH.z);
+      const [back, off] = [3.1, 0.55];
+      cam.position.lerp(new THREE.Vector3(BENCH.x - look.x * back - look.z * off, y + 1.5, BENCH.z - look.z * back + look.x * off), k);
+      cam.rotation.set(cam.rotation.x * (1 - k) + 0.03 * k, p.yaw + wrapAngle(BENCH_YAW - 0.12 - p.yaw) * k, 0, 'YXZ');
     }
     const from = this.flight;
     if (from) {

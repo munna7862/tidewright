@@ -493,7 +493,15 @@ export class Guests {
   }
 
   /** Whoever you talk with stands still, looks at you and goes nowhere. */
+  /** What one of them does who sits somewhere with you. */
+  sits: ((who: GuestName) => Part | null) | null = null;
+
   private listens(g: Guest, i: number, you: Player, dt: number): boolean {
+    const seat = g.hidden || g.bed !== null || g.rung !== null ? null : this.sits?.(g.who);
+    if (seat) {
+      Object.assign(g, perform(g.body, this.legs[i]!, seat, this.world, [], you, this.clock, dt));
+      return true;
+    }
     if (g.who !== this.talking || g.hidden || g.bed !== null || g.rung !== null) return false;
     const sits = g.act === 'sit';
     if (sits) this.legs[i]!.still(g.body, dt);

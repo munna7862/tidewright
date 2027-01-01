@@ -12,6 +12,7 @@ import { CRATES, newWreck, pickSite, type WreckState } from './wreck.ts';
 import { FISH, FISH_KINDS, type AnglingState } from './angling.ts';
 import { CROP_KINDS, BEDS, DISHES, emptyLarder, FOODS, WATERING, type Crop, type FarmState } from './farm.ts';
 import { FRIENDS, type Friend, type MindsState, MOST_MEMORIES, WISHES } from './minds.ts';
+import { type HeartState, newHearts, WOMEN, type Woman } from './hearts.ts';
 import { FEST_SITES, type FestState, newFest } from './fest.ts';
 import { LAMP_KINDS, MOST_LAMPS, type LightsState } from './lights.ts';
 import { KINDS, plan, PLANS, type HomeState } from './homes.ts';
@@ -180,6 +181,20 @@ function readWreck(v: unknown, taken: () => { x: number; z: number; r: number }[
   return { site: Math.floor(number(w.site, 0, WRECK_SITES.length - 1, 0)), heard: w.heard === true, seen: w.seen === true, spar: number(w.spar, 0, 1, 0), crates: CRATES.map((_, i) => open[i] === true), ...(typeof w.nudged === 'number' && { nudged: Math.floor(number(w.nudged, 0, 2, 0)) }) };
 }
 
+function readHearts(v: unknown): HeartState {
+  const h = record(v);
+  const fresh = newHearts();
+  const some = (x: unknown): Woman[] => WOMEN.filter((w) => array(x, 8).includes(w));
+  const who = (x: unknown): Woman | null => WOMEN.find((w) => w === x) ?? null;
+  const asked = record(h.asked);
+  const [warm, days] = [record(h.warm), record(h.days)];
+  for (const w of WOMEN) {
+    fresh.warm[w] = number(warm[w], 0, 1e4, 0);
+    fresh.days[w] = [0, 1].map((i) => Math.floor(number(array(days[w], 2)[i], -1, 1e6, -1))) as [number, number];
+  }
+  return { ...fresh, with: who(h.with), since: number(h.since, 0, 1e7, 0), asked: who(asked.who) ? { who: who(asked.who)!, day: Math.floor(number(asked.day, -1, 1e6, -1)) } : null, parted: who(record(h.parted).who) ? { who: who(record(h.parted).who)!, day: Math.floor(number(record(h.parted).day, -1, 1e6, -1)) } : null, been: some(h.been), shown: some(h.shown), told: some(h.told) };
+}
+
 function readMinds(v: unknown): MindsState {
   const m = record(v);
   const words = (x: unknown, most: number): string[] => array(x, most).filter((s): s is string => typeof s === 'string' && s.length < 60);
@@ -187,6 +202,7 @@ function readMinds(v: unknown): MindsState {
   return {
     memories: array(m.memories, MOST_MEMORIES).map(record).filter((q) => typeof q.key === 'string' && q.key.length < 60).map((q) => ({ key: q.key as string, at: number(q.at, -1, 1e7, -1), saw: friends(q.saw) })),
     lost: words(m.lost, 400),
+    hearts: readHearts(m.hearts),
     friends: Object.fromEntries(FRIENDS.map((f) => {
       const s = record(record(m.friends)[f]);
       const granted = words(s.granted, 20).filter((w) => WISHES[f].some((q) => q.id === w));

@@ -146,6 +146,10 @@ export const GREET = {
 type Lines = Partial<Record<Friend | 'all', readonly string[]>>;
 /** What each of them makes of things that happen. {what} is the thing itself. */
 export const RECALL: Record<string, Lines> = {
+  sunset: {
+    juno: ['The sunset, from the bench. I have not measured it. I thought about measuring it, and then I did not.'], tam: ['That sunset. I keep seeing it when I shut my eyes.'],
+    tori: ['That sunset from the bluff. I put a small sun on the chart, just there.'], kira: ['We sat on that bench and I did not fix it once. That is how good the sunset was.'], lyra: ['I am still humming that sunset. It comes out in a minor key, and very happy.'],
+  },
   rescue: {
     tori: ['I had counted the planks in that cabin. A hundred and twelve. Then the door moved, and I lost count, and I have never been so happy to lose count.'],
     kira: ['You lifted that mast off the door! I had told them it would take four people and a mule.'],
@@ -204,6 +208,7 @@ export const RECALL: Record<string, Lines> = {
 
 /** And what they say when they were not there. An empty list means that they say nothing. */
 export const HEARD: Record<string, Lines> = {
+  sunset: { all: [] },
   rescue: { juno: ['You got those three out of the wreck. I have set out three more cups, in order of height.'], tam: ['You lifted that mast. Heard it from the beach.'] },
   storm: { all: [] },
   fest: { all: [] },

@@ -87,6 +87,11 @@ export class CrewModel {
     this.quilts.forEach((q, i) => q.put(i === who.length - 1 ? house : null));
   }
 
+  /** Whoever you are, seen from behind, on a bench. */
+  seat(dt: number, who: Who, at: { x: number; y: number; z: number; yaw: number }, look: number): void {
+    this.figures[who].stand(dt, at.x, at.y + HOUSE.stool.tall, at.z, at.yaw, { ...IDLE, act: 'sit', look: [look, 0] });
+  }
+
   /** `boat` is where the boat or the cycle is, if the two of you sit on one. */
   update(dt: number, crew: Crew, eye: THREE.Vector3, boat: { pose: THREE.Matrix4; bench: Pick<Make['bench'], 'x' | 'y' | 'z'>; yaw?: number } | null): void {
     for (const q of this.quilts) q.put(null);
