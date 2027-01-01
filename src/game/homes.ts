@@ -26,6 +26,8 @@ export interface Piece {
   name: string;
   wood: number;
   rope: number;
+  /** Bamboo does as well as wood here. */
+  light?: boolean;
   /** Where hands are needed, in the house's own metres. */
   at: readonly [number, number, number];
 }
@@ -41,9 +43,9 @@ export const PIECES: readonly Piece[] = [
   { id: 'left', name: 'left wall', wood: 3, rope: 0, at: [-3.1, 1.2, 0] },
   { id: 'right', name: 'right wall', wood: 3, rope: 0, at: [3.1, 1.2, 0] },
   { id: 'front', name: 'front wall', wood: 2, rope: 0, at: [0.6, 1.2, 2.3] },
-  { id: 'rafters', name: 'rafters', wood: 3, rope: 2, at: [0, 2.3, 0] },
-  { id: 'back-roof', name: 'back of the roof', wood: 3, rope: 0, at: [0, 2.3, -1.6] },
-  { id: 'front-roof', name: 'front of the roof', wood: 3, rope: 0, at: [0, 2.3, 1.6] },
+  { id: 'rafters', name: 'rafters', wood: 3, rope: 2, light: true, at: [0, 2.3, 0] },
+  { id: 'back-roof', name: 'back of the roof', wood: 3, rope: 0, light: true, at: [0, 2.3, -1.6] },
+  { id: 'front-roof', name: 'front of the roof', wood: 3, rope: 0, light: true, at: [0, 2.3, 1.6] },
   { id: 'door', name: 'door and shutters', wood: 1, rope: 1, at: [-0.4, 1.2, 2.4] },
   { id: 'inside', name: 'bed and hearth', wood: 2, rope: 0, at: [0.2, 0.9, -0.4] },
 ];
@@ -97,7 +99,9 @@ export interface Plan {
   done: string;
 }
 
-const piece = (id: string, name: string, wood: number, rope: number, at: readonly [number, number, number]): Piece => ({ id, name, wood, rope, at });
+/** Poles and laths, which can as well be bamboo. */
+const LIGHT = new Set(['posts', 'rails', 'roof', 'scare', 'coop']);
+const piece = (id: string, name: string, wood: number, rope: number, at: readonly [number, number, number]): Piece => ({ id, name, wood, rope, at, ...(LIGHT.has(id) && { light: true }) });
 const LOTS: Record<Exclude<Kind, BuiltBoat>, Plan> = {
   house: {
     name: 'house', w: HOUSE.w, d: HOUSE.d, front: 2.6, steep: 1.75, most: 12, gate: { x: HOUSE.door.x, half: HOUSE.door.half }, post: HOUSE.post, stack: HOUSE.stack, pieces: PIECES,

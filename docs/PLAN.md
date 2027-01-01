@@ -57,6 +57,7 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 18. Boats built on the beach: a rowing boat and a cutter.
 19. Fishing.
 20. A bed for two, and trees to plant.
+21. Coconut palms, bamboo, bananas and mangoes, each with a use of its own.
 
 ### Growing it into a bigger open world
 

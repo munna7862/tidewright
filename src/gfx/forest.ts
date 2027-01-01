@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { makeRng, noise2 } from '../core/noise.ts';
+import type { TreeKind } from '../game/woods.ts';
 import { SPECIES, STRIDE, type Scatter, type Species } from '../world/scatter.ts';
 import { makeMaterial } from './globals.ts';
 import { GRASS_TINT } from './groundMesh.ts';
 import { makeLeafTexture } from './leaves.ts';
 import { makeTarget } from './pass.ts';
 import type { ShadowBall } from './shadows.ts';
-import { growAll, growVines, type TreeShape } from './treeShapes.ts';
+import { growAll, growFruit, growVines, type TreeShape } from './treeShapes.ts';
 
 const VIEWS = 8;
 const CELL = 80;
@@ -25,11 +26,15 @@ void main(){ mat3 m=turned(); vec3 p=m*(position*aSpot.w)+aSpot.xyz; vNormal=m*n
 /** Leaf cards show cut-out edges; multisampling turns their coverage into smooth ones. */
 const TREE_FRAGMENT = /* glsl */ `
 in vec3 vPos,vNormal; in vec2 vUv; in vec2 vCrown; in float vTint; layout(location=0) out vec4 o; uniform sampler2D uLeaves; uniform vec3 uLeafColour,uBark; uniform float uKind; ${GRASS_TINT}
-void main(){ Surface s; s.metal=0.; s.glow=vec3(0.); vec3 v=normalize(uCamPos-vPos); vec3 n=normalize(vNormal); vec4 t=texture(uLeaves,vUv); vec2 g=fwidth(vUv)*512.; float cover=1.;
+void main(){ Surface s; s.metal=0.; s.glow=vec3(0.); vec3 v=normalize(uCamPos-vPos); vec3 n=normalize(vNormal); vec4 t=texture(uLeaves,vUv); vec2 g=fwidth(vUv)*vec2(1024.,512.); float cover=1.;
   if(vCrown.y>.5){ float lod=max(0.,log2(max(g.x,g.y))); float a=t.a*(1.+lod*.22); cover=clamp((a-.42)/max(fwidth(a),.08)+.5,0.,1.); if(cover<.06) discard;
-    if(dot(n,v)<-.2) n=normalize(n+v*(-.2-dot(n,v))); vec3 c=t.rgb*t.rgb; vec3 tone=uLeafColour*mix(vec3(.88,.96,.92),vec3(1.20,1.06,.78),vTint); bool bloom=uKind>3.5&&t.r>t.g*1.12; s.albedo=bloom?c*vec3(.95,.86,.5):c*tone; s.normal=n; s.rough=.62; gGloss=.16; s.thin=bloom?.3:1.; s.ao=mix(.22,1.,vCrown.x*vCrown.x); }
+    if(dot(n,v)<-.2) n=normalize(n+v*(-.2-dot(n,v))); vec3 c=t.rgb*t.rgb; vec3 tone=uLeafColour*mix(vec3(.88,.96,.92),vec3(1.20,1.06,.78),vTint); bool bloom=uKind>3.5&&uKind<4.5&&t.r>t.g*1.12; s.albedo=bloom?c*vec3(.95,.86,.5):c*tone; s.normal=n; s.rough=.62; gGloss=.16; s.thin=bloom?.3:1.; s.ao=mix(.22,1.,vCrown.x*vCrown.x); }
   else { float len=vUv.y,a=vUv.x; float wob=vnoise(vec2(a*6.,len*1.3))*.9; float ridge=abs(fract(a*17.+wob+vnoise(vec2(a*20.,len*3.2))*.8)*2.-1.),fine=vfbm(vec2(a*40.,len*9.)); float plate=smoothstep(.0,.75,ridge)*(.45+.95*fine); s.albedo=uBark*mix(.48,1.12,plate)*(.8+.4*vnoise(vec2(a*5.,len*.7))); if(uKind>1.5&&uKind<2.5){ float scar=smoothstep(.60,.72,vfbm(vec2(a*5.,len*11.)))*.85+smoothstep(.55,.7,vfbm(vec2(a*3.,len*1.3+5.)))*smoothstep(3.2,.4,len); s.albedo=mix(vec3(.60,.575,.53),vec3(.055,.05,.046),clamp(scar,0.,1.)); }
-    float moss=smoothstep(.45,.75,vfbm(vPos.xz*2.+vPos.y*.8))*smoothstep(4.,.2,len)*smoothstep(-.3,.6,-n.z); s.albedo=mix(s.albedo,vec3(.07,.095,.025),moss*.75); s.normal=normalize(n+dFdx(plate)*normalize(dFdx(vPos)+1e-6)*-1.6+dFdy(plate)*normalize(dFdy(vPos)+1e-6)*-1.6); s.albedo=max(s.albedo,vec3(.004)); s.rough=.88; s.thin=0.; s.ao=.72; }
+    if(uKind>4.5&&uKind<5.5){ float ring=fract(len*3.6+.12*sin(a*6.28)); plate=smoothstep(.0,.25,ring)*smoothstep(1.,.8,ring); s.albedo=uBark*mix(.5,1.1,plate)*(.75+.5*fine); }
+    else if(uKind>5.5&&uKind<6.5){ float node=abs(fract(len*2.6)-.5)*2.; plate=1.-smoothstep(.90,.97,node); s.albedo=uBark*mix(vec3(1.35,1.2,.9),vec3(1.),plate)*(.82+.3*vnoise(vec2(a*9.,len*.8)))*mix(1.,.62,smoothstep(.97,1.,node)); }
+    else if(uKind>6.5&&uKind<7.5){ plate=.5+.5*fine; s.albedo=mix(uBark,vec3(.13,.095,.05),smoothstep(.45,.7,vfbm(vec2(a*7.,len*1.6))))*(.7+.5*fine); }
+    bool fruit=uKind>9.5; if(fruit){ plate=0.; s.albedo=uBark*(.85+.3*vnoise(vPos.xz*40.+vPos.y*31.)); if(uKind>11.5) s.albedo=mix(s.albedo,vec3(.34,.09,.03),smoothstep(.3,.9,n.x*.5+.5)*.75); }
+    float moss=fruit||(uKind>5.5&&uKind<7.5)?0.:smoothstep(.45,.75,vfbm(vPos.xz*2.+vPos.y*.8))*smoothstep(4.,.2,len)*smoothstep(-.3,.6,-n.z); s.albedo=mix(s.albedo,vec3(.07,.095,.025),moss*.75); s.normal=normalize(n+dFdx(plate)*normalize(dFdx(vPos)+1e-6)*-1.6+dFdy(plate)*normalize(dFdy(vPos)+1e-6)*-1.6); s.albedo=max(s.albedo,vec3(.004)); s.rough=fruit?.45:uKind>5.5&&uKind<6.5?.5:.88; s.thin=0.; s.ao=.72; }
   soak(s,uWet*.6); float sh=keyShade(vPos+(vCrown.y>.5?n*.18:vec3(0.)),n,gl_FragCoord.xy); o=vec4(shade(s,vPos,v,sh),cover); }`;
 
 const SHADE_VERTEX = /* glsl */ `
@@ -40,7 +45,7 @@ const SHADE_FRAGMENT = /* glsl */ `in vec2 vUv; in float vLeaf; out vec4 o; unif
 /** Draws one tree from the side into the picture that stands in for it far away. */
 const BAKE_VERTEX = /* glsl */ `in vec4 aBend; out vec3 vNormal; out vec2 vUv; out vec2 vCrown; void main(){ vNormal=mat3(modelMatrix)*normal; vUv=uv; vCrown=aBend.zw; gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.); }`;
 const BAKE_FRAGMENT = /* glsl */ `in vec3 vNormal; in vec2 vUv; in vec2 vCrown; layout(location=0) out vec4 oC; layout(location=1) out vec4 oN; uniform sampler2D uLeaves; uniform vec3 uLeafColour,uBark; uniform float uKind;
-void main(){ vec3 c; float ao=.7,leaf=0.; if(vCrown.y>.5){ vec4 t=textureLod(uLeaves,vUv,1.); if(t.a<.45) discard; c=t.rgb*t.rgb*(uKind>3.5&&t.r>t.g*1.12?vec3(.95,.86,.5):uLeafColour); ao=mix(.22,1.,vCrown.x*vCrown.x); leaf=1.; } else c=uKind>1.5&&uKind<2.5?vec3(.42):uBark*.8;
+void main(){ vec3 c; float ao=.7,leaf=0.; if(vCrown.y>.5){ vec4 t=textureLod(uLeaves,vUv,1.); if(t.a<.45) discard; c=t.rgb*t.rgb*(uKind>3.5&&uKind<4.5&&t.r>t.g*1.12?vec3(.95,.86,.5):uLeafColour); ao=mix(.22,1.,vCrown.x*vCrown.x); leaf=1.; } else c=uKind>1.5&&uKind<2.5?vec3(.42):uBark*.8;
   oC=vec4(sqrt(c),1.); oN=vec4(normalize(vNormal).xz*.5+.5,ao,leaf); }`;
 
 const CARD_VERTEX = /* glsl */ `
@@ -78,6 +83,10 @@ const LOOKS: Record<Species, Look> = {
   birch: { leaf: [0.215, 0.225, 0.075], bark: [0.55, 0.52, 0.48] },
   thorn: { leaf: [0.120, 0.140, 0.060], bark: [0.160, 0.142, 0.122] },
   gorse: { leaf: [0.115, 0.140, 0.055], bark: [0.18, 0.15, 0.1] },
+  palm: { leaf: [0.150, 0.185, 0.062], bark: [0.27, 0.235, 0.19] },
+  bamboo: { leaf: [0.205, 0.240, 0.060], bark: [0.21, 0.27, 0.060] },
+  banana: { leaf: [0.190, 0.250, 0.055], bark: [0.20, 0.23, 0.075] },
+  mango: { leaf: [0.075, 0.110, 0.036], bark: [0.155, 0.135, 0.115] },
 };
 
 /** Instances of one shape that are redrawn from a list every frame. */
@@ -272,8 +281,8 @@ export class Forest {
   readonly shadowGroup = new THREE.Group();
   private readonly kinds: Kind[] = [];
   private readonly rocks: { field: Field; near: Crowd; far: Crowd; shade: Crowd }[] = [];
-  /** Flowering vines, which need no picture for far away. */
-  private readonly vines: { of: 'oak' | 'pine'; field: Field; near: Crowd; far: Crowd; shade: Crowd }[] = [];
+  /** What hangs on trees, flowering vines and fruit, which needs no picture for far away. */
+  private readonly vines: { of: Species; field: Field; sown: Field; near: Crowd; far: Crowd; shade: Crowd }[] = [];
   /** How things stood before they were cut or tipped over. */
   private readonly before = new Map<string, [number, number, number]>();
   private readonly reach: number;
@@ -284,7 +293,7 @@ export class Forest {
     ground: { colour: THREE.Texture; shape: THREE.Texture }, reach: number, multisampled: boolean,
   ) {
     this.reach = reach;
-    const leaves = { value: makeLeafTexture(1024) };
+    const leaves = { value: makeLeafTexture(512) };
     const shapes = growAll();
     const cards = this.bake(renderer, shapes, leaves);
     const soft = { side: THREE.DoubleSide, alphaToCoverage: multisampled } as const;
@@ -323,19 +332,24 @@ export class Forest {
     });
 
     const climbing = growVines();
-    for (const of of ['oak', 'pine'] as const) {
+    const fruit = growFruit();
+    const hanging = [
+      ...(['oak', 'pine'] as const).map((of) => ({ of, ...climbing[of], kind: 4, bark: [0.17, 0.13, 0.075] as const })),
+      ...([['palm', 10, [0.19, 0.15, 0.045]], ['banana', 11, [0.62, 0.43, 0.035]], ['mango', 12, [0.42, 0.30, 0.03]]] as const).map(([of, kind, bark]) => ({ of, near: fruit[of], far: fruit[of], kind, bark })),
+    ];
+    for (const { of, near, far, kind, bark } of hanging) {
       const uniforms = {
-        uLeaves: leaves, uKind: { value: 4 }, uLeafColour: { value: new THREE.Color(0.10, 0.17, 0.045) }, uBark: { value: new THREE.Color(0.17, 0.13, 0.075) },
+        uLeaves: leaves, uKind: { value: kind }, uLeafColour: { value: new THREE.Color(0.10, 0.17, 0.045) }, uBark: { value: new THREE.Color(...bark) },
       };
-      const green = makeMaterial({ name: `${of} vine`, vertex: TREE_VERTEX, fragment: TREE_FRAGMENT, uniforms, params: soft });
+      const green = makeMaterial({ name: `on ${of}`, vertex: TREE_VERTEX, fragment: TREE_FRAGMENT, uniforms, params: soft });
       const dark = makeMaterial({
-        name: `${of} vine shadow`, vertex: SHADE_VERTEX, fragment: SHADE_FRAGMENT, uniforms: { uLeaves: leaves }, params: { side: THREE.DoubleSide },
+        name: `on ${of} shadow`, vertex: SHADE_VERTEX, fragment: SHADE_FRAGMENT, uniforms: { uLeaves: leaves }, params: { side: THREE.DoubleSide },
       });
       // Every tree keeps its place in the list. Those without a vine have one of no size.
       const field = new Field(scatter.plants[of].slice());
-      const total = field.list.length / STRIDE;
+      const total = field.list.length / STRIDE + SOWN;
       for (let at = 0; at < field.list.length; at += STRIDE) field.list[at + 3] = 0;
-      const vine = { of, field, near: new Crowd(climbing[of].near, green, total), far: new Crowd(climbing[of].far, green, total), shade: new Crowd(climbing[of].far, dark, total) };
+      const vine = { of, field, sown: new Field(new Float32Array(0)), near: new Crowd(near, green, total), far: new Crowd(far, green, total), shade: new Crowd(far, dark, total) };
       this.vines.push(vine);
       this.group.add(vine.near.mesh, vine.far.mesh);
       this.shadowGroup.add(vine.shade.mesh);
@@ -379,7 +393,7 @@ export class Forest {
   }
 
   /** Shows these planted trees of one kind, and no others. */
-  sow(kind: Species, trees: readonly { x: number; y: number; z: number; size: number; tip?: { tip: number; towards: number } }[]): void {
+  sow(kind: TreeKind, trees: readonly { x: number; y: number; z: number; size: number; fruit?: boolean; tip?: { tip: number; towards: number } }[]): void {
     const list = new Float32Array(trees.length * STRIDE);
     trees.forEach((t, i) => {
       const [lx, lz] = t.tip ? Forest.lean(t.tip) : [0, 0];
@@ -388,6 +402,13 @@ export class Forest {
       list.set([t.x, t.y - 0.06 * t.size, t.z, t.size, own * 6.28, own % 1, lx, lz], i * STRIDE);
     });
     this.kinds[SPECIES.indexOf(kind)]!.sown = new Field(list);
+    const hangs = this.vines.find((v) => v.of === kind);
+    if (!hangs || hangs.of === 'oak' || hangs.of === 'pine') return;
+    const bearing = list.slice();
+    trees.forEach((t, i) => {
+      if (!t.fruit) bearing[i * STRIDE + 3] = 0;
+    });
+    hangs.sown = new Field(bearing);
   }
 
   /** Takes gorse and small stones off some ground, and puts back what was taken off before. */
@@ -402,10 +423,10 @@ export class Forest {
     }
   }
 
-  /** Hangs a vine on a tree, or takes it off. */
-  drape(of: 'oak' | 'pine', x: number, z: number, size: number, how: { tip: number; towards: number } | boolean): void {
-    const { field } = this.vines.find((v) => v.of === of)!;
-    this.set(`${of} vine`, field, x, z, how === false ? 0 : size, typeof how === 'object' ? Forest.lean(how) : null);
+  /** Hangs a vine or fruit on a tree, or takes it off. */
+  drape(of: TreeKind, x: number, z: number, size: number, how: { tip: number; towards: number } | boolean): void {
+    const field = this.vines.find((v) => v.of === of)?.field;
+    if (field) this.set(`on ${of}`, field, x, z, how === false ? 0 : size, typeof how === 'object' ? Forest.lean(how) : null);
   }
 
   private static lean({ tip, towards }: { tip: number; towards: number }): [number, number] {
@@ -490,7 +511,7 @@ export class Forest {
     });
     for (const v of this.vines) {
       v.near.count = v.far.count = 0;
-      v.field.each(eye, 150 * this.reach, this.frustum, 7, (at, d) => (d < 26 * this.reach ? v.near : v.far).add(v.field.list, at));
+      for (const f of [v.field, v.sown]) f.each(eye, 150 * this.reach, this.frustum, 9, (at, d) => (d < 26 * this.reach ? v.near : v.far).add(f.list, at));
       v.near.send();
       v.far.send();
     }
@@ -518,7 +539,7 @@ export class Forest {
     });
     for (const v of this.vines) {
       v.shade.count = 0;
-      if (cascade < 2) v.field.casters(ball, 7, (at) => v.shade.add(v.field.list, at));
+      if (cascade < 2) for (const f of [v.field, v.sown]) f.casters(ball, 9, (at) => v.shade.add(f.list, at));
       v.shade.send();
     }
     for (const r of this.rocks) {

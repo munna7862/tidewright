@@ -145,6 +145,8 @@ export const PASTURES = [{ x: -20, z: 524, count: 9 }, { x: -505, z: 284, count:
 export const STONES = { x: -486, z: -300, radius: 11.5, count: 9 } as const;
 /** A small wood above the bay, near enough to cut timber in on your first morning. */
 export const COPSE = { x: 112, z: 594, radius: 24 } as const;
+/** Where bamboo, bananas and mangoes stand a short walk east of the bay, in that order. */
+export const HIDEAWAY = [{ x: 168, z: 648, r: 15 }, { x: 196, z: 634, r: 13 }, { x: 150, z: 622, r: 13 }] as const;
 /** The chopping block on the beach, with an axe in it, and the post where rope is twisted. */
 export const BLOCK = { x: 33, z: 654, post: { x: 30.6, z: 652.6 } } as const;
 export const BOAT = { x: 50, z: 666, turn: 0.55 } as const;

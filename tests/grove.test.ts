@@ -21,7 +21,7 @@ const start = (state: HomesteadState = newHomestead()): { home: Homestead; solid
   home.survey(height, path);
   return { home, solids };
 };
-const rich = (): HomesteadState => ({ ...newHomestead(), axe: true, grove: { ...newGrove(), seedlings: { pine: 5, oak: 5, birch: 5 } } });
+const rich = (): HomesteadState => ({ ...newHomestead(), axe: true, grove: { ...newGrove(), seedlings: { ...newGrove().seedlings, pine: 5, oak: 5, birch: 5 } } });
 /** A spot with room for a tree, near some place. */
 const room = (home: Homestead, x: number, z: number): { x: number; z: number } => {
   for (let r = 0; r < 60; r += 2) for (let a = 0; a < 12; a++) {
@@ -45,7 +45,7 @@ test('a felled tree leaves two seedlings of its kind, which come up with the log
   const deed = home.deeds(pile.x, pile.z).find((d) => d.label.startsWith('Pick up'))!;
   assert.equal(deed.label, `Pick up ${TIMBER.oak.logs} logs and 2 oak seedlings`);
   deed.act(0.1);
-  assert.deepEqual(home.grove.seedlings, { pine: 0, oak: SHOOTS, birch: 0 });
+  assert.deepEqual(home.grove.seedlings, { ...newGrove().seedlings, oak: SHOOTS });
 });
 
 test('T takes a seedling out, holding E sets it ahead of you, and the next press sets another', () => {
@@ -82,7 +82,7 @@ test('a watered seedling is timber after a day and a half, a dry one takes about
     const want = how === 'dry' ? GROWTH * 2 - 6 : GROWTH;
     assert.ok(Math.abs(took - want) < 3, `${how}: ${took} hours`);
   }
-  const t = { grown: 0, wet: DAMP } as never;
+  const t = { kind: 'oak', grown: 0, wet: DAMP } as never;
   assert.equal(Grove.left(t), DAMP + (GROWTH - DAMP) * 2);
 });
 
@@ -192,8 +192,8 @@ test('planted trees and seedlings are kept, and nonsense in a save is dropped', 
   const again = start(kept).home.grove;
   assert.deepEqual(again.state, home.grove.state);
   assert.equal(again.trees[0]!.y, height(at.x, at.z));
-  const odd = readSave(JSON.stringify({ version: 1, homestead: { grove: { seedlings: { oak: -3, pine: 'x', birch: 2.7 }, trees: [{ kind: 'palm', x: 1, z: 1 }, { kind: 'oak', x: 'a', z: 1 }, { kind: 'oak', x: 10, z: 600, grown: 9, wet: -4 }, null, ...Array(300).fill({ kind: 'pine', x: 1, z: 2 })] } } }))!.homestead.grove!;
-  assert.deepEqual(odd.seedlings, { pine: 0, oak: 0, birch: 2 });
+  const odd = readSave(JSON.stringify({ version: 1, homestead: { grove: { seedlings: { oak: -3, pine: 'x', birch: 2.7 }, trees: [{ kind: 'cactus', x: 1, z: 1 }, { kind: 'oak', x: 'a', z: 1 }, { kind: 'oak', x: 10, z: 600, grown: 9, wet: -4 }, null, ...Array(300).fill({ kind: 'pine', x: 1, z: 2 })] } } }))!.homestead.grove!;
+  assert.deepEqual(odd.seedlings, { ...newGrove().seedlings, birch: 2 });
   assert.ok(odd.trees.length <= MOST_PLANTED);
   assert.deepEqual(odd.trees[0], { kind: 'oak', x: 10, z: 600, grown: 0, wet: 0 });
   // A game from before there were seedlings.

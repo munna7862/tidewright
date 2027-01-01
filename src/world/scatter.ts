@@ -1,10 +1,10 @@
 import { clamp, smoothstep, wrapAngle } from '../core/math.ts';
 import { fbm2, hash2, noise2 } from '../core/noise.ts';
 import { nearestOnLine } from '../core/spline.ts';
-import { BLOCK, COPSE, HALF, JETTY, LOCK, THING_SPOTS, MILL, PADS, PLACES, TARN } from './layout.ts';
+import { BLOCK, COPSE, HALF, HIDEAWAY, JETTY, LOCK, MERROW, THING_SPOTS, MILL, PADS, PLACES, TARN } from './layout.ts';
 import type { Ground, Terrain } from './terrain.ts';
 
-export const SPECIES = ['pine', 'oak', 'birch', 'thorn', 'gorse'] as const;
+export const SPECIES = ['pine', 'oak', 'birch', 'thorn', 'gorse', 'palm', 'bamboo', 'banana', 'mango'] as const;
 export type Species = (typeof SPECIES)[number];
 
 /** One list per kind: x, y, z, size, turn, tint, lean x, lean z for each. */
@@ -42,8 +42,76 @@ function inTheWay(x: number, z: number): boolean {
   return near.dist < 26 && near.t < 0.75;
 }
 
+/** Trees of warm shores and sheltered valleys: how far each stands from others, and the radius of what stops your feet. */
+const WARM = {
+  palm: { room: 3.4, trunk: 0.2 }, bamboo: { room: 3.0, trunk: 0.62 }, banana: { room: 2.6, trunk: 0.17 }, mango: { room: 6, trunk: 0.38 },
+} as const;
+
+/**
+ * They came to the island after everything else, so they stand only where there is
+ * room between what was there before.
+ */
+function warm(ground: Ground, plants: Record<Species, number[]>, rocks: readonly number[][], solids: number[], nearRiver: (x: number, z: number) => number): void {
+  const taken = new Map<number, [number, number, number][]>();
+  const key = (x: number, z: number): number => Math.floor((z + HALF) / 10) * 1000 + Math.floor((x + HALF) / 10);
+  const take = (x: number, z: number, r: number): void => {
+    const k = key(x, z);
+    const list = taken.get(k);
+    if (list) list.push([x, z, r]);
+    else taken.set(k, [[x, z, r]]);
+  };
+  for (const s of SPECIES) for (let i = 0; i < plants[s].length; i += STRIDE) take(plants[s][i]!, plants[s][i + 2]!, s === 'gorse' ? -1 : 0);
+  for (const list of rocks) for (let i = 0; i < list.length; i += STRIDE) take(list[i]!, list[i + 2]!, list[i + 3]! - 1.6);
+  const free = (x: number, z: number, room: number): boolean => {
+    const mid = key(x, z);
+    for (const d of [-1001, -1000, -999, -1, 0, 1, 999, 1000, 1001]) for (const [a, b, r] of taken.get(mid + d) ?? []) if (Math.hypot(a - x, b - z) < room + r) return false;
+    return true;
+  };
+  const n = Math.floor((HALF * 2) / SPACING);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const h = (k: number): number => hash2(i, j, SEED + 200 + k);
+      const x = (i + 0.1 + 0.8 * h(1)) * SPACING - HALF;
+      const z = (j + 0.1 + 0.8 * h(2)) * SPACING - HALF;
+      // The south and the east are out of the cold wind.
+      const mild = smoothstep(60, 330, z + 0.25 * x) * smoothstep(-640, -260, x);
+      if (mild <= 0) continue;
+      const y = ground.height(x, z);
+      if (y < 1.95 || y > 60) continue;
+      const slope = ground.slope(x, z, 2);
+      if (slope > 0.5) continue;
+      const stream = nearRiver(x, z);
+      if (stream < 9.5) continue;
+      const patch = noise2(x / 34, z / 34, SEED + 201);
+      const hide = HIDEAWAY.map((p) => Math.exp(-((Math.hypot(x - p.x, z - p.z) / p.r) ** 4)));
+      const rock = Math.hypot(x - MERROW.x, z - MERROW.z) < 46 ? 0.14 : 0;
+      const palm = rock + smoothstep(6.5, 4.2, y) * smoothstep(0.32, 0.18, slope) * (0.05 + 0.34 * smoothstep(-0.05, 0.4, patch));
+      const bamboo = 0.62 * hide[0]! + smoothstep(44, 30, stream) * smoothstep(48, 30, y) * 0.62 * smoothstep(0.08, 0.2, patch);
+      const banana = 0.55 * hide[1]! + smoothstep(70, 46, stream) * smoothstep(40, 26, y) * 0.3 * smoothstep(0.02, 0.2, -patch);
+      const mango = 0.5 * hide[2]! + smoothstep(5, 9, y) * smoothstep(50, 34, y) * smoothstep(0.35, 0.2, slope) * 0.02;
+      let pick = h(3);
+      for (const [kind, chance] of [['palm', palm], ['bamboo', bamboo], ['banana', banana], ['mango', mango]] as const) {
+        if (pick >= chance * mild) {
+          pick -= chance * mild;
+          continue;
+        }
+        const { room, trunk } = WARM[kind];
+        if ((kind !== 'banana' && inTheWay(x, z)) || kept(ground, x, z, 1.2) || !free(x, z, room)) break;
+        const size = 0.84 + 0.32 * h(4);
+        // Palms lean out over the beach; the others stand straight.
+        const [gx, gz] = kind === 'palm' ? ground.gradient(x, z, 6) : [0, 0];
+        const lean = kind === 'palm' ? 0.12 / Math.max(0.05, Math.hypot(gx, gz)) : 0;
+        plants[kind].push(x, y - 0.08, z, size, h(6) * Math.PI * 2, h(7), -gx * lean + (h(8) - 0.5) * 0.06, -gz * lean + (h(9) - 0.5) * 0.06);
+        solids.push(x, z, trunk * size, y + 6);
+        take(x, z, 0);
+        break;
+      }
+    }
+  }
+}
+
 export function scatter(ground: Ground): Scatter {
-  const plants: Record<Species, number[]> = { pine: [], oak: [], birch: [], thorn: [], gorse: [] };
+  const plants: Record<Species, number[]> = { pine: [], oak: [], birch: [], thorn: [], gorse: [], palm: [], bamboo: [], banana: [], mango: [] };
   const rocks: number[][] = [[], [], []];
   const solids: number[] = [];
   const wood = PLACES.find((p) => p.id === 'pines')!;
@@ -126,12 +194,10 @@ export function scatter(ground: Ground): Scatter {
       if (size > 0.75) solids.push(x, z, size * 0.82, y + size * 0.5);
     }
   }
+  warm(ground, plants, rocks, solids, nearRiver);
   const pack = (a: number[]): Float32Array => new Float32Array(a);
   return {
-    plants: {
-      pine: pack(plants.pine), oak: pack(plants.oak), birch: pack(plants.birch),
-      thorn: pack(plants.thorn), gorse: pack(plants.gorse),
-    },
+    plants: Object.fromEntries(SPECIES.map((s) => [s, pack(plants[s])])) as Record<Species, Float32Array>,
     rocks: rocks.map(pack),
     solids: pack(solids),
   };

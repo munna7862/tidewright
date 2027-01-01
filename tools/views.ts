@@ -3,6 +3,11 @@ import type { Shot } from '../src/main.ts';
 /** Places and hours worth looking at after every change to the picture. */
 export const VIEWS: Record<string, Shot> = {
   'start': { x: 40, z: 672, yaw: 0.62, hours: 8.4 },
+  'palms': { x: 52, z: 668, at: [58, 7, 645], up: 1.7, hours: 9.5 },
+  'palm-near': { x: 60, z: 643, at: [66, 6.5, 640], up: 1.7, hours: 9.5 },
+  'bamboo': { x: 150, z: 656, at: [163, 6.5, 645], up: 1.7, hours: 10 },
+  'bananas': { x: 186, z: 622, at: [194, 9, 634], up: 1.7, hours: 10 },
+  'mangoes': { x: 146, z: 604, at: [150, 11, 620], up: 1.7, hours: 10 },
   'bay-morning': { x: 40, z: 676, yaw: 0.25, pitch: 0.03, hours: 8.4 },
   'mill-noon': { x: -350, z: 440, at: [-120, 90, -300], up: 3, hours: 12.5 },
   'tarn-evening': { x: 150, z: 40, at: [120, 90, -300], up: 4, hours: 18.6 },

@@ -3,7 +3,7 @@ import { nearestOnLine } from '../core/spline.ts';
 import { CAUSEWAY, HALF, LOCK, RIVER, TARN } from '../world/layout.ts';
 import type { Solids } from '../world/scatter.ts';
 import { within, wanted, type HomeState, type Plot } from './homes.ts';
-import { TREE_KINDS, type Tree, type TreeKind, type Woods } from './woods.ts';
+import { TREE_KINDS, TREES, type Tree, type TreeKind, type Woods } from './woods.ts';
 
 /** A tree that somebody planted. */
 export interface Planted {
@@ -24,13 +24,14 @@ export interface Planted {
 
 export interface GroveState {
   seedlings: Record<TreeKind, number>;
-  trees: { kind: TreeKind; x: number; z: number; grown: number; wet: number }[];
+  /** `bare` is the hour at which its fruit was picked. */
+  trees: { kind: TreeKind; x: number; z: number; grown: number; wet: number; bare?: number }[];
 }
-export const newGrove = (): GroveState => ({ seedlings: { pine: 0, oak: 0, birch: 0 }, trees: [] });
+export const newGrove = (): GroveState => ({ seedlings: Object.fromEntries(TREE_KINDS.map((k) => [k, 0])) as Record<TreeKind, number>, trees: [] });
 
 /** Seedlings that stand at the foot of each tree you fell. */
 export const SHOOTS = 2;
-/** Island hours from seedling to timber while the soil is damp, how long one watering lasts, and how fast dry ones grow. */
+/** Island hours from seedling to timber of most trees while the soil is damp, how long one watering lasts, and how fast dry ones grow. */
 export const GROWTH = 36;
 export const DAMP = 24;
 const DRY = 0.5;
@@ -40,8 +41,13 @@ export const MOST_PLANTED = 200;
 export const ROOM = 2.6;
 /** Grown this far, a young tree stops your feet. */
 const STIFF = 0.3;
+/** How far along bamboo is when it has just been cut. */
+const SPROUT = 0.2;
 /** Numbers of planted trees begin here, far above those of wild ones. */
 const FIRST = 2_000_000;
+
+/** Radius of what stops your feet, for a grown tree of middling size. */
+const TRUNK: Record<TreeKind, number> = { pine: 0.31, oak: 0.4, birch: 0.2, palm: 0.2, bamboo: 0.62, banana: 0.17, mango: 0.38 };
 
 /** What a young tree measures, next to what it will. */
 export const stature = (grown: number): number => 0.085 + 0.915 * grown;
@@ -60,15 +66,27 @@ export class Grove {
   constructor(woods: Woods, solids: Solids, state: GroveState = newGrove()) {
     this.woods = woods;
     this.solids = solids;
-    this.seedlings = { ...state.seedlings };
-    for (const t of state.trees) this.set(t.kind, t.x, t.z, t.grown, t.wet);
+    this.seedlings = { ...newGrove().seedlings, ...state.seedlings };
+    for (const t of state.trees) {
+      const { id } = this.set(t.kind, t.x, t.z, t.grown, t.wet);
+      if (t.bare !== undefined && t.grown >= 1) woods.bare.set(id, t.bare);
+    }
+    // Cut bamboo comes up again from its roots.
+    woods.cut = (tree) => {
+      woods.leave(tree);
+      const t = this.trees.find((q) => q.id === tree.id);
+      if (!t) return;
+      t.grown = SPROUT;
+      this.stiffen(t);
+      this.changes++;
+    };
   }
 
   get state(): GroveState {
     // A tree that is just coming down counts as down.
     return {
       seedlings: { ...this.seedlings },
-      trees: this.trees.filter((t) => t.grown < 1 || (this.woods.trees.has(t.id) && !this.woods.felled.has(t.id))).map(({ kind, x, z, grown, wet }) => ({ kind, x, z, grown, wet })),
+      trees: this.trees.filter((t) => t.grown < 1 || (this.woods.trees.has(t.id) && !this.woods.felled.has(t.id))).map(({ id, kind, x, z, grown, wet }) => ({ kind, x, z, grown, wet, ...(this.woods.bare.has(id) && { bare: this.woods.bare.get(id)! }) })),
     };
   }
 
@@ -90,7 +108,7 @@ export class Grove {
   private set(kind: TreeKind, x: number, z: number, grown: number, wet: number, y = 0): Planted {
     const at = [Math.round(x * 100), Math.round(z * 100)] as const;
     const size = 0.85 + 0.25 * hash2(...at, 311);
-    const solid = this.solids.add(x, z, (kind === 'oak' ? 0.4 : kind === 'pine' ? 0.31 : 0.2) * size, -Infinity);
+    const solid = this.solids.add(x, z, TRUNK[kind] * size, -Infinity);
     const tree: Planted = { id: this.next++, kind, x, y, z, size, grown, wet, solid };
     this.trees.push(tree);
     this.stiffen(tree);
@@ -108,10 +126,10 @@ export class Grove {
   }
 
   /** Why no tree can stand here, or null. */
-  refuses(x: number, z: number, plot: Plot, lots: readonly HomeState[]): string | null {
+  refuses(x: number, z: number, plot: Plot, lots: readonly HomeState[], kind?: TreeKind): string | null {
     if (this.trees.length >= MOST_PLANTED) return 'Skerrow carries as many planted trees as it can';
     const y = plot.height(x, z);
-    if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 30 || y < 2.2) return 'Salt water would reach its roots';
+    if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 30 || y < (kind === 'palm' ? 1.9 : 2.2)) return 'Salt water would reach its roots';
     const slope = Math.max(Math.abs(plot.height(x + 1, z) - y), Math.abs(plot.height(x, z + 1) - y));
     if (slope > 0.85) return 'The ground is too steep';
     const canal = Math.abs(z - LOCK.z) < 11 && x > LOCK.pool.x0 - 10 && x < LOCK.cut.x1 + 8;
@@ -169,7 +187,7 @@ export class Grove {
 
   /** Hours that a young tree still needs if nobody waters it again. */
   static left(t: Planted): number {
-    const need = (1 - t.grown) * GROWTH;
+    const need = (1 - t.grown) * TREES[t.kind].hours;
     return need <= t.wet ? need : t.wet + (need - t.wet) / DRY;
   }
 
@@ -190,7 +208,7 @@ export class Grove {
       if (rain > 0.15) t.wet = Math.max(t.wet, 8);
       const wet = Math.min(t.wet, past);
       t.wet -= wet;
-      t.grown = Math.min(1, t.grown + (wet + DRY * (past - wet)) / GROWTH);
+      t.grown = Math.min(1, t.grown + (wet + DRY * (past - wet)) / TREES[t.kind].hours);
       this.stiffen(t);
       if (t.grown >= 1) this.woods.join(this.timber(t));
     }

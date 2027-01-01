@@ -133,7 +133,7 @@ test('rods are made at a rope post, from two logs and a rope, once', () => {
     h.step(DT, 9, []);
   }
   assert.ok(h.angling.rods);
-  assert.deepEqual(h.stores, { wood: 1, vine: 2, rope: 0 });
+  assert.deepEqual(h.stores, { wood: 1, vine: 2, rope: 0, cane: 0 });
   assert.ok(!/fishing/.test(at().label));
   h.angling.toggle();
   assert.ok(h.angling.out);
