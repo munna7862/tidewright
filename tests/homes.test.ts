@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DONE, HAS, HOUSE, homeSolids, outward, PIECES, survey, TOIL, type HomeState, type Plot } from '../src/game/homes.ts';
-import { Homestead, newHomestead } from '../src/game/homestead.ts';
+import { Homestead, newHomestead, type HomesteadState } from '../src/game/homestead.ts';
 import { Player } from '../src/game/player.ts';
 import { readSave } from '../src/game/save.ts';
 import { pickDeed, type Deed } from '../src/game/story.ts';
-import { PATHS, PLACES } from '../src/world/layout.ts';
+import { BLOCK, PATHS, PLACES } from '../src/world/layout.ts';
 import { scatter, Solids } from '../src/world/scatter.ts';
 import { buildTerrain, Ground } from '../src/world/terrain.ts';
 
@@ -233,4 +233,39 @@ test('whoever comes back to a finished house hears once what can come next', () 
   assert.equal(said({}).length, 1);
   assert.equal(said({ homes: [{ ...at, built: 3 }] }).length, 0);
   assert.equal(said({ works: [{ x: 90, z: 622, y: 12, turn: 0, built: 4, kind: 'garden' }] }).length, 0);
+});
+
+test('B offers what you have none of, and boats first only on the beach', () => {
+  const done = (x: number, z: number): HomesteadState['homes'] => [{ x, z, y: survey(open, x, z, 0, []).y, turn: 0, built: DONE }];
+  const first = (x: number, z: number, works: HomesteadState['works'] = []): string[] => {
+    const home = new Homestead(plants, new Solids(plants.solids), { ...newHomestead(), axe: true, homes: done(70, 622), works });
+    home.survey(height, path);
+    home.aimPegs(x, z, 0);
+    const list: string[] = [];
+    for (home.peg(); home.pegging; home.peg()) list.push(home.pegging.kind);
+    return list;
+  };
+  assert.deepEqual(first(40, 600), ['garden', 'yard', 'field', 'byre', 'house']);
+  // On grass above the sea boats can wait.
+  assert.ok(height(-380, 600) > 3);
+  assert.deepEqual(first(-380, 600), ['garden', 'yard', 'field', 'byre', 'skiff', 'cutter', 'house']);
+  const beach = [30, 684] as const;
+  assert.ok(height(...beach) < 3);
+  assert.deepEqual(first(...beach).slice(0, 3), ['skiff', 'cutter', 'garden']);
+  const plotted = { x: 20, z: 600, y: height(20, 600), turn: 0, built: 4, kind: 'garden' } as const;
+  assert.deepEqual(first(40, 600, [plotted]).slice(0, 2), ['yard', 'field']);
+});
+
+test('the rope post and the axe are on offer from a few steps away', () => {
+  const home = new Homestead(plants, new Solids(plants.solids), newHomestead());
+  home.survey(height, path);
+  for (const [id, at, high] of [['rope-block', BLOCK.post, 0.9], ['axe', BLOCK, 0.5]] as const) {
+    for (const far of [0.9, 2.7]) for (const a of [0.4, 2, 3.6, 5.2]) {
+      const from = { x: at.x + Math.cos(a) * far, z: at.z + Math.sin(a) * far };
+      const eye = { ...from, y: height(from.x, from.z) + 1.68 };
+      const d = [at.x - eye.x, height(at.x, at.z) + high - eye.y, at.z - eye.z] as const;
+      const n = Math.hypot(...d);
+      assert.equal(pickDeed(home.deeds(from.x, from.z), eye, { x: d[0] / n, y: d[1] / n, z: d[2] / n }, height)?.id, id, `${id} from ${far} m`);
+    }
+  }
 });

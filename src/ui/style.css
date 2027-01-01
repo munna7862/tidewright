@@ -72,9 +72,9 @@ kbd { font: inherit; font-size: 0.95em; color: var(--night); background: var(--i
 /* Clear of the left part of the screen, where the thumb that walks comes down. */
 .by-touch #hud #prompt { left: 43vw; right: 116px; bottom: 18px; transform: none; width: auto; max-width: none; }
 @media (orientation: portrait) { .by-touch #hud #prompt { right: 14px; bottom: 122px; } #t-wheel { right: 116px; bottom: 40px; } }
-.by-touch #prompt-key { display: none; }
+.by-touch #prompt-key, #prompt.mute #prompt-key { display: none; }
 .by-touch #hud #said { bottom: 38%; }
-#shut { position: sticky; bottom: 0; }
+#shut { position: sticky; bottom: 0; box-shadow: 0 0 0 8px var(--paper), 0 -8px 12px 10px var(--paper); }
 .by-touch #chart { width: min(56vw, 78vh); }
 @media (orientation: landscape) { .by-touch .page { grid-template-columns: auto minmax(0, 1fr); padding: 0.8rem; } .by-touch .notes { font-size: 1rem; line-height: 1.35; } .by-touch .notes p { margin-bottom: 0.6rem; } }
 @media (orientation: portrait) { .by-touch #chart { width: min(80vw, 46vh); } .by-touch .page { grid-template-columns: 1fr; gap: 0.6rem; padding: 0.8rem; } }

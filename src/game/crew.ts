@@ -70,10 +70,17 @@ const FAR_FIND = 210;
 const SITE = 95;
 /** A companion works a little slower than you do. */
 const PACE = 0.75;
+/** Seconds that a remark may wait for its turn. */
+const LATE = 6;
+/** What is said about something that happened, and can wait until other words have been read. */
+const NEWS: ReadonlySet<string> = new Set(['hello', 'hello_axe', 'done', 'boat', 'first_fish', 'fence', 'hull', 'morning', 'evening']);
+/** How near a companion walks past you. */
+const ROOM = 0.85;
 
 const LINES: Record<Who, Record<string, readonly string[]>> = {
   juno: {
     hello: ['There you are. I am Juno. The mill, the light and the lock can wait a morning: this island needs a house. I brought a rule to measure with, and an axe stands in the block by the landing.'],
+    hello_axe: ['There you are. I am Juno. You have found the axe, and I brought a rule to measure with. The mill, the light and the lock can wait a morning: this island needs a house.'],
     measure: ['Measure first. Then cut.', 'Four metres, give or take a beetle.', 'The rule says yes.', 'Straight enough. Mind your toes.', 'I measure so that we only cut once.'],
     fell: ['There she goes!', 'Stand clear!', 'Good timber, that.'],
     haul: ['I have these.', 'Logs coming through.', 'Heavier than they looked.'],
@@ -103,6 +110,7 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
   },
   tam: {
     hello: ['Morning. Tam. I can lift things.'],
+    hello_axe: ['Morning. Tam. I can lift things.'],
     measure: ['Looks about right.', 'Juno would measure this.', 'One tree, coming up.'],
     fell: ['Timber!', 'Down it goes.', 'Mind the crown.'],
     haul: ['Got them.', 'One trip. Always one trip.'],
@@ -237,13 +245,13 @@ export class Crew {
   }
 
   private say(what: string, wait = 14): void {
-    if (this.quiet > 0 && what !== 'hello' && what !== 'done') return;
+    if (this.quiet > 0 && !what.startsWith('hello') && what !== 'done') return;
     const { who, body } = this.mate;
     // Nobody hears a word from the far side of a wood.
     if (Math.hypot(body.x - this.you.body.x, body.z - this.you.body.z) > 26) return;
     if (this.clock < (this.said.get(what) ?? -Infinity)) return;
     const list = LINES[who][what]!;
-    this.tell.push({ text: `${NAMES[who]}: “${list[this.turn++ % list.length]}”` });
+    this.tell.push({ text: `${NAMES[who]}: “${list[this.turn++ % list.length]}”`, ...(NEWS.has(what) ? {} : { at: this.clock }) });
     this.said.set(what, this.clock + (list.length > 1 ? 55 : 240));
     this.quiet = wait;
   }
@@ -259,7 +267,7 @@ export class Crew {
     if (this.sailing || this.walled(b.x, b.z)) return [];
     const name = NAMES[mate.who];
     return [{
-      id: 'mate', x: b.x, y: b.y + 1.3, z: b.z, near: 2.6, faint: true, aim: 0.8,
+      id: 'mate', x: b.x, y: b.y + 1.3, z: b.z, near: 3.5, faint: true, aim: 0.93,
       label: !this.met ? `Say hello to ${name}` : this.order === 'along' ? (this.site ? `Ask ${name} to stay and work here` : `Ask ${name} to wait here`) : `Ask ${name} to come along`,
       act: () => {
         if (!this.met) return this.greet();
@@ -286,7 +294,7 @@ export class Crew {
 
   private greet(): void {
     this.met = true;
-    this.say('hello', 12);
+    this.say(this.stead.axe ? 'hello_axe' : 'hello', 12);
     this.tell.push({ text: `${NAMES[this.mate.who]} comes along and works on whatever you build. Press C to see the island through ${this.mate.who === 'juno' ? 'her' : 'his'} eyes.`, keep: true });
   }
 
@@ -419,6 +427,8 @@ export class Crew {
   step(dt: number, around: Around): void {
     this.clock += dt;
     this.quiet = Math.max(0, this.quiet - dt);
+    // Small talk about what has passed is not said at all.
+    for (let i = this.tell.length; i-- > 0;) if (this.clock - (this.tell[i]!.at ?? this.clock) > LATE) this.tell.splice(i, 1);
     const { you, mate } = this;
     this.waters = around.waters ?? null;
     if (around.seat) {
@@ -507,7 +517,7 @@ export class Crew {
   }
 
   /** How bad it would be to go this way for a couple of steps. */
-  private trouble(yaw: number): number {
+  private trouble(yaw: number, left = Infinity): number {
     const b = this.mate.body;
     let cost = 0;
     let y = b.y;
@@ -517,6 +527,8 @@ export class Crew {
       const p = this.world.push?.(x, z, h, 0.42) ?? [x, z];
       const weight = d < 1 ? 1.6 : 1;
       if (Math.hypot(p[0] - x, p[1] - z) > 0.03) cost += 2.2 * weight;
+      const you = this.you.body;
+      if (!this.way.tries && d < left && Math.hypot(you.x - x, you.z - z) < ROOM && Math.abs(you.y - h) < 1.5) cost += 1.8 * weight;
       if (h - y > 0.95) cost += 2.6 * weight;
       if (y - h > 1.1) cost += 3 * weight;
       const deep = this.world.water(x, z) - h;
@@ -583,7 +595,7 @@ export class Crew {
       if (way.round && way.since > 1.1 + 0.35 * way.tries) way.round = 0;
       let best = Infinity;
       for (const o of [0, 0.4, -0.4, 0.8, -0.8, 1.25, -1.25, 1.8, -1.8, 2.5, -2.5]) {
-        const cost = this.trouble(straight + o) + 0.75 * Math.abs(wrapAngle(o - way.round)) + 0.35 * Math.abs(o - way.bend);
+        const cost = this.trouble(straight + o, far) + 0.75 * Math.abs(wrapAngle(o - way.round)) + 0.35 * Math.abs(o - way.bend);
         if (cost >= best) continue;
         best = cost;
         this.aim = straight + o;
@@ -595,9 +607,21 @@ export class Crew {
     b.yaw = wrapAngle(b.yaw + clamp(off, -6 * dt, 6 * dt));
     // Close to a spot, short steps: nobody walks in circles round where they want to stand.
     const slow = Math.abs(off) > 1.2 ? 0.25 : far < 1.3 && Math.abs(off) > 0.35 ? 0.45 : 1;
+    const before = Math.hypot(b.x - y.x, b.z - y.z);
     b.step(dt, { forward: slow, side: 0, run: run && far > 5 && slow === 1, jump: false });
+    // She waits for you to move, but not for long: a gate has room for one.
+    if (way.since < 1 && !way.tries) this.aside(before);
     return false;
   }
+  /** Nobody walks into your face: a step that would end there slides past instead. */
+  private aside(before: number): void {
+    const { you: { body: y }, mate: { body: b } } = this;
+    const d = Math.hypot(b.x - y.x, b.z - y.z);
+    const min = Math.min(ROOM - 0.15, before);
+    if (d >= min || d < 1e-3 || Math.abs(b.y - y.y) > 1.5) return;
+    [b.x, b.z] = this.world.push?.(y.x + ((b.x - y.x) / d) * min, y.z + ((b.z - y.z) / d) * min, b.y, 0.32) ?? [b.x, b.z];
+  }
+
   private aim = 0;
   private mark = { x: 0, z: 0, yx: 0, yz: 0 };
   private chosen = 0;
@@ -752,7 +776,7 @@ export class Crew {
         return this.forget();
       }
       if (task.wait && Math.hypot(task.x - b.x, task.z - b.z) < 4) task.wait();
-      if (!this.go(task.id, task.x, task.z, task.says === 'eggs' ? 0.5 : task.says === 'milk' ? 1.25 : 0.95, dt)) return;
+      if (!this.go(task.id, task.x, task.z, task.says === 'eggs' ? 0.5 : task.says === 'milk' ? 1.5 : 0.95, dt)) return;
       if (!this.face(task.x, task.z, dt)) return;
       if (!start(task.how, task.seconds)) return;
       this.put.set(task.id, this.clock + 3);

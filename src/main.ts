@@ -138,7 +138,7 @@ async function main(): Promise<void> {
 
   const touched = byTouch();
   const keys = touched ? 'Your left thumb walks, and runs if it slides far. Your right thumb looks around. Tap the words that appear to do things.'
-    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, C changes to your companion, Tab opens your map and journal.';
+    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, F takes out your fishing rod, Q turns or changes what is in your hands, C changes to your companion, Tab opens your map and journal.';
   note.textContent = keys;
   if (save) {
     begin.textContent = 'Go on';

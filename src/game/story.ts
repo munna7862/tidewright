@@ -30,6 +30,8 @@ export interface Deed {
   last?: boolean;
   /** How nearly it has to be looked at, as a cosine. */
   aim?: number;
+  /** Only words: pressing the key would do nothing. */
+  mute?: boolean;
   /** Works for as long as the key is held. */
   hold?: boolean;
   act(dt: number): void;
@@ -38,6 +40,8 @@ export interface Deed {
 export interface Told {
   /** An answer, which waits for nobody. */
   now?: boolean;
+  /** When a companion thought of it. Small talk that has waited too long is not said. */
+  at?: number;
   /** Said once in a game, so it is never dropped. */
   keep?: boolean;
   text: string;
@@ -680,7 +684,8 @@ export function pickDeed(
     const len = Math.hypot(dx, dy, dz) || 1;
     const facing = (dx * look.x + dy * look.y + dz * look.z) / len;
     // What you look at comes first. Something right at your feet counts even if you look over it.
-    if (flat > 1.3 && facing < (d.aim ?? 0.5)) continue;
+    // Faint things always have to be looked at, or they would take the key from what you came to do.
+    if ((flat > 1.3 || d.faint) && facing < (d.aim ?? 0.5)) continue;
     const s = facing + 0.2 * (1 - flat / d.near);
     if (d.last) {
       third ??= d;

@@ -113,7 +113,7 @@ export class RodModel {
       const d = b.clone().sub(a);
       const far = d.length();
       // Never thinner than the picture can show.
-      if (far > 1e-4) out.push(stretch(a, d.divideScalar(far), far, Math.max(0.0007, a.distanceTo(eye) * 0.0006)));
+      if (far > 1e-4) out.push(stretch(a, d.divideScalar(far), far, Math.max(0.0007, a.distanceTo(eye) * 0.0014)));
       a = b;
     }
   }
@@ -259,7 +259,7 @@ function stretch(at: THREE.Vector3, d: THREE.Vector3, length: number, thick: num
 }
 
 /** A float far away is drawn larger than life, or nobody would see it go under. */
-const grown = (m: THREE.Matrix4, far: number): THREE.Matrix4 => m.scale(new THREE.Vector3(1, 1, 1).multiplyScalar(clamp(far / 6, 1, 3.2)));
+const grown = (m: THREE.Matrix4, far: number): THREE.Matrix4 => m.scale(new THREE.Vector3(1, 1, 1).multiplyScalar(clamp(far / 3, 1, 7)));
 
 /** Stands something with its y along `up` and its z towards `face`. */
 function upright(at: THREE.Vector3, up: THREE.Vector3, face: THREE.Vector3): THREE.Matrix4 {

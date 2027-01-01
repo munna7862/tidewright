@@ -73,7 +73,7 @@ export class CrewModel {
     const b = mate.body;
     const tools = [this.axe, this.hammer, this.can, this.rule, this.load];
     // Nobody looks out from inside a head.
-    if (Math.hypot(b.x - eye.x, b.z - eye.z) > 500 || Math.hypot(b.x - eye.x, b.y + 1.55 - eye.y, b.z - eye.z) < 0.45) {
+    if (Math.hypot(b.x - eye.x, b.z - eye.z) > 500 || Math.hypot(b.x - eye.x, b.y + 1.55 - eye.y, b.z - eye.z) < 0.6) {
       f.hide();
       for (const t of tools) t.put(null);
       return;

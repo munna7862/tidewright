@@ -21,8 +21,9 @@ export class Hud {
   private placeTimer = 0;
   private shown = '';
 
-  offer(label: string | null): void {
+  offer(label: string | null, mute = false): void {
     const text = label ?? '';
+    this.prompt.classList.toggle('mute', mute);
     if (text === this.shown) return;
     this.shown = text;
     this.prompt.classList.toggle('on', text !== '');
