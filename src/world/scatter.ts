@@ -204,7 +204,8 @@ export class Solids {
     this.data[id * 4 + 3] = top;
   }
 
-  add(x: number, z: number, radius: number, top: number): void {
+  /** Gives its number, for `cut`. */
+  add(x: number, z: number, radius: number, top: number): number {
     const id = this.data.length;
     this.data.push(x, z, radius, top);
     const r = radius + 0.5;
@@ -216,6 +217,7 @@ export class Solids {
         else this.cells.set(key, [id]);
       }
     }
+    return id / 4;
   }
 
   ring(ring: Ring): void {

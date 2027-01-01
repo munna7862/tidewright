@@ -30,6 +30,7 @@ void main(){ int kind=int(vMat.x+.5); float tone=vMat.y; vec3 n=normalize(vNorma
   else if(kind==11){ /* Ringed glass: every ring is a small prism, tilted a little more than the last. */ vec2 q=(u-vec2(.42,.72))*vec2(1.,.72); float r=length(q); float ring=fract(r*17.); float bull=smoothstep(.115,.105,r); vec3 px=dFdx(vPos),py=dFdy(vPos); float tilt=mix((ring-.5)*.9,r*3.,bull);
     vec3 r1=cross(py,n),r2=cross(n,px); float det=dot(px,r1); float hh=tilt*.02; vec3 g=sign(det)*(dFdx(hh)*r1+dFdy(hh)*r2); n=normalize(abs(det)*n-g*fine+n*1e-7); s.albedo=vec3(.05,.075,.075)*(.6+.8*smoothstep(.0,.12,min(ring,1.-ring))); s.rough=.05; float beam=pow(max(dot(n,v),0.),6.); s.glow=vec3(1.,.76,.42)*vMat.w*uLit*(.35+.65*smoothstep(.0,.2,min(ring,1.-ring)))*(.25+1.9*exp(-r*r*7.))*(.25+2.2*beam); }
   else { float twist=sin((u.y*90.+u.x*14.)); h=twist*.5; amount=.004; s.albedo=vec3(.36,.285,.17)*(.7+.3*twist); s.rough=.95; }
+  if(kind==12){ float c=vfbm(vPos.xz*9.+vPos.y*7.),e=vfbm(vPos.xz*31.); h=c*.6+e*.5; amount=.045; s.albedo=mix(vec3(.030,.021,.013),vec3(.105,.074,.046),c*.6+e*.4)*(.7+.6*tone); s.rough=.96; s.metal=0.; }
   s.normal=amount>0.&&fine>0.?bump(n,h,amount*fine):n; s.ao*=vMat.z*vMat.z*mix(.5,1.,smoothstep(-.02,.5,vLocal.y+step(vMat.z,.6))); if(vMat.z>.6) soak(s,uWet*.8); if(kind==6&&vMat.z<.6){ s.glow=(skyLight(vec3(0.,1.,0.))*.22+uKeyColor*.02)*vec3(1.05,1.,.86); } gIndoor=smoothstep(.7,.55,vMat.z);
   float sh=keyShade(vPos,n,gl_FragCoord.xy); o=vec4(shade(s,vPos,v,sh),1.); }`;
 

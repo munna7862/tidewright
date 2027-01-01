@@ -8,6 +8,8 @@ import { FISH, FISH_KINDS, type AnglingState } from './angling.ts';
 import { CROP_KINDS, BEDS, DISHES, emptyLarder, WATERING, type Crop, type FarmState } from './farm.ts';
 import { KINDS, PLANS, type HomeState } from './homes.ts';
 import { MOST_HOMES, type HomesteadState } from './homestead.ts';
+import { DAMP, MOST_PLANTED, type GroveState } from './grove.ts';
+import { TREE_KINDS } from './woods.ts';
 import { newMill, type MillState } from './mill.ts';
 
 /** Everything that is remembered between visits. */
@@ -74,6 +76,17 @@ function readFarm(v: unknown): FarmState {
   };
 }
 
+function readGrove(v: unknown): GroveState {
+  const g = record(v);
+  const s = record(g.seedlings);
+  return {
+    seedlings: Object.fromEntries(TREE_KINDS.map((k) => [k, Math.floor(number(s[k], 0, 9999, 0))])) as GroveState['seedlings'],
+    trees: array(g.trees, MOST_PLANTED).map(record)
+      .map((t) => ({ kind: TREE_KINDS.find((k) => k === t.kind)!, x: number(t.x, -HALF, HALF, NaN), z: number(t.z, -HALF, HALF, NaN), grown: number(t.grown, 0, 1, 0), wet: number(t.wet, 0, DAMP, 0) }))
+      .filter((t) => t.kind && !Number.isNaN(t.x + t.z)),
+  };
+}
+
 function readAngling(v: unknown): AnglingState {
   const a = record(v);
   const caught = record(a.caught);
@@ -96,8 +109,9 @@ function readHomestead(v: unknown): HomesteadState {
     .filter((e): e is [number, number] => Array.isArray(e) && Number.isInteger(e[0]) && Number.isFinite(e[1]))
     .map((e) => [e[0], e[1]]);
   const piles = array(w.piles, 9000).map(record)
-    .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), turn: number(p.turn, -10, 10, 0), logs: Math.floor(number(p.logs, 1, 9, 0)) }))
-    .filter((p) => p.logs > 0 && !Number.isNaN(p.x + p.z));
+    .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), turn: number(p.turn, -10, 10, 0), logs: Math.floor(number(p.logs, 1, 9, 0)), shoots: TREE_KINDS.find((k) => k === p.shoots) }))
+    .filter((p) => p.logs > 0 && !Number.isNaN(p.x + p.z))
+    .map(({ shoots, ...p }) => (shoots ? { ...p, shoots } : p));
   const lots = (list: unknown, most: number): HomeState[] => array(list, most).map(record)
     .map((p) => ({ kind: KINDS.find((k) => k === p.kind) ?? 'house', x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), y: number(p.y, 0, 500, NaN), turn: number(p.turn, -100, 100, 0), built: Math.floor(number(p.built, 0, 99, 0)) }))
     .filter((p) => !Number.isNaN(p.x + p.z + p.y))
@@ -106,7 +120,7 @@ function readHomestead(v: unknown): HomesteadState {
   const works = lots(h.works, 60).filter((p) => p.kind);
   return {
     homes, works, farm: readFarm(h.farm), angling: readAngling(h.angling), told: array(h.told, 40).filter((t): t is string => typeof t === 'string' && t.length < 40), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope) },
-    woods: { felled: marks(w.felled), bare: marks(w.bare), piles },
+    woods: { felled: marks(w.felled), bare: marks(w.bare), piles }, grove: readGrove(h.grove),
   };
 }
 

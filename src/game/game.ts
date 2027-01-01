@@ -459,6 +459,7 @@ export class Game {
     const eye = this.engine.camera.position;
     const look = new THREE.Vector3(0, 0, -1).applyQuaternion(this.engine.camera.quaternion);
     if (this.homestead.pegging) return this.homestead.pegDeed;
+    if (this.homestead.planting) return this.homestead.seedDeed;
     const { x, z } = this.player;
     if (rod.busy) return rod.deed(this.angler, this.pools());
     const here = pickDeed([...this.story.deeds(), ...this.homestead.deeds(x, z), ...(this.sinceWork < 1.2 ? [] : this.crew.deeds())], eye, look, (x, z) => this.ground.height(x, z), this.grip);
@@ -522,17 +523,26 @@ export class Game {
     if (input.took('KeyB') && !story.boat.state.aboard && up) homestead.peg();
     if (input.took('KeyF') && !homestead.pegging && up) {
       if (this.player.swimming) homestead.angling.tell.push({ text: 'Not while you swim. Find somewhere to stand.' });
-      else homestead.angling.toggle();
+      else {
+        homestead.planting = null;
+        homestead.angling.toggle();
+      }
+      this.sound?.knock();
+    }
+    if (input.took('KeyT') && !story.boat.state.aboard && !this.player.swimming && up) {
+      homestead.seed();
       this.sound?.knock();
     }
     if (input.took('KeyC')) this.trade();
     if (story.boat.state.aboard) homestead.pegging = null;
+    if (story.boat.state.aboard || this.player.swimming) homestead.planting = null;
     if (input.took('KeyQ') && up) {
       if (homestead.pegging) homestead.pegging.spin += Math.PI / 8;
       else if (this.turning) this.turning();
       else story.hand++;
     }
     homestead.aimPegs(this.player.x, this.player.z, this.player.yaw);
+    homestead.aimSeedling(this.player.x, this.player.z, this.player.yaw);
     this.sleep(dt);
     this.sinceWork += dt;
     if (!input.held('KeyE')) this.grip = this.press = null;
@@ -574,7 +584,7 @@ export class Game {
   private trade(): void {
     const { crew, player: p } = this;
     if (!crew.met || this.story.boat.state.aboard || this.homestead.wake !== null) return;
-    this.homestead.pegging = null;
+    this.homestead.pegging = this.homestead.planting = null;
     this.homestead.angling.away();
     this.flight = { x: p.x, y: p.eye, z: p.z, yaw: p.yaw, pitch: p.pitch, t: 0 };
     crew.swap();

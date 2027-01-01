@@ -253,6 +253,8 @@ function weld(g: THREE.BufferGeometry): THREE.BufferGeometry {
 
 interface Kind {
   field: Field;
+  /** Those that somebody planted. */
+  sown: Field;
   near: Crowd;
   middle: Crowd;
   far: Crowd;
@@ -260,6 +262,9 @@ interface Kind {
   /** Shadow casters, one set for each shadow map: every leaf, few leaves, a picture. */
   shade: [Crowd, Crowd, Crowd];
 }
+
+/** How many of one kind can be planted, besides the one in your hands. */
+const SOWN = 210;
 
 /** All the trees, bushes and boulders. */
 export class Forest {
@@ -303,9 +308,9 @@ export class Forest {
         name: `${name} far shadow`, vertex: CARD_SHADE_VERTEX, fragment: CARD_SHADE_FRAGMENT, params: { side: THREE.DoubleSide },
         uniforms: { ...cards.uniforms, uRow: { value: i }, uBox: { value: cards.boxes[i]! } },
       });
-      const total = scatter.plants[name].length / STRIDE;
+      const total = scatter.plants[name].length / STRIDE + SOWN;
       const kind: Kind = {
-        field: new Field(scatter.plants[name]),
+        field: new Field(scatter.plants[name]), sown: new Field(new Float32Array(0)),
         near: new Crowd(shape.near, tree, total),
         middle: new Crowd(shape.far, tree, total),
         far: new Crowd(quad(), card, total),
@@ -371,6 +376,18 @@ export class Forest {
   stand(kind: Species, x: number, z: number, how: { tip: number; towards: number } | boolean): void {
     const k = this.kinds[SPECIES.indexOf(kind)]!;
     this.set(kind, k.field, x, z, how === false ? 0 : null, typeof how === 'object' ? Forest.lean(how) : null);
+  }
+
+  /** Shows these planted trees of one kind, and no others. */
+  sow(kind: Species, trees: readonly { x: number; y: number; z: number; size: number; tip?: { tip: number; towards: number } }[]): void {
+    const list = new Float32Array(trees.length * STRIDE);
+    trees.forEach((t, i) => {
+      const [lx, lz] = t.tip ? Forest.lean(t.tip) : [0, 0];
+      // Every tree keeps its own turn and tint while it grows.
+      const own = Math.abs(Math.sin(t.x * 12.9 + t.z * 78.2) * 43.7);
+      list.set([t.x, t.y - 0.06 * t.size, t.z, t.size, own * 6.28, own % 1, lx, lz], i * STRIDE);
+    });
+    this.kinds[SPECIES.indexOf(kind)]!.sown = new Field(list);
   }
 
   /** Takes gorse and small stones off some ground, and puts back what was taken off before. */
@@ -460,8 +477,13 @@ export class Forest {
       const a = small ? close * 0.7 : close;
       const b = small ? mid * 0.6 : mid;
       k.near.count = k.middle.count = k.far.count = 0;
-      k.field.each(eye, small ? 700 : 5000, this.frustum, k.height, (at, d) =>
-        (d < a ? k.near : d < b ? k.middle : k.far).add(k.field.list, at));
+      for (const f of [k.sown, k.field]) {
+        f.each(eye, small ? 700 : 5000, this.frustum, k.height, (at, d) => {
+          // What is small looks as far away as something larger behind it.
+          const far = f === k.sown ? d / Math.max(0.2, f.list[at + 3]!) : d;
+          (far < a ? k.near : far < b ? k.middle : k.far).add(f.list, at);
+        });
+      }
       k.near.send();
       k.middle.send();
       k.far.send();
@@ -490,8 +512,7 @@ export class Forest {
       for (const s of k.shade) s.count = 0;
       if (SPECIES[i] !== 'gorse' || cascade < 2) {
         const [fine, rough, card] = k.shade;
-        k.field.casters(ball, k.height, (at, d) =>
-          (cascade === 2 ? card : cascade === 0 && d < 32 ? fine : rough).add(k.field.list, at));
+        for (const f of [k.sown, k.field]) f.casters(ball, k.height, (at, d) => (cascade === 2 ? card : cascade === 0 && d < 32 ? fine : rough).add(f.list, at));
       }
       for (const s of k.shade) s.send();
     });

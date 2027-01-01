@@ -42,6 +42,8 @@ A small sailing boat lies at the landing stage in the bay. Look at her and press
 
 An axe stands in a chopping block on the beach. With it you can fell any oak, pine or birch: look at the trunk and hold E, then pick up the logs. Vines with yellow flowers climb many of the trees. Pull them down, and twist them into rope at the post by the block. Trees and vines grow back in a day or two, while you are away or asleep.
 
+Every tree you fell leaves two seedlings, which come up with its logs. Press T to take them out, look where the tree should stand and hold E to plant it; Q changes the kind. A young tree that is watered once a day is ready to fell after a day and a half on the island, which is about 36 minutes. Left dry it takes twice as long, and rain waters it. Until it is grown you can dig it up and plant it somewhere else. Whoever comes along with you plants one beside each of yours, and waters those that go dry.
+
 Press B to peg out a house on level ground; Q turns it and E sets the pegs. Until the first piece stands, B can take them up again. It goes up in fourteen pieces, from the ground beams to the bed and hearth, and takes 36 logs and 7 ropes. Stand near it and hold E to put up the next piece. In a finished house you can sleep through a night or a storm. When it is done you can build another somewhere else.
 
 The bed is wide enough for two. When you lie down, whoever comes along with you, or waits in the same house, does too: you see the two of them asleep for a moment, and then it is morning. E hurries it on.

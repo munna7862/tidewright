@@ -2,13 +2,15 @@ import * as THREE from 'three';
 import { makeRng } from '../core/noise.ts';
 import { BLOCK } from '../world/layout.ts';
 import type { Homestead } from '../game/homestead.ts';
-import { Woods, type Pile, type Tree } from '../game/woods.ts';
+import { stature, type Planted } from '../game/grove.ts';
+import { TREE_KINDS, Woods, type Pile, type Tree } from '../game/woods.ts';
 import type { Ground } from '../world/terrain.ts';
 import { Copies, Part } from './craft.ts';
 import type { Forest } from './forest.ts';
 import { Kit, type Finish } from './kit.ts';
 
 const DARK: Finish = { stuff: 'wood', tone: 0.32 };
+const EARTH: Finish = { stuff: 'earth' };
 const CUT: Finish = { stuff: 'wood', tone: 1 };
 
 /** A log lying along x, with pale ends. */
@@ -27,6 +29,20 @@ function stump(): Kit {
   // The cut slopes a little, as axes leave it.
   k.turn('z', 0.1, () => k.lathe([[0.4, 0.52], [0.2, 0.56], [0.001, 0.53]], 11, CUT));
   for (let i = 0; i < 4; i++) k.turn('y', i * 1.6 + 0.4, () => k.beam([0.3, 0.12, 0], [0.86, -0.12, 0.1], 0.17, 0.15, DARK));
+  return k;
+}
+
+/** Earth drawn up round a young tree. */
+function mound(): Kit {
+  const k = new Kit();
+  const rng = makeRng(5);
+  k.lathe([[0.5, -0.1], [0.38, 0.01], [0.27, 0.06], [0.14, 0.1], [0.001, 0.09]], 15, EARTH);
+  for (let i = 0; i < 16; i++) {
+    const a = i * 0.7 + rng() * 0.3;
+    const r = 0.16 + rng() * 0.28;
+    const s = 0.02 + rng() * 0.03;
+    k.move(Math.cos(a) * r, 0.085 - r * 0.17, Math.sin(a) * r, () => k.lathe([[0.001, -s], [s * 1.3, 0], [s * 0.8, s * 0.8], [0.001, s]], 5, EARTH));
+  }
   return k;
 }
 
@@ -69,7 +85,11 @@ export class WoodsModel {
   readonly group = new THREE.Group();
   readonly shadows = new THREE.Group();
   private readonly stumps = new Copies(stump(), 'stumps', 400);
+  private readonly mounds = new Copies(mound(), 'mounds', 210);
   private readonly heaps = new Copies(heap(), 'logs', 80);
+  private sownAt = -1;
+  private since = 0;
+  private held = '';
   private readonly inBlock: Part;
   private readonly inHand: Part;
   private readonly ground: Ground;
@@ -105,7 +125,7 @@ export class WoodsModel {
     this.inBlock.put(new THREE.Matrix4().makeTranslation(BLOCK.x, y + 0.5, BLOCK.z)
       .multiply(new THREE.Matrix4().makeRotationY(-0.5)).multiply(new THREE.Matrix4().makeRotationZ(-2.25))
       .multiply(new THREE.Matrix4().makeScale(1.12, 1.12, 1.12)).multiply(new THREE.Matrix4().makeTranslation(-0.165, -0.72, 0)));
-    this.group.add(this.stumps.mesh, this.heaps.mesh, place.mesh, this.inBlock.mesh, this.inHand.mesh);
+    this.group.add(this.mounds.mesh, this.stumps.mesh, this.heaps.mesh, place.mesh, this.inBlock.mesh, this.inHand.mesh);
     this.shadows.add(this.stumps.shadow, this.heaps.shadow, place.shadow, this.inBlock.shadow);
   }
 
@@ -129,7 +149,32 @@ export class WoodsModel {
       this.eye.copy(camera.position);
       this.gather(woods);
     }
+    this.nursery(dt, home);
     this.hold(dt, home, camera);
+  }
+
+  /** Planted trees, and the seedling that would go in where you look. */
+  private nursery(dt: number, home: Homestead): void {
+    const { grove, woods, planting: p } = home;
+    const held = p && p.why === null ? `${p.kind} ${p.x.toFixed(2)} ${p.z.toFixed(2)}` : '';
+    const falling = new Map(woods.falling.filter((f) => f.tree.planted).map((f) => [f.tree.id, f]));
+    this.since += dt;
+    // They grow too slowly to look at more often.
+    if (this.sownAt === grove.changes && this.held === held && !falling.size && this.since < 3) return;
+    [this.sownAt, this.held, this.since] = [grove.changes, held, 0];
+    const up = grove.trees.filter((t) => t.grown < 1 || (woods.trees.has(t.id) && (falling.has(t.id) || !woods.felled.has(t.id))));
+    const shown = (t: Planted): { x: number; y: number; z: number; size: number; tip?: { tip: number; towards: number } } => {
+      const f = falling.get(t.id);
+      return { x: t.x, y: t.y, z: t.z, size: t.size * stature(t.grown), ...(f && { tip: { tip: Woods.lean(f), towards: f.angle } }) };
+    };
+    const y = held ? this.ground.height(p!.x, p!.z) : 0;
+    for (const kind of TREE_KINDS) {
+      const list = up.filter((t) => t.kind === kind).map(shown);
+      if (held && p!.kind === kind) list.push({ x: p!.x, y: y + 0.12, z: p!.z, size: stature(0) });
+      this.forest.sow(kind, list);
+    }
+    // The earth settles while the tree grows.
+    this.mounds.place(up.filter((t) => t.grown < 0.6).map((t) => new THREE.Matrix4().makeRotationY(t.x).scale(new THREE.Vector3(1, 1 - t.grown, 1)).setPosition(t.x, t.y, t.z)));
   }
 
   /** What each tree looked like when it was last drawn: standing, and with a vine. */
@@ -151,7 +196,7 @@ export class WoodsModel {
     const near = <T extends { x: number; z: number }>(list: Iterable<T>, room: number): T[] =>
       [...list].map((t) => ({ t, d: Math.hypot(t.x - this.eye.x, t.z - this.eye.z) }))
         .filter((e) => e.d < 220).sort((a, b) => a.d - b.d).slice(0, room).map((e) => e.t);
-    const down = [...woods.felled.keys()].map((id) => woods.trees.get(id)!).filter((t) => !woods.covered(t.x, t.z));
+    const down = [...woods.felled.keys()].map((id) => woods.trees.get(id)!).filter((t) => !t.planted && !woods.covered(t.x, t.z));
     this.stumps.place(near(down, 400).map((t) => {
       const s = t.size * (t.kind === 'oak' ? 1.12 : t.kind === 'pine' ? 0.68 : 0.46);
       return new THREE.Matrix4().makeRotationY(t.x).scale(new THREE.Vector3(s, 0.75 + s * 0.3, s)).setPosition(t.x, t.y + 0.08, t.z);
