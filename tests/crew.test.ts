@@ -585,3 +585,23 @@ test('the cow does not walk into people who stand still', () => {
   }
   assert.ok(moved < 1, `she moved you ${moved.toFixed(1)} m`);
 });
+
+test('she goes to bed when you do, unless she waits somewhere else', () => {
+  const homes = plot(70, 622, 0.35, DONE);
+  const home = homes[0]!;
+  const at = outward(home, -0.7, 0.6);
+  const isle = new Isle(at.x, at.z, { ...newHomestead(), homes });
+  const { crew } = isle;
+  const h = isle.stead.homes[0]!;
+  assert.ok(crew.retires(h));
+  crew.order = 'stay';
+  crew.mate.body.put(h.x + 30, height(h.x + 30, h.z), h.z);
+  assert.ok(!crew.retires(h));
+  // Asked to wait in the house, she still does not sit up all night.
+  const stool = outward(h, 1.2, 0.75);
+  crew.mate.body.put(stool.x, h.y, stool.z);
+  assert.ok(crew.retires(h));
+  crew.met = false;
+  assert.ok(!crew.retires(h));
+  assert.ok(!crew.retires(null));
+});

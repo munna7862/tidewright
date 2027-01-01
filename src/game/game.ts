@@ -23,7 +23,8 @@ import { freshWaterAt } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
 import type { Cry } from './farm.ts';
 import type { Noise } from './woods.ts';
-import { roofed, within } from './homes.ts';
+import { HOUSE, outward, roofed, within, type HomeState } from './homes.ts';
+import { Nap } from './nap.ts';
 import type { Angler, Noise as Plash, Pools } from './angling.ts';
 import { blockSolids, Homestead } from './homestead.ts';
 import { Flock } from './flock.ts';
@@ -32,7 +33,7 @@ import type { Waters } from './boat.ts';
 import { aboard, ADRIFT, canalWater, lockSolids, walkAlong } from './lock.ts';
 import { lightSolids } from './light.ts';
 import { goRound, millSolids } from './mill.ts';
-import { Crew, newCrew } from './crew.ts';
+import { Crew, newCrew, type Who } from './crew.ts';
 import { EYE, type Footing, type Player } from './player.ts';
 import { Pacer, type Quality } from './quality.ts';
 import { storeSave, type Save } from './save.ts';
@@ -77,8 +78,10 @@ export class Game {
   private flight: { x: number; y: number; z: number; yaw: number; pitch: number; t: number } | null = null;
   /** The hour has leapt: the sky is painted whole for one frame, or clouds from before would hang in it for a second. */
   private jumped = false;
-  /** Seconds into a sleep. */
-  private nap: number | null = null;
+  /** You are asleep, or nearly. */
+  private nap: Nap | null = null;
+  /** Who lies in which bed, while the picture shows it. */
+  private abed: { home: HomeState; who: readonly Who[] } | null = null;
   readonly millModel: MillModel;
   readonly lightModel: LightModel;
   readonly lockModel: LockModel;
@@ -259,10 +262,10 @@ export class Game {
     const wind = G.uWind.value;
     const [dx, dy] = this.input.takeTurn();
     if (!this.paused) {
-      this.player.look(dx, dy);
+      if (!this.nap) this.player.look(dx, dy);
       if (this.story.boat.state.aboard) this.sail(dt);
       this.drift(dt);
-      if (!this.story.boat.state.aboard) {
+      if (!this.story.boat.state.aboard && !this.nap) {
         this.player.pace = this.hours < this.homestead.farm.fed ? 1.18 : 1;
         this.player.step(dt, this.input.steer());
       }
@@ -297,7 +300,7 @@ export class Game {
       }
       this.meddle(dt);
       const { boat } = this.story;
-      this.crew.step(dt, { hours: this.hours, water: (x, z) => this.waterAt(x, z), seat: boat.state.aboard ? boat.bench() : null, waters: this.casting });
+      if (!this.nap) this.crew.step(dt, { hours: this.hours, water: (x, z) => this.waterAt(x, z), seat: boat.state.aboard ? boat.bench() : null, waters: this.casting });
       this.angle(dt);
       this.homestead.step(dt, this.hours, [this.player, this.crew.mate.body], { rain: this.mood.air.rain, night: G.uNight.value });
       for (const n of this.homestead.launched.splice(0)) {
@@ -315,7 +318,8 @@ export class Game {
     this.farmModel.update(dt, this.homestead, this.engine.camera);
     this.fleet();
     const { boat, boats } = this.story;
-    this.crewModel.update(dt, this.crew, this.engine.camera.position, this.crew.sailing ? { pose: this.boatModels[boats.indexOf(boat)]!.pose, bench: boat.make.bench } : null);
+    if (this.abed) this.crewModel.sleep(dt, this.abed);
+    else this.crewModel.update(dt, this.crew, this.engine.camera.position, this.crew.sailing ? { pose: this.boatModels[boats.indexOf(boat)]!.pose, bench: boat.make.bench } : null);
     this.rodModel.update(dt, this.homestead.angling, this.engine.camera, this.crew, this.crewModel);
     this.lockModel.update(this.story.lock, this.story.found, this.time);
     this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);
@@ -514,7 +518,7 @@ export class Game {
     const { story, input } = this;
     const { homestead } = this;
     if (input.took('KeyB') && !story.boat.state.aboard) homestead.peg();
-    if (input.took('KeyF') && !homestead.pegging && this.nap === null) {
+    if (input.took('KeyF') && !homestead.pegging && !this.nap) {
       if (this.player.swimming) homestead.angling.tell.push({ text: 'Not while you swim. Find somewhere to stand.' });
       else homestead.angling.toggle();
       this.sound?.knock();
@@ -530,7 +534,7 @@ export class Game {
     this.sleep(dt);
     this.sinceWork += dt;
     if (!input.held('KeyE')) this.grip = this.press = null;
-    const deed = this.nap === null ? this.reach() : null;
+    const deed = !this.nap ? this.reach() : null;
     if (deed?.id !== this.grip) this.grip = null;
     this.watcher?.offer(deed?.label ?? null, deed?.mute);
     this.turning = deed?.turn ?? null;
@@ -567,7 +571,7 @@ export class Game {
   /** You become the other one. */
   private trade(): void {
     const { crew, player: p } = this;
-    if (!crew.met || this.story.boat.state.aboard || this.nap !== null) return;
+    if (!crew.met || this.story.boat.state.aboard || this.nap) return;
     this.homestead.pegging = null;
     this.homestead.angling.away();
     this.flight = { x: p.x, y: p.eye, z: p.z, yaw: p.yaw, pitch: p.pitch, t: 0 };
@@ -582,23 +586,28 @@ export class Game {
   private sleep(dt: number): void {
     const { homestead } = this;
     if (homestead.wake === null) return;
-    if (this.nap === null) this.watcher?.blink(true);
-    const before = this.nap ?? 0;
-    this.nap = before + dt;
-    if (before < 1.3 && this.nap >= 1.3) {
+    const home = this.crew.home();
+    if (!this.nap) {
+      this.nap = new Nap();
+      homestead.angling.away();
+    }
+    const { nap } = this;
+    if (this.input.took('KeyE') || this.input.took('Space')) nap.hurry();
+    const leap = nap.step(dt);
+    this.abed = nap.scene && home ? { home, who: this.crew.retires(home) ? [this.crew.you.who, this.crew.mate.who] : [this.crew.you.who] } : null;
+    this.watcher?.blink(nap.shut);
+    if (leap) {
       this.hours = Math.max(this.hours, homestead.wake);
       this.mood = new Mood(this.hours);
       // The clouds of the new hour, before the sky is painted.
       this.weather(0);
       this.jumped = true;
-      this.crew.wake(this.crew.home(), this.hours % 24 < 12);
+      this.crew.wake(home, this.hours % 24 < 12);
       const bed = homestead.homes.find((h) => within(h, this.player.x, this.player.z));
       if (bed) homestead.farm.slept(bed);
       this.store();
     }
-    if (this.nap < 1.9) return;
-    this.nap = homestead.wake = null;
-    this.watcher?.blink(false);
+    if (nap.over) this.nap = homestead.wake = null;
   }
 
   private listen(dt: number): void {
@@ -642,6 +651,12 @@ export class Game {
   private light(): void {
     this.engine.lamp(0, MILL.x + LANTERN.x, MILL.y + LANTERN.y, MILL.z + LANTERN.z, 9, 9);
     this.lightModel.lamps(this.engine, this.story.light, this.engine.camera.position);
+    if (this.abed) {
+      // A candle by the bed, in place of the mill's lantern, which nobody can see from here.
+      const { home } = this.abed;
+      const at = outward(home, HOUSE.bed.x + HOUSE.bed.w + 0.5, HOUSE.bed.z - 0.1);
+      this.engine.lamp(0, at.x, home.y + 1.7, at.z, 7, 2.2);
+    }
   }
 
   placeCamera(): void {
@@ -659,6 +674,14 @@ export class Game {
     const nod = lean * (boat.pitch * Math.cos(facing) + boat.roll * Math.sin(facing));
     const tilt = lean * (boat.pitch * Math.sin(facing) - boat.roll * Math.cos(facing));
     cam.rotation.set(p.pitch + nod, p.yaw, Math.sin(beat) * 0.0022 * sway + tilt, 'YXZ');
+    if (this.abed) {
+      // From beside the fire.
+      const { home } = this.abed;
+      const at = outward(home, HOUSE.bed.x + 1.5, HOUSE.bed.z + 0.35);
+      const to = outward(home, HOUSE.bed.x + 0.1, HOUSE.bed.z - 0.55);
+      cam.position.set(at.x, home.y + 2.05, at.z);
+      cam.lookAt(to.x, home.y + 0.6, to.z);
+    }
     const from = this.flight;
     if (from) {
       const k = smoothstep(0, 1, from.t);

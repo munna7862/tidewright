@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DONE, HAS, HOUSE, homeSolids, outward, PIECES, survey, TOIL, type HomeState, type Plot } from '../src/game/homes.ts';
+import { DONE, HAS, HOUSE, homeSolids, inward, outward, PIECES, survey, TOIL, type HomeState, type Plot } from '../src/game/homes.ts';
 import { Homestead, newHomestead, type HomesteadState } from '../src/game/homestead.ts';
 import { Player } from '../src/game/player.ts';
 import { readSave } from '../src/game/save.ts';
@@ -268,4 +268,25 @@ test('the rope post and the axe are on offer from a few steps away', () => {
       assert.equal(pickDeed(home.deeds(from.x, from.z), eye, { x: d[0] / n, y: d[1] / n, z: d[2] / n }, height)?.id, id, `${id} from ${far} m`);
     }
   }
+});
+
+test('the bed is wide enough for two, and whoever slept beside the old one still has room to stand', () => {
+  const { bed, door } = HOUSE;
+  assert.ok(bed.w * 2 >= 1.5 && bed.d * 2 >= 2);
+  const { home, walk } = stand(DONE);
+  // Nobody is left standing in it, and the way from the door to the fire stays open.
+  for (let x = -3; x < -1; x += 0.2) for (let z = -2.2; z < 0.2; z += 0.2) {
+    const to = outward(home, x, z);
+    const p = walk(to.x, to.z, home.y);
+    for (let i = 0; i < 5; i++) p.step(1 / 30, still);
+    const at = inward(home, p.x, p.z);
+    assert.ok(Math.abs(at.x) < HOUSE.w && Math.abs(at.z) < HOUSE.d, `out of the house from ${x.toFixed(1)}, ${z.toFixed(1)}`);
+    const clear = Math.hypot(Math.max(0, at.x - bed.x - bed.w), Math.max(0, at.z - bed.z - bed.d));
+    assert.ok(clear > 0.3, `in the bed at ${at.x.toFixed(2)}, ${at.z.toFixed(2)}`);
+  }
+  const from = outward(home, door.x, 1.9);
+  const p = walk(from.x, from.z, home.y);
+  go(p, home, 1.2, -0.3, 5);
+  const at = inward(home, p.x, p.z);
+  assert.ok(Math.hypot(at.x - 1.2, at.z + 0.3) < 0.6);
 });

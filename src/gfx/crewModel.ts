@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import type { Make } from '../game/boat.ts';
 import type { Crew, Person, Who } from '../game/crew.ts';
-import { HOUSE } from '../game/homes.ts';
+import { HOUSE, type HomeState } from '../game/homes.ts';
 import { Part } from './craft.ts';
+import { quilt, SIDE } from './quilt.ts';
 import { Figure, IDLE, type Doing } from './figure.ts';
 import { Kit, type Finish } from './kit.ts';
 import { can } from './farmModel.ts';
 import { axe, log } from './woodsModel.ts';
+
+/** How long each of them is, lying down. */
+const LYING: Record<Who, number> = { juno: 1.7, tam: 1.79 };
 
 const WOOD: Finish = { stuff: 'wood', tone: 0.85 };
 
@@ -41,6 +45,8 @@ export class CrewModel {
   private readonly can: Part;
   private readonly rule: Part;
   private readonly load = new Part(load(), 'logs on the shoulder');
+  /** The blanket over one sleeper, and over two. */
+  private readonly quilts = [new Part(quilt([1]), 'blanket over one', { twoSided: true }), new Part(quilt([1, -1]), 'blanket over two', { twoSided: true })] as const;
   private speed = 0;
 
   constructor() {
@@ -53,7 +59,7 @@ export class CrewModel {
     this.hammer = part(hammer, 'hammer');
     this.can = part(can, 'the other can');
     this.rule = part(rule, 'folding rule');
-    for (const p of [this.axe, this.hammer, this.can, this.rule, this.load]) {
+    for (const p of [this.axe, this.hammer, this.can, this.rule, this.load, ...this.quilts]) {
       p.put(null);
       this.group.add(p.mesh);
       this.shadows.add(p.shadow);
@@ -65,8 +71,24 @@ export class CrewModel {
     }
   }
 
+  /** Whoever sleeps lies on the back under the blanket, head to the wall, the first of them next to the room. */
+  sleep(dt: number, { home, who }: { home: HomeState; who: readonly Who[] }): void {
+    for (const p of [this.axe, this.hammer, this.can, this.rule, this.load]) p.put(null);
+    const house = new THREE.Matrix4().makeRotationY(home.turn).setPosition(home.x, home.y, home.z);
+    const { bed } = HOUSE;
+    for (const f of Object.values(this.figures)) f.hide();
+    who.forEach((name, i) => {
+      const root = house.clone()
+        .multiply(new THREE.Matrix4().makeTranslation(bed.x + (i ? -1 : 1) * SIDE, bed.tall + 0.115, bed.z - bed.d + 0.1 + LYING[name]))
+        .multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2));
+      this.figures[name].stand(dt, 0, 0, 0, Math.PI, { ...IDLE, asleep: true, look: [i ? -0.22 : 0.3, 0] }, root);
+    });
+    this.quilts.forEach((q, i) => q.put(i === who.length - 1 ? house : null));
+  }
+
   /** `boat` is where the boat lies, if the two of you sail. */
   update(dt: number, crew: Crew, eye: THREE.Vector3, boat: { pose: THREE.Matrix4; bench: Make['bench'] } | null): void {
+    for (const q of this.quilts) q.put(null);
     const { mate, you } = crew;
     this.figures[you.who].hide();
     const f = this.figures[mate.who];
