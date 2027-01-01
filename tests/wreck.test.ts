@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { newHomestead, blockSolids, Homestead, type HomesteadState } from '../src/game/homestead.ts';
 import { DAY_SECONDS, heavens } from '../src/game/clock.ts';
 import { GUESTS, Guests, newGuests, type GuestState } from '../src/game/guests.ts';
-import { DONE, HAS, inward, outward, survey, wanted, within, type HomeState } from '../src/game/homes.ts';
+import { Minds } from '../src/game/minds.ts';
+import { DONE, HAS, inward, outward, plan, survey, wanted, within, type HomeState } from '../src/game/homes.ts';
 import { Player, type Footing } from '../src/game/player.ts';
 import { pickDeed, type Deed } from '../src/game/story.ts';
 import { readSave } from '../src/game/save.ts';
@@ -274,4 +275,69 @@ test('whoever forgets the wreck is told about it once more, and plainer', () => 
   assert.equal(said.length, 2);
   assert.match(said[1]!, /broken ship/);
   assert.match(s.wreck.aim!, /help/);
+});
+
+/** A house with a garden and a hen yard, and three in it who plan their days. */
+function settled(h: HomeState, hours: number): { s: Shore; minds: Minds; back: string[] } {
+  const garden = [[9, 2], [-9, 2], [0, -9], [10, -4]].map(([x, z]) => ({ kind: 'garden' as const, ...outward(h, x!, z!), turn: h.turn, built: 99, y: 0 })).map((g) => ({ ...g, y: height(g.x, g.z), built: plan(g).pieces.length }))[0]!;
+  const s = new Shore({ homes: [h], works: [garden] }, { ...newWreck(), spar: 1 }, { how: 'home', x: h.x, z: h.z, day: 99 }, ...(({ x, z }) => [x, z] as const)(outward(h, 3, 13)));
+  s.hours = hours;
+  const back: string[] = [];
+  const minds: Minds = new Minds({
+    get hours() { return s.hours; }, rain: 0, storm: false, night: 0, facts: () => [], beside: () => [], known: () => [...GUESTS], has: () => 0, gain: () => {}, advice: () => null, here: () => [], requests: () => [], work: () => null,
+  }, { memories: [], lost: [], friends: {} });
+  minds.needs = () => s.guests.needs;
+  s.guests.minds = minds;
+  const tick = s.tick.bind(s);
+  s.tick = (...a) => {
+    const r = tick(...a);
+    back.push(...minds.tell.splice(0).map((t) => t.text));
+    return r;
+  };
+  return { s, minds, back };
+}
+
+test('they live the days that they plan, and are in bed at night', () => {
+  let walks = 0;
+  for (const [n, spot] of [HOUSES[0], HOUSES[3]].entries()) {
+    const h = house(spot);
+    const { s, minds, back } = settled(h, 31.2 + n * 24);
+    const there: Record<string, number> = {};
+    const all: Record<string, number> = {};
+    for (let t = 0; t < 1440 * (14.7 / 24); t += DT) {
+      s.tick();
+      if (Math.round(t / DT) % 30) continue;
+      for (const g of s.guests.people) {
+        const { do: what } = minds.slot(g.who);
+        all[what] = (all[what] ?? 0) + 1;
+        const still = Math.hypot(g.body.vx, g.body.vz) < 0.3;
+        if (what === 'trip' ? g.away !== null : still) there[what] = (there[what] ?? 0) + 1;
+      }
+    }
+    for (const k of Object.keys(all)) assert.ok(there[k]! / all[k]! > 0.5, `${k} at ${spot.join(' ')}: ${there[k]} of ${all[k]}`);
+    walks += back.filter((t) => t.includes('back from a walk')).length;
+    s.hours = Math.floor(s.hours / 24) * 24 + 20.95;
+    s.wait(150);
+    assert.ok(s.guests.people.every((g) => g.bed !== null), `in bed at ${spot.join(' ')}`);
+    assert.ok(!s.guests.people.some((g) => g.away));
+  }
+  assert.ok(walks > 0, 'somebody has been for a walk and come back');
+});
+
+test('one of them comes out with you and goes home again', () => {
+  const h = house(HOUSES[0]);
+  const { s } = settled(h, 33);
+  s.wait(3);
+  s.guests.requests('lyra')[0]!.act();
+  assert.equal(s.guests.state.out, 'lyra');
+  const lyra = s.guests.people[2]!.body;
+  s.walk(150, 590);
+  s.wait(20);
+  assert.ok(Math.hypot(lyra.x - s.you.x, lyra.z - s.you.z) < 9, `${Math.hypot(lyra.x - s.you.x, lyra.z - s.you.z)}`);
+  assert.ok(Math.hypot(s.guests.people[0]!.body.x - h.x, s.guests.people[0]!.body.z - h.z) < 115, 'the others stay');
+  const yard = outward(h, 2, 12);
+  s.walk(yard.x, yard.z, 1);
+  s.wait(2);
+  assert.equal(s.guests.state.out, null);
+  assert.ok(s.heard.some((t) => t.includes('Here we are again')));
 });

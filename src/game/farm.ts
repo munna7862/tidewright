@@ -258,6 +258,11 @@ export class Farm {
     return n;
   }
 
+  /** How many beds of these plots are dry. */
+  thirst(fits: (h: HomeState) => boolean): number {
+    return this.ground.filter(fits).flatMap((h) => this.bedsOf(h)).filter((b) => b.crop && b.grown < 1 && b.wet <= 0).length;
+  }
+
   gain(f: Food, n: number): void {
     this.larder[f] = Math.min(999, this.larder[f] + n);
   }

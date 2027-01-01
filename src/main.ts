@@ -20,6 +20,7 @@ import { FishModel } from './gfx/fishModel.ts';
 import { NAMES } from './game/crew.ts';
 import { carried } from './game/bag.ts';
 import { Bag, LOOKS, type Look } from './ui/bag.ts';
+import { TalkBox } from './ui/talk.ts';
 import { Tray } from './ui/tray.ts';
 import { Hud, plain } from './ui/hud.ts';
 import { Chart } from './ui/map.ts';
@@ -175,6 +176,11 @@ async function main(): Promise<void> {
     document.body.classList.toggle('drawing', !!drawing);
     tray.show(drawing?.bit ?? null, bill);
   }, 90);
+  const talk = new TalkBox($('talk'), (i) => game.minds.choose(i));
+  setInterval(() => {
+    talk.show(game.minds);
+    document.body.classList.toggle('talking', !!game.minds.talk);
+  }, 60);
   const chart = new Chart(game.ground, $<HTMLCanvasElement>('chart'));
   const journal = $('journal');
 
@@ -232,7 +238,7 @@ async function main(): Promise<void> {
     const { crew } = game;
     const mate = NAMES[crew.mate.who];
     const beside = !crew.met ? `${mate} is waving at you, close by.` : crew.order === 'stay' ? (crew.site ? `${mate} stays and works here.` : `${mate} waits where you asked.`) : `${mate} comes along with you, and works on whatever you have begun.`;
-    $('aim').replaceChildren(...[...story.aims, ...[game.wreck.aim, game.guests.aim].filter((t) => t !== null), game.cycle.state.known ? 'The cycle carries two. V whistles for it, wherever you left it.' : 'An old cycle with a second seat stands beside the path at Landing Bay.', ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: plain(line) })));
+    $('aim').replaceChildren(...[...story.aims, ...[game.wreck.aim, game.guests.aim].filter((t) => t !== null), ...game.minds.aims, game.cycle.state.known ? 'The cycle carries two. V whistles for it, wherever you left it.' : 'An old cycle with a second seat stands beside the path at Landing Bay.', ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: plain(line) })));
     const load = [
       ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(' and ')} teeth`] : []),
       ...(story.bag.includes('oil') ? ['a can of lamp oil'] : []),

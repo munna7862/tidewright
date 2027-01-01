@@ -7,10 +7,11 @@ import { BUILT_BOATS, newBoat, type BoatState, type BuiltBoat } from './boat.ts'
 import { MOORED, newLock, type LockState } from './lock.ts';
 import { newCrew, type CrewState } from './crew.ts';
 import { newCycle, type CycleState } from './cycle.ts';
-import { newGuests, type GuestState } from './guests.ts';
+import { GUESTS, newGuests, type GuestName, type GuestState } from './guests.ts';
 import { CRATES, newWreck, pickSite, type WreckState } from './wreck.ts';
 import { FISH, FISH_KINDS, type AnglingState } from './angling.ts';
 import { CROP_KINDS, BEDS, DISHES, emptyLarder, WATERING, type Crop, type FarmState } from './farm.ts';
+import { FRIENDS, type Friend, type MindsState, MOST_MEMORIES, WISHES } from './minds.ts';
 import { LAMP_KINDS, MOST_LAMPS, type LightsState } from './lights.ts';
 import { KINDS, plan, PLANS, type HomeState } from './homes.ts';
 import { MOST_HOMES, type HomesteadState } from './homestead.ts';
@@ -50,6 +51,8 @@ export interface Save {
   crew: CrewState;
   cycle: CycleState;
   wreck: WreckState;
+  /** What Juno, Tam, Tori, Kira and Lyra remember and want; absent in games from before they did. */
+  minds?: MindsState;
   guests: GuestState;
 }
 
@@ -174,11 +177,27 @@ function readWreck(v: unknown, taken: () => { x: number; z: number; r: number }[
   return { site: Math.floor(number(w.site, 0, WRECK_SITES.length - 1, 0)), heard: w.heard === true, seen: w.seen === true, spar: number(w.spar, 0, 1, 0), crates: CRATES.map((_, i) => open[i] === true), ...(typeof w.nudged === 'number' && { nudged: Math.floor(number(w.nudged, 0, 2, 0)) }) };
 }
 
+function readMinds(v: unknown): MindsState {
+  const m = record(v);
+  const words = (x: unknown, most: number): string[] => array(x, most).filter((s): s is string => typeof s === 'string' && s.length < 60);
+  const friends = (x: unknown): Friend[] => FRIENDS.filter((f) => array(x, FRIENDS.length).includes(f));
+  return {
+    memories: array(m.memories, MOST_MEMORIES).map(record).filter((q) => typeof q.key === 'string' && q.key.length < 60).map((q) => ({ key: q.key as string, at: number(q.at, -1, 1e7, -1), saw: friends(q.saw) })),
+    lost: words(m.lost, 400),
+    friends: Object.fromEntries(FRIENDS.map((f) => {
+      const s = record(record(m.friends)[f]);
+      const granted = words(s.granted, 20).filter((w) => WISHES[f].some((q) => q.id === w));
+      const wish = WISHES[f].find((q) => q.id === s.wish && !granted.includes(q.id))?.id ?? null;
+      return [f, { bond: number(s.bond, 0, 1e4, 0), day: Math.floor(number(s.day, -1, 1e6, -1)), wish, told: wish !== null && s.told === true, granted, said: words(s.said, MOST_MEMORIES) }];
+    })),
+  };
+}
+
 function readGuests(v: unknown, out: boolean): GuestState {
   const g = record(v);
   const how = (['wait', 'along', 'home'] as const).find((h) => h === g.how);
   const [x, z] = [number(g.x, -HALF, HALF, NaN), number(g.z, -HALF, HALF, NaN)];
-  return out && how && !Number.isNaN(x + z) ? { how, x, z, day: Math.floor(number(g.day, 0, 1e6, 0)) } : newGuests();
+  return out && how && !Number.isNaN(x + z) ? { how, x, z, day: Math.floor(number(g.day, 0, 1e6, 0)), ...(how === 'home' && GUESTS.some((w) => w === g.out) && { out: g.out as GuestName }) } : newGuests();
 }
 
 /** What stood on the island before there were streams. */
@@ -249,6 +268,7 @@ export function readSave(text: string | null): Save | null {
   return {
     wreck,
     guests: readGuests(raw.guests, wreck.spar >= 1),
+    ...(raw.minds !== undefined && { minds: readMinds(raw.minds) }),
     version: 1,
     found: THINGS.filter((t) => used[t] || bag.includes(t)),
     bag,
