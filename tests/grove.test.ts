@@ -6,6 +6,7 @@ import { DONE, outward, survey } from '../src/game/homes.ts';
 import { Homestead, newHomestead, type HomesteadState } from '../src/game/homestead.ts';
 import { readSave } from '../src/game/save.ts';
 import { TIMBER, type Tree } from '../src/game/woods.ts';
+import { makeLandmarks } from '../src/gfx/landmarks.ts';
 import { COPSE } from '../src/world/layout.ts';
 import { scatter, Solids } from '../src/world/scatter.ts';
 import { buildTerrain, Ground } from '../src/world/terrain.ts';
@@ -132,6 +133,30 @@ test('trees want dry, level, free ground', () => {
   assert.match(why(door.x, door.z)!, /stands here already/);
 });
 
+test('no tree goes into the stone circle or the shed on the quay', () => {
+  const { home, solids } = start(rich());
+  makeLandmarks(ground, solids);
+  for (const [x0, z0] of [[-497, -298], [541, 451]] as const) {
+    for (let x = x0 - 14; x < x0 + 14; x += 0.5) for (let z = z0 - 14; z < z0 + 14; z += 0.5) {
+      if (home.grove.refuses(x, z, home.plot!, home.all)) continue;
+      const y = height(x, z);
+      const [px, pz] = solids.push(x, z, y, 0.4);
+      assert.ok(Math.hypot(px - x, pz - z) < 0.02 && solids.floor(x, z, 99) <= y + 0.05, `${x}, ${z}`);
+    }
+  }
+});
+
+test('a tree that somebody else plants does not take yours out of your hands', () => {
+  const { home } = start(rich());
+  const at = room(home, 60, 600);
+  const far = room(home, 90, 600);
+  home.seed();
+  home.aimSeedling(at.x, at.z + 2.3, 0);
+  const { id } = home.seedDeed!;
+  home.plant('oak', far.x, far.z);
+  assert.equal(home.seedDeed!.id, id);
+});
+
 test('a house cannot be pegged out over a young tree', () => {
   const { home } = start(rich());
   let spot: { x: number; z: number } | null = null;
@@ -180,7 +205,8 @@ test('a grown planted tree is still timber after a reload', () => {
   const { home } = start(rich());
   const at = room(home, 60, 600);
   home.plant('pine', at.x, at.z);
-  home.grove.trees[0]!.grown = 1;
+  home.grove.trees[0]!.grown = 0.999;
+  pass(home, 9, 1);
   const again = start(readSave(JSON.stringify({ version: 1, homestead: home.state }))!.homestead).home;
   const t = again.woods.trees.get(again.grove.trees[0]!.id)! as Tree;
   assert.ok(again.woods.stands(t) && t.planted);

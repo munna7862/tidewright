@@ -68,7 +68,7 @@ export class Grove {
     // A tree that is just coming down counts as down.
     return {
       seedlings: { ...this.seedlings },
-      trees: this.trees.filter((t) => !this.woods.felled.has(t.id)).map(({ kind, x, z, grown, wet }) => ({ kind, x, z, grown, wet })),
+      trees: this.trees.filter((t) => t.grown < 1 || (this.woods.trees.has(t.id) && !this.woods.felled.has(t.id))).map(({ kind, x, z, grown, wet }) => ({ kind, x, z, grown, wet })),
     };
   }
 
@@ -131,6 +131,8 @@ export class Grove {
     });
     if (near) return 'Too close to another tree';
     if (this.woods.piles.some((p) => Math.hypot(p.x - x, p.z - z) < 1.3)) return 'Logs lie in the way';
+    const [px, pz] = this.solids.push(x, z, y, 0.5);
+    if (Math.hypot(px - x, pz - z) > 0.01 || this.solids.floor(x, z, 99) > y + 0.05) return 'There is stone or timber in the way';
     return stump ? 'An old stump is in the way' : plot.blocked(x, z, 0.3);
   }
 

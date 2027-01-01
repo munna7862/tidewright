@@ -61,6 +61,8 @@ export class Homestead {
   sincePlant = 1e6;
   /** How many of the row you set yourself. */
   yours = 0;
+  /** And how many since the game began. */
+  private set = 0;
   readonly tell: Told[] = [];
   readonly homes: HomeState[] = [];
   readonly works: HomeState[] = [];
@@ -135,7 +137,7 @@ export class Homestead {
           if (this.woods.stands(t) && d < 0.5 * t.size + room) tree = true;
         });
         if (tree) return 'A tree is in the way. It could be felled';
-        if (this.grove.young(x, z, room + 0.3).length) return 'A young tree is in the way. It could be dug up';
+        if (this.grove.young(x, z, room + 0.6).some((t) => Math.hypot(t.x - x, t.z - z) < t.size * 0.5 + room)) return 'A young tree is in the way. It could be dug up';
         // Rocks and thorn trees come after the timber in the list of round things.
         if (Math.hypot(x - from.x, z - from.z) > 6) {
           [from.x, from.z] = [x, z];
@@ -284,14 +286,15 @@ export class Homestead {
     const next = kinds[(kinds.indexOf(p.kind) + 1) % kinds.length]!;
     const keys = `(${next === p.kind ? '' : `Q: ${next}, `}T puts ${grove.count > 1 ? 'them' : 'it'} away)`;
     return {
-      id: `plant-${this.row.length}`, x: p.x, y: NaN, z: p.z, near: 9, mute: p.why !== null, hold: p.why === null,
+      id: `plant-${this.set}`, x: p.x, y: NaN, z: p.z, near: 9, mute: p.why !== null, hold: p.why === null,
       label: p.why !== null ? `No tree here. ${p.why}  ${keys}` : `Hold to plant ${an(p.kind)}, ${grove.seedlings[p.kind]} left  ${keys}`,
       ...(next !== p.kind && { turn: () => void (p.kind = next) }),
       act: (dt) => {
-        if (p.why !== null || !this.labour(`plant-${this.row.length}`, dt, 0.9, 'hands')) return;
+        if (p.why !== null || !this.labour(`plant-${this.set}`, dt, 0.9, 'hands')) return;
         this.plant(p.kind, p.x, p.z);
         this.sincePlant = 0;
         this.yours++;
+        this.set++;
         this.once('planted', 'Well set. Water it once a day and it is a tall tree after a day and a half. Left dry it takes twice as long, and rain does the work for you.');
       },
     };
@@ -320,9 +323,12 @@ export class Homestead {
     };
   }
 
-  /** Young trees that want water, for a companion. What you stand beside is left to you. */
+  /** Young trees that want water, for a companion. What you stand beside is left to you, and what you have walked away from can wait. */
   thirsty(at: { x: number; z: number }, you: { x: number; z: number }): Task[] {
-    return this.grove.young(at.x, at.z, 45).filter((t) => t.wet <= 0 && Math.hypot(t.x - you.x, t.z - you.z) > 2.6).map((t) => ({
+    return this.grove.young(at.x, at.z, 45).filter((t) => {
+      const d = Math.hypot(t.x - you.x, t.z - you.z);
+      return t.wet <= 0 && d > 2.6 && d < 18;
+    }).map((t) => ({
       id: `young-${t.id}`, x: t.x, z: t.z, how: 'water', seconds: 1.4, says: 'water',
       do: () => {
         if (t.wet > 0 || !this.grove.trees.includes(t)) return false;

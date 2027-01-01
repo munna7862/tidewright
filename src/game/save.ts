@@ -110,7 +110,6 @@ function readHomestead(v: unknown): HomesteadState {
     .map((e) => [e[0], e[1]]);
   const piles = array(w.piles, 9000).map(record)
     .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), turn: number(p.turn, -10, 10, 0), logs: Math.floor(number(p.logs, 1, 9, 0)), shoots: TREE_KINDS.find((k) => k === p.shoots) }))
-    
     .filter((p) => p.logs > 0 && !Number.isNaN(p.x + p.z))
     .map(({ shoots, ...p }) => (shoots ? { ...p, shoots } : p));
   const lots = (list: unknown, most: number): HomeState[] => array(list, most).map(record)

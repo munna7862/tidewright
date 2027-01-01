@@ -252,6 +252,11 @@ export function survey(plot: Plot, x: number, z: number, turn: number, others: r
     blocked ??= plot.blocked(p.x, p.z, 0.5);
     if (foot === 0 && plot.height(p.x, p.z) >= y - i * steps.rise - 0.05) foot = i;
   }
+  // Nobody can pass a gate with a trunk before it.
+  for (const far of kind === 'house' ? [] : [0.7, 1.4]) {
+    const p = outward(here, lot.gate.x, lot.d + far);
+    blocked ??= plot.blocked(p.x, p.z, 0.5);
+  }
   const front = outward(here, lot.gate.x, lot.d + 0.6);
   const river = nearestOnLine(RIVER, x, z).dist;
   const canal = Math.abs(z - LOCK.z) < 20 && x > LOCK.pool.x0 - 14 && x < LOCK.cut.x1 + 12;
