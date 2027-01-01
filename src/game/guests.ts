@@ -1,0 +1,556 @@
+import { clamp, wrapAngle } from '../core/math.ts';
+import type { Act } from './crew.ts';
+import { HAS, outward, plan, within, type HomeState } from './homes.ts';
+import type { Homestead } from './homestead.ts';
+import { insideMill } from './mill.ts';
+import { Player, type Footing } from './player.ts';
+import type { Deed, Told } from './story.ts';
+import type { Shape } from '../world/scatter.ts';
+import { ROOM, Walker } from './walker.ts';
+import { CAMP, HULL, type Wreck } from './wreck.ts';
+
+/** The three who came with the ship. Change a name here and it changes everywhere. */
+export const GUESTS = ['tori', 'kira', 'lyra'] as const;
+export type GuestName = (typeof GUESTS)[number];
+export const GUEST_NAMES: Record<GuestName, string> = { tori: 'Tori', kira: 'Kira', lyra: 'Lyra' };
+
+export interface GuestState {
+  /** Shut in the wreck, waiting somewhere, coming along with you, or living at a house. */
+  how: 'shut' | 'wait' | 'along' | 'home';
+  /** Where they wait, or the house they live in. */
+  x: number;
+  z: number;
+  /** The day on which they last laid something by for you. */
+  day: number;
+}
+export const newGuests = (): GuestState => ({ how: 'shut', x: 0, z: 0, day: 0 });
+
+/** What a house has up under its roof, in its own metres: a loft over the bed, with three places side by side. */
+export const LOFT = { y: 2.4, x0: -3.02, x1: -0.92, beds: [-0.84, 0, 0.84], foot: { x: -0.56, z: -0.72 } } as const;
+const UP = 21;
+const DOWN = 6;
+const nightly = (hours: number): boolean => hours % 24 >= UP || hours % 24 < DOWN;
+
+/** Counts mornings, which begin at seven. */
+const morning = (hours: number): number => Math.floor((hours - 7) / 24) + 1;
+
+export interface Guest {
+  readonly who: GuestName;
+  readonly body: Player;
+  act: Act;
+  phase: number;
+  /** Not to be seen: still behind the door, or too far away to matter. */
+  hidden: boolean;
+  /** Lying in the loft of the house, in this place. */
+  bed: number | null;
+  /** 0 to 1 on the ladder, or null on the ground. */
+  rung: number | null;
+}
+
+/** Somewhere to be at the house, and what to do there. */
+interface Post { x: number; z: number; yaw: number; act: Act; prop: 'bench' | 'chart' | 'pots' | null }
+
+const LINES: Record<GuestName, Record<'camp' | 'along' | 'home' | 'night' | 'stay' | 'come', readonly string[]>> = {
+  tori: {
+    camp: ['I have drawn this beach from memory and from life. The life version has more crabs.', 'The mill, the light and the lock, all stopped? Somebody should put that right. It looks like somebody is.', 'When there is a roof to sit under, I will tell you how we got here. It is a long story, and only some of it is the wind.'],
+    along: ['I am counting steps. It is how you make a map.', 'Left of that tall pine, I think. No, you lead.', 'I never forget a coast. This one I will put a star on.'],
+    home: ['From the loft I can see three kinds of weather, and one of them is ours.', 'There is a second island out there. With a boat you could reach it between two tides.', 'The river runs over a cliff above Lantern Tarn. I marked it on the chart with an exclamation mark.', 'I fished off the rocks at dawn. Do not tell Kira that one got away with her hook.', 'I like this house. Every line in it is honest.'],
+    night: ['The stars are in the right places tonight. That is always a relief.', 'One more chapter, and then the ladder.'],
+    stay: ['We will wait here. I have a chart to finish.'], come: ['Coming. I will bring up the rear and count heads.'],
+  },
+  kira: {
+    camp: ['I keep looking at her ribs. She was a good ship. Most of her still is.', 'Give me a saw and a week, and I could make you a shed out of this. Or a very odd chair.', 'Do not mind me, I am talking to the mast. It knows what it did.'],
+    along: ['Is that your joint work on that fence? Hm. Hm! Not bad.', 'I walk better than I float. We tested it.', 'If you need something hammered on the way, say so.'],
+    home: ['I put some logs by for you. The good ones.', 'Your door does not squeak any more. You are welcome.', 'Bamboo for the rafters, oak for what has to last. That is all I know, and it is enough.', 'Juno measures, I cut. We have shaken hands on it.', 'I fixed the third step. Then I fixed it again, because I like that step.'],
+    night: ['Bed. The hammer is asleep already.', 'I can hear the roof holding. Lovely sound.'],
+    stay: ['Fine by me. I have seen worse places to sit.'], come: ['Boots on. Lead the way.'],
+  },
+  lyra: {
+    camp: ['There is sea kale growing just there. We will not go hungry.', 'I sang to keep us awake in there. Tori says it worked because nobody could sleep through it.', 'The sand is warm, and there is a fire. I have had worse mornings.'],
+    along: ['Oh, look at the ferns! Sorry. Coming.', 'Everything here grows as if nobody ever told it to stop.', 'I am humming. Tell me if it is too much.'],
+    home: ['The beds have had their water. They told me they were grateful.', 'Hibiscus by the door, I think. And something that smells good at night.', 'A mango from a tree you planted tastes better. I cannot prove it, but it does.', 'Sit down a moment. The garden is not going anywhere.', 'I am writing a song about this house. It has a verse for the goat.'],
+    night: ['Listen. The sea is a long way down the scale tonight.', 'Sleep well. I will be quiet on the ladder.'],
+    stay: ['We will be here, by the fire.'], come: ['Yes, let us go and see it!'],
+  },
+};
+const say = (who: GuestName, text: string): string => `${GUEST_NAMES[who]}: “${text}”`;
+
+export interface GuestsAround {
+  hours: number;
+  you: Player;
+  mate: Player;
+  /** You sit in a boat or on the cycle, where nobody else has room. */
+  away: boolean;
+}
+
+/** Tori, Kira and Lyra. */
+export class Guests {
+  state: GuestState;
+  readonly people: readonly Guest[];
+  readonly tell: Told[] = [];
+  /** Where each of them works round the house. */
+  posts: Post[] = [];
+  private postsFor = '';
+  private readonly legs: readonly Walker[];
+  private readonly lost = [0, 0, 0];
+  private readonly busy = [0, 0, 0];
+  private readonly turn = { tori: 0, kira: 0, lyra: 0 };
+  private clock = 0;
+  private hours = -1;
+  /** Seconds since the door came free, while they come out of it. */
+  private since = Infinity;
+  private offered = false;
+  private readonly world: Footing;
+  private readonly stead: Homestead;
+  private readonly wreck: Wreck;
+
+  constructor(world: Footing, stead: Homestead, wreck: Wreck, state: GuestState) {
+    this.world = world;
+    this.stead = stead;
+    this.wreck = wreck;
+    this.state = state;
+    const at = wreck.spot(-6.3, 0);
+    this.people = GUESTS.map((who) => ({ who, body: new Player(world, at.x, at.z, 0), act: 'none', phase: 0, hidden: true, bed: null, rung: null }));
+    this.legs = GUESTS.map(() => new Walker(world, () => stead.all, (a, b) => wreck.way(a, b)));
+    if (wreck.free && state.how === 'shut') this.camp();
+  }
+
+  /** The house they live in, or null. Houses can change, so they go to the nearest one that is finished. */
+  get home(): HomeState | null {
+    if (this.state.how !== 'home') return null;
+    return this.nearest(this.state.x, this.state.z);
+  }
+
+  private finished(h: HomeState): boolean {
+    return h.built >= HAS.inside;
+  }
+
+  private nearest(x: number, z: number): HomeState | null {
+    let best: HomeState | null = null;
+    for (const h of this.stead.homes) if (this.finished(h) && (!best || Math.hypot(h.x - x, h.z - z) < Math.hypot(best.x - x, best.z - z))) best = h;
+    return best;
+  }
+
+  /** Everybody who is on foot somewhere. */
+  get walkers(): Player[] {
+    return this.out ? this.people.filter((g) => !g.hidden && g.bed === null).map((g) => g.body) : [];
+  }
+
+  get out(): boolean {
+    return this.state.how !== 'shut';
+  }
+
+  /** Where the thing stands that somebody works at. */
+  ahead(p: { x: number; z: number; yaw: number }): [number, number] {
+    return [p.x - Math.sin(p.yaw) * 0.86, p.z - Math.cos(p.yaw) * 0.86];
+  }
+
+  /** Nobody walks through the work bench, the barrel or the pots. */
+  shape(): Shape {
+    const { state } = this;
+    return {
+      get x() { return state.x; },
+      get z() { return state.z; },
+      reach: 14,
+      floor: () => -Infinity,
+      push: (x, z, _y, r) => {
+        if (state.how !== 'home' || this.laying) return [x, z];
+        for (const p of this.posts) {
+          if (!p.prop) continue;
+          const [px, pz] = this.ahead(p);
+          const [dx, dz] = [x - px, z - pz];
+          const d = Math.hypot(dx, dz);
+          const room = r + (p.prop === 'chart' ? 0.27 : 0.4);
+          if (d < room && d > 1e-4) [x, z] = [px + (dx / d) * room, pz + (dz / d) * room];
+        }
+        return [x, z];
+      },
+    };
+  }
+  private laying = false;
+
+  private camp(): void {
+    const p = this.wreck.spot(CAMP.x, CAMP.z);
+    Object.assign(this.state, { how: 'wait', x: p.x, z: p.z });
+  }
+
+  /** Where each of them stands round a spot on which they wait. */
+  private round(i: number): { x: number; z: number } {
+    const a = this.wreck.at.turn + 0.5 + i * 2.1;
+    return { x: this.state.x + Math.cos(a) * 1.9, z: this.state.z + Math.sin(a) * 1.9 };
+  }
+
+  private open(x: number, z: number, y: number, room = 0.4): boolean {
+    const h = this.world.height(x, z, y);
+    if (Math.abs(h - y) > 2.6 || this.world.water(x, z) - h > 0.3) return false;
+    const p = this.world.push?.(x, z, h, room) ?? [x, z];
+    const steep = Math.max(Math.abs(this.world.height(x + 0.5, z, h) - h), Math.abs(this.world.height(x, z + 0.5, h) - h));
+    return Math.hypot(p[0] - x, p[1] - z) < 0.01 && steep < 0.42;
+  }
+
+  private put(g: Guest, x: number, z: number, y = 1e6, yaw = g.body.yaw): void {
+    g.body.put(x, this.world.height(x, z, y), z);
+    g.body.yaw = yaw;
+    g.hidden = false;
+    g.bed = g.rung = null;
+    g.act = 'none';
+  }
+
+  step(dt: number, { hours, you, mate, away }: GuestsAround): void {
+    this.clock += dt;
+    const { state: s, wreck } = this;
+    if (wreck.opened) this.release();
+    if (s.how === 'shut') return;
+    const leapt = this.hours < 0 || Math.abs(hours - this.hours) > 0.4;
+    this.hours = hours;
+    if (this.since < Infinity) {
+      this.since += dt;
+      if (this.emerge(dt, you, mate)) return;
+      this.since = Infinity;
+    }
+    if (s.how === 'home') this.live(dt, hours, you, mate, leapt);
+    else if (s.how === 'wait') this.rest(dt, you, mate, leapt);
+    else this.follow(dt, you, mate, away, leapt);
+    this.news(you);
+  }
+
+  /** The door is free. They come out one after the other and say who they are. */
+  private release(): void {
+    this.since = 0;
+    this.camp();
+    const say2 = (who: GuestName, text: string): void => void this.tell.push({ text: say(who, text), keep: true });
+    say2('kira', 'Light! Mind the edge, it bites. I am Kira, the ship’s carpenter. I told them that mast was tired.');
+    say2('tori', 'Tori, navigator. I know exactly where we are now. A pity that I did not know it last night.');
+    say2('lyra', 'And I am Lyra. I keep the plants and the songs. You have no idea how good your voices sound.');
+    if (this.nearest(0, 0)) {
+      say2('tori', 'You have a house? With a roof on it? Then lead the way. We will keep up.');
+      this.state.how = 'along';
+      this.offered = true;
+    } else {
+      say2('kira', 'We will camp here until there is a roof somewhere. Take what is in the crates: good timber and rope, enough to start a house.');
+    }
+  }
+
+  /** True while somebody is still on the way out. */
+  private emerge(dt: number, you: Player, mate: Player): boolean {
+    let busy = false;
+    this.people.forEach((g, i) => {
+      const begins = 0.6 + i * 2.2;
+      if (this.since < begins) {
+        busy = true;
+        return;
+      }
+      if (g.hidden) {
+        const p = this.wreck.spot(-5.7, HULL.door.z);
+        this.put(g, p.x, p.z, 1e6, -this.wreck.at.turn - Math.PI / 2);
+      }
+      const to = this.wreck.spot(-0.6 + i * 0.5, [-0.9, 0.9, 0][i]!);
+      const clearOfDoor = this.legs[i]!.way.to === 'done';
+      if (clearOfDoor) return this.stand(g, i, you, dt);
+      if (this.walk(g, i, 'out', to.x, to.z, 0.5, dt, you, mate) || this.since > begins + 9) this.legs[i]!.reset('done');
+      else busy = true;
+    });
+    return busy || this.since < 12;
+  }
+
+  private walk(g: Guest, i: number, name: string, x: number, z: number, near: number, dt: number, you: Player, mate: Player, run = false): boolean {
+    const legs = this.legs[i]!;
+    legs.clock = this.clock;
+    const others = [you, mate, ...this.people.filter((o) => o !== g && !o.hidden && o.bed === null).map((o) => o.body)];
+    const there = legs.go(g.body, you, others, name, x, z, near, dt, run);
+    if (!there) g.act = 'none';
+    return there;
+  }
+
+  private stand(g: Guest, i: number, at: { x: number; z: number }, dt: number): void {
+    const b = g.body;
+    this.legs[i]!.still(b, dt);
+    this.legs[i]!.face(b, at.x, at.z, dt);
+  }
+
+  /** Nobody stands in the way of somebody who walks up to them. */
+  private yieldTo(g: Guest, you: Player, dt: number): void {
+    const b = g.body;
+    const d = Math.hypot(b.x - you.x, b.z - you.z);
+    if (d > ROOM || d < 1e-3 || Math.abs(b.y - you.y) > 1.5) return;
+    [b.x, b.z] = this.world.push?.(b.x + ((b.x - you.x) / d) * dt * 1.8, b.z + ((b.z - you.z) / d) * dt * 1.8, b.y, 0.32) ?? [b.x, b.z];
+  }
+
+  private seen(you: Player, x: number, z: number): boolean {
+    const [dx, dz] = [x - you.x, z - you.z];
+    const far = Math.hypot(dx, dz);
+    return far < 90 && (dx * -Math.sin(you.yaw) + dz * -Math.cos(you.yaw)) / (far || 1) > 0.35;
+  }
+
+  private rest(dt: number, you: Player, mate: Player, leapt: boolean): void {
+    const far = Math.hypot(you.x - this.state.x, you.z - this.state.z);
+    this.people.forEach((g, i) => {
+      const p = this.round(i);
+      const off = Math.hypot(g.body.x - p.x, g.body.z - p.z);
+      if (g.hidden || leapt || (off > 1 && far > 70)) this.put(g, p.x, p.z);
+      if (far > 130) return;
+      const firm = this.legs[i]!;
+      if (!this.walk(g, i, 'camp', p.x, p.z, 0.45, dt, you, mate)) {
+        if (firm.way.tries > 5 && !this.seen(you, g.body.x, g.body.z)) this.put(g, p.x, p.z);
+        return;
+      }
+      const close = Math.hypot(you.x - g.body.x, you.z - g.body.z) < 5;
+      this.stand(g, i, close ? you : this.state, dt);
+      const t = this.clock + i * 7;
+      g.act = close ? 'talk' : i === 1 && t % 24 < 9 ? 'hammer' : far > 7 && far < 22 && t % 9 < 3 && i === 2 ? 'wave' : 'none';
+      g.phase = (this.clock / (g.act === 'hammer' ? 0.9 : 1.6)) % 1;
+      this.yieldTo(g, you, dt);
+    });
+  }
+
+  private follow(dt: number, you: Player, mate: Player, away: boolean, leapt: boolean): void {
+    const apart = away || you.swimming || insideMill(you.x, you.z) || Math.abs(you.y - this.world.height(you.x, you.z, -1e6)) > 2.5;
+    const house = this.stead.homes.find((h) => this.finished(h) && within(h, you.x, you.z, 1));
+    this.people.forEach((g, i) => {
+      const b = g.body;
+      const far = Math.hypot(you.x - b.x, you.z - b.z);
+      if (g.hidden) this.put(g, b.x, b.z);
+      this.lost[i] = !apart && (far > 32 || this.legs[i]!.way.tries > 3) ? this.lost[i]! + dt : 0;
+      if (!apart && you.grounded && (this.lost[i]! > 4 + i * 0.7 || leapt) && !(this.seen(you, b.x, b.z) && far < 90)) {
+        const spot = [2.5, -2.5, 3.1, 2.1, -2.1, 2.8, -2.8].flatMap((a) => [10, 14].map((d) => ({ x: you.x - Math.sin(you.yaw + a) * d, z: you.z - Math.cos(you.yaw + a) * d })))
+          .find((p) => this.open(p.x, p.z, you.y) && !this.seen(you, p.x, p.z) && this.people.every((o) => o === g || Math.hypot(o.body.x - p.x, o.body.z - p.z) > 1.2));
+        if (spot) {
+          this.put(g, spot.x, spot.z, you.y + 1);
+          this.lost[i] = 0;
+          this.legs[i]!.reset();
+          return;
+        }
+      }
+      if (apart || house) {
+        this.stand(g, i, you, dt);
+        return this.yieldTo(g, you, dt);
+      }
+      // In a loose line behind you, each a little further back.
+      const near = 3.4 + i * 1.5;
+      if (far < (this.legs[i]!.moving ? near : near + 2)) {
+        this.stand(g, i, you, dt);
+        return this.yieldTo(g, you, dt);
+      }
+      g.act = 'none';
+      this.walk(g, i, 'you', you.x, you.z, near, dt, you, mate, Math.hypot(you.vx, you.vz) > 3.6 || far > 10 + i * 2);
+    });
+    if (away) return;
+    // A finished house near enough to see its door is home.
+    const h = this.nearest(you.x, you.z);
+    if (h && Math.hypot(h.x - you.x, h.z - you.z) < 15 && this.people.some((g) => Math.hypot(g.body.x - h.x, g.body.z - h.z) < 24)) this.arrive(h);
+  }
+
+  private arrive(h: HomeState): void {
+    Object.assign(this.state, { how: 'home', x: h.x, z: h.z, day: morning(this.hours) });
+    for (const l of this.legs) l.reset();
+    const tell = (text: string): void => void this.tell.push({ text, keep: true });
+    tell(say('lyra', 'Oh. Look at it. You built this?'));
+    tell(say('kira', 'Good joints. Square corners. Whoever measured this is a friend of mine already.'));
+    tell(say('tori', 'And a loft to sleep in. We can sling three beds up there and be in nobody’s way.'));
+    this.tell.push({ text: 'Tori, Kira and Lyra live at your house now. They sleep in the loft, work round the house by day, and lay something by for you every morning.', good: true, keep: true });
+  }
+
+  /** Spots round the house for work, clear of the door, the steps and every other plot. */
+  private lay(h: HomeState): void {
+    const key = [h, ...this.stead.all].map((q) => `${q.x.toFixed(1)},${q.z.toFixed(1)},${q.built > 0}`).join(' ');
+    if (key === this.postsFor) return;
+    this.postsFor = key;
+    this.laying = true;
+    const { w, d, gate } = plan(h);
+    const rim = Math.hypot(w, d);
+    const chosen: Post[] = [];
+    const wish: readonly (readonly [number, Act, Post['prop']])[] = [[0.25, 'sit', 'chart'], [-0.25, 'hammer', 'bench'], [Math.PI, 'water', 'pots']];
+    for (const [from, act, prop] of wish) {
+      let found: Post | null = null;
+      for (const far of [1.9, 2.8, 3.8, 5, 6.5]) {
+        for (let k = 0; k < 24 && !found; k++) {
+          // Nearest the wished side first, then further round both ways. 0 is to the right of the door.
+          const a = from + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 12);
+          const l = { x: Math.cos(a) * (rim + far), z: Math.sin(a) * (rim + far) };
+          if (l.z > d - 0.5 && Math.abs(l.x - gate.x) < 2.3) continue;
+          const p = outward(h, l.x, l.z);
+          if (!this.open(p.x, p.z, h.y - 0.8, 1.25) || this.stead.all.some((q) => within(q, p.x, p.z, 1.3))) continue;
+          if (chosen.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 3.4)) continue;
+          const yaw = wrapAngle(Math.atan2(-(p.x - h.x), -(p.z - h.z)) + (act === 'sit' ? 0.5 : 2.2));
+          found = { ...p, yaw, act, prop };
+        }
+        if (found) break;
+      }
+      // No room at all: on the ground before the door, a few steps off, and nothing to work at.
+      const i = chosen.length;
+      chosen.push(found ?? { ...outward(h, gate.x + 2.6 + i * 1.3, d + 4.6), yaw: h.turn + Math.PI, act: 'none', prop: null });
+    }
+    this.posts = chosen;
+    this.laying = false;
+  }
+
+  private live(dt: number, hours: number, you: Player, mate: Player, leapt: boolean): void {
+    const h = this.home;
+    if (!h) {
+      // Their house is gone: back to being guests, wherever they stand.
+      Object.assign(this.state, { how: 'along' });
+      for (const g of this.people) if (g.bed !== null || g.hidden) this.put(g, this.state.x, this.state.z);
+      return;
+    }
+    [this.state.x, this.state.z] = [h.x, h.z];
+    this.lay(h);
+    const night = nightly(hours);
+    const far = Math.hypot(you.x - h.x, you.z - h.z);
+    this.people.forEach((g, i) => {
+      const post = this.posts[i]!;
+      const b = g.body;
+      const loose = leapt || g.hidden || far > 130;
+      if (loose) {
+        // Nobody looks, so everybody is where the hour wants them.
+        if (night) this.lie(g, i, h);
+        else if (g.hidden || g.bed !== null || leapt || Math.hypot(b.x - post.x, b.z - post.z) > 1) this.put(g, post.x, post.z, h.y + 1, post.yaw);
+        if (far > 130) return;
+      }
+      if (night) return this.retire(g, i, h, dt, you, mate);
+      if (g.bed !== null) {
+        // Down the ladder, one after another.
+        if (hours % 24 < DOWN + 0.05 + i * 0.08) return;
+        g.bed = null;
+        g.rung = 1;
+      }
+      if (g.rung !== null) return this.climb(g, i, h, dt, -1);
+      const t = this.clock + i * 31;
+      // Work, with a walk over to somebody else now and then.
+      const friend = this.posts[(i + 1) % 3]!;
+      const visit = t % 110 > 84 && post.act !== 'none' && friend.act !== 'none';
+      const to = visit ? { x: friend.x + Math.cos(friend.yaw) * 1.7, z: friend.z - Math.sin(friend.yaw) * 1.7 } : post;
+      const name = visit ? 'visit' : 'post';
+      if (!this.walk(g, i, name, to.x, to.z, 0.35, dt, you, mate)) {
+        this.busy[i] = this.busy[i]! + dt;
+        if (this.busy[i]! > 25 && !this.seen(you, b.x, b.z) && !this.seen(you, post.x, post.z)) {
+          this.put(g, post.x, post.z, h.y + 1, post.yaw);
+          this.busy[i] = 0;
+        }
+        return;
+      }
+      this.busy[i] = 0;
+      const close = Math.hypot(you.x - b.x, you.z - b.z) < 2.6;
+      if (close || visit || post.act === 'none') {
+        this.stand(g, i, close ? you : visit ? this.people[(i + 1) % 3]!.body : h, dt);
+        g.act = close || (visit && t % 14 < 7) ? 'talk' : 'none';
+        g.phase = (this.clock / 1.6) % 1;
+        if (close) this.yieldTo(g, you, dt);
+        return;
+      }
+      this.legs[i]!.still(b, dt);
+      b.yaw = wrapAngle(b.yaw + clamp(wrapAngle(post.yaw - b.yaw), -4 * dt, 4 * dt));
+      const rest = post.act !== 'sit' && t % 17 > 12;
+      g.act = rest ? 'none' : post.act;
+      g.phase = (this.clock / (post.act === 'hammer' ? 0.9 : 2.6)) % 1;
+    });
+    this.help(h, hours, far);
+  }
+
+  /** In by the door, up the ladder and into the blankets. */
+  private retire(g: Guest, i: number, h: HomeState, dt: number, you: Player, mate: Player): void {
+    if (g.bed !== null) return;
+    if (g.rung !== null) return this.climb(g, i, h, dt, 1);
+    // One after another, so that the door never sees three.
+    if (this.hours % 24 >= UP && this.hours % 24 < UP + i * 0.12) return;
+    const p = outward(h, LOFT.foot.x, LOFT.foot.z);
+    this.busy[i] = this.busy[i]! + dt;
+    if (this.walk(g, i, 'ladder', p.x, p.z, 0.4, dt, you, mate)) {
+      g.rung = 0;
+      this.busy[i] = 0;
+    } else if (this.busy[i]! > 50 && (!this.seen(you, g.body.x, g.body.z) || this.busy[i]! > 110)) this.lie(g, i, h);
+  }
+
+  private lie(g: Guest, i: number, h: HomeState): void {
+    const p = outward(h, (LOFT.x0 + LOFT.x1) / 2, LOFT.beds[i]!);
+    Object.assign(g, { bed: i, rung: null, hidden: false, act: 'none' });
+    this.busy[i] = 0;
+    g.body.put(p.x, h.y + LOFT.y, p.z);
+  }
+
+  private climb(g: Guest, i: number, h: HomeState, dt: number, way: 1 | -1): void {
+    const b = g.body;
+    g.rung = g.rung! + (way * dt) / 2.4;
+    const t = Math.max(0, Math.min(1, g.rung));
+    const p = outward(h, LOFT.foot.x - 0.3 * t, LOFT.foot.z);
+    [b.x, b.y, b.z] = [p.x, h.y + (LOFT.y - 0.35) * t, p.z];
+    b.vx = b.vy = b.vz = 0;
+    b.yaw = h.turn + Math.PI / 2;
+    g.act = 'pull';
+    g.phase = (t * 4) % 1;
+    if (way > 0 && g.rung >= 1) this.lie(g, i, h);
+    else if (way < 0 && g.rung <= 0) {
+      const q = outward(h, LOFT.foot.x, LOFT.foot.z);
+      this.put(g, q.x, q.z, h.y + 0.5);
+      this.legs[i]!.reset();
+    }
+  }
+
+  /** Every morning there is something by the door, as long as you come by. */
+  private help(h: HomeState, hours: number, far: number): void {
+    const day = morning(hours);
+    if (day <= this.state.day || far > 30) return;
+    this.state.day = day;
+    const { stead } = this;
+    stead.gain('wood', 5);
+    stead.gain('rope', 1);
+    stead.farm.gain('fish', 2);
+    const near = (p: { x: number; z: number }): boolean => Math.hypot(p.x - h.x, p.z - h.z) < 90;
+    const wet = stead.farm.drench(near) + stead.grove.drench(near);
+    this.tell.push({ text: `While you were busy, Kira put by 5 logs and a rope, Tori caught 2 fish${wet ? ', and Lyra watered everything that grows near the house' : ', and Lyra swept the steps and hummed'}.`, good: true, keep: true });
+  }
+
+  /** A house is finished while they still wait on the beach. */
+  private news(you: Player): void {
+    if (this.offered || this.state.how !== 'wait' || !this.nearest(you.x, you.z)) return;
+    this.offered = true;
+    this.tell.push({ text: 'Your house has a roof, and a loft with room for three. Tori, Kira and Lyra still wait by the wreck. Go and ask them along.', keep: true });
+  }
+
+  deeds(you: Player): Deed[] {
+    const { how } = this.state;
+    if (how === 'shut' || this.since < 8) return [];
+    const list: Deed[] = [];
+    for (const g of this.people) {
+      const b = g.body;
+      if (g.hidden || g.bed !== null || g.rung !== null || Math.hypot(b.x - you.x, b.z - you.z) > 4) continue;
+      // Nobody talks through a wall.
+      if (this.stead.homes.some((h) => h.built >= HAS.front && within(h, b.x, b.z) !== within(h, you.x, you.z))) continue;
+      const name = GUEST_NAMES[g.who];
+      const house = this.nearest(b.x, b.z);
+      const [label, act] = how === 'along' ? ['Ask them to wait here', () => this.ask(g, 'stay')]
+        : how === 'wait' && house ? ['Ask them to come along', () => this.ask(g, 'come')]
+          : [`Talk to ${name}`, () => this.chat(g)];
+      list.push({ id: `guest-${g.who}`, x: b.x, y: b.y + 1.3, z: b.z, near: 3.2, faint: true, aim: 0.93, label, act });
+    }
+    return list;
+  }
+
+  private ask(g: Guest, what: 'stay' | 'come'): void {
+    this.tell.push({ text: say(g.who, LINES[g.who][what][0]!), now: true });
+    const { x, z } = g.body;
+    Object.assign(this.state, what === 'come' ? { how: 'along' } : { how: 'wait', x, z });
+    this.offered = true;
+    for (const l of this.legs) l.reset();
+  }
+
+  private chat(g: Guest): void {
+    const { how } = this.state;
+    const late = this.hours % 24 > 19 || this.hours % 24 < 5;
+    const list = LINES[g.who][how === 'home' ? (late ? 'night' : 'home') : how === 'wait' ? 'camp' : 'along'];
+    this.tell.push({ text: say(g.who, list[this.turn[g.who]++ % list.length]!), now: true });
+  }
+
+  /** What the journal says. */
+  get aim(): string | null {
+    const { how } = this.state;
+    if (how === 'shut') return null;
+    if (how === 'home') return 'Tori, Kira and Lyra live at your house. They sleep in the loft and lay something by for you every morning.';
+    if (how === 'along') return 'Tori, Kira and Lyra are walking with you. Lead them to your house.';
+    return this.nearest(0, 0) ? 'Tori, Kira and Lyra wait for you to take them to your house.' : 'Tori, Kira and Lyra camp by the wreck until you have a finished house to take them to.';
+  }
+
+  /** Whether the loft of this house is slept in. */
+  lives(h: HomeState): boolean {
+    return this.home === h;
+  }
+}

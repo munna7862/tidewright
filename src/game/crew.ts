@@ -1,4 +1,4 @@
-import { clamp, wrapAngle } from '../core/math.ts';
+import { clamp } from '../core/math.ts';
 import { LIGHT } from '../world/layout.ts';
 import type { Angler, Catch } from './angling.ts';
 import type { Task } from './farm.ts';
@@ -8,7 +8,7 @@ import { insideMill } from './mill.ts';
 import { Player, type Footing } from './player.ts';
 import type { Deed, Told } from './story.ts';
 import { BEAT, TREE_KINDS, TREES, type Pile, type Tree } from './woods.ts';
-import { nextSpot, type Spot } from './ways.ts';
+import { Walker } from './walker.ts';
 
 /** The two who live on Skerrow. Change a name here and it changes everywhere. */
 export type Who = 'juno' | 'tam';
@@ -77,8 +77,6 @@ const PACE = 0.75;
 const LATE = 6;
 /** What is said about something that happened, and can wait until other words have been read. */
 const NEWS: ReadonlySet<string> = new Set(['hello', 'hello_axe', 'done', 'boat', 'ride', 'first_fish', 'fence', 'hull', 'morning', 'evening']);
-/** How near a companion walks past you. */
-const ROOM = 0.85;
 
 const LINES: Record<Who, Record<string, readonly string[]>> = {
   juno: {
@@ -166,9 +164,7 @@ export class Crew {
   private quiet = 6;
   private readonly said = new Map<string, number>();
   private turn = 0;
-  /** Finding a way: the best distance so far, how long since it got better, and which way to go round. */
-  private way = { to: '', best: Infinity, since: 0, round: 0, tries: 0, bend: 0, look: 0 };
-  private moving = false;
+  private readonly legs: Walker;
   private waving = 0;
   /** Both of you sit in the boat, or on the cycle. */
   sailing = false;
@@ -188,6 +184,7 @@ export class Crew {
   constructor(world: Footing, stead: Homestead, at: { x: number; z: number; yaw: number; y?: number }, state: CrewState) {
     this.world = world;
     this.stead = stead;
+    this.legs = new Walker(world, () => stead.all);
     this.lead = state.lead;
     this.order = state.order;
     this.met = state.met;
@@ -198,6 +195,11 @@ export class Crew {
     this.people = { juno: person('juno'), tam: person('tam') };
     this.mate.logs = state.logs;
     them.yaw = Math.atan2(-(you.x - them.x), -(you.z - them.z));
+  }
+
+  /** Tells the companion the way round something that is no house. */
+  set round(via: Walker['via']) {
+    this.legs.via = via;
   }
 
   get you(): Person {
@@ -252,7 +254,7 @@ export class Crew {
     // Whatever comes next begins with getting there.
     if (this.mate.act === 'fish') this.mate.act = 'none';
     this.spent = 0;
-    this.way = { to: '', best: Infinity, since: 0, round: 0, tries: 0, bend: 0, look: 0 };
+    this.legs.reset();
   }
 
   private say(what: string, wait = 14): void {
@@ -469,6 +471,7 @@ export class Crew {
 
   step(dt: number, around: Around): void {
     this.clock += dt;
+    this.legs.clock = this.clock;
     this.quiet = Math.max(0, this.quiet - dt);
     // Small talk about what has passed is not said at all.
     for (let i = this.tell.length; i-- > 0;) if (this.clock - (this.tell[i]!.at ?? this.clock) > LATE) this.tell.splice(i, 1);
@@ -507,7 +510,7 @@ export class Crew {
       this.sinceThought = 0;
       this.job = this.plan();
       this.spent = 0;
-      if (this.job) this.way.to = '';
+      if (this.job) this.legs.way.to = '';
     }
     // When you go off somewhere, the work is left for later.
     if (this.job && this.job.kind !== 'tend' && this.job.kind !== 'fish' && this.job.kind !== 'plant' && this.order === 'along' && !this.site) this.forget();
@@ -517,7 +520,7 @@ export class Crew {
     const at = this.site ?? (this.job?.kind === 'tend' ? this.job.task : you.body);
     const m = mate.body;
     const strayed = this.job !== null && Math.hypot(m.x - at.x, m.z - at.z) > FAR_FIND + 25;
-    this.bother = m.swimming || strayed || this.way.tries > 7 ? this.bother + dt : Math.max(0, this.bother - dt * 0.2);
+    this.bother = m.swimming || strayed || this.legs.way.tries > 7 ? this.bother + dt : Math.max(0, this.bother - dt * 0.2);
     if (this.bother > 6 && this.rescue()) return;
     if (this.job) this.work(this.job, dt, around.hours);
     else this.follow(dt);
@@ -552,126 +555,19 @@ export class Crew {
   }
 
   private still(dt: number): void {
-    this.moving = false;
-    this.mate.body.step(dt, { forward: 0, side: 0, run: false, jump: false });
+    this.legs.still(this.mate.body, dt);
   }
 
   private face(x: number, z: number, dt: number): boolean {
-    const b = this.mate.body;
-    const off = wrapAngle(Math.atan2(-(x - b.x), -(z - b.z)) - b.yaw);
-    b.yaw = wrapAngle(b.yaw + clamp(off, -5 * dt, 5 * dt));
-    return Math.abs(off) < 0.3;
+    return this.legs.face(this.mate.body, x, z, dt);
   }
 
-  /** How bad it would be to go this way for a couple of steps. */
-  private trouble(yaw: number, left = Infinity): number {
-    const b = this.mate.body;
-    let cost = 0;
-    let y = b.y;
-    for (const d of [0.7, 1.4, 2.3]) {
-      const [x, z] = [b.x - Math.sin(yaw) * d, b.z - Math.cos(yaw) * d];
-      const h = this.world.height(x, z, y);
-      const p = this.world.push?.(x, z, h, 0.42) ?? [x, z];
-      const weight = d < 1 ? 1.6 : 1;
-      if (Math.hypot(p[0] - x, p[1] - z) > 0.03) cost += 2.2 * weight;
-      const you = this.you.body;
-      if (!this.way.tries && d < left && Math.hypot(you.x - x, you.z - z) < ROOM && Math.abs(you.y - h) < 1.5) cost += 1.8 * weight;
-      if (h - y > 0.95) cost += 2.6 * weight;
-      if (y - h > 1.1) cost += 3 * weight;
-      const deep = this.world.water(x, z) - h;
-      if (deep > 0.95) cost += 5 * weight;
-      else if (deep > 0.35) cost += 0.5;
-      y = h;
-    }
-    return cost;
-  }
-
-  /** Houses are entered by the door and gardens by the gate. Gives the next spot on the way, or null if nothing built lies between. */
-  private door(x: number, z: number): Spot & { left: number } | null {
-    const { body: b } = this.mate;
-    const { leg } = this;
-    const same = Math.hypot(leg.x - x, leg.z - z) < 0.5;
-    if (same && this.clock < leg.until && !(leg.next && Math.hypot(leg.next.x - b.x, leg.next.z - b.z) < 0.4)) return leg.next;
-    const open = (p: Spot): boolean => {
-      const [px, pz] = this.world.push?.(p.x, p.z, this.world.height(p.x, p.z, b.y + 1), 0.3) ?? [p.x, p.z];
-      return Math.hypot(px - p.x, pz - p.z) < 0.02;
-    };
-    this.leg = { x, z, until: this.clock + 0.25, next: nextSpot(this.stead.all, b, { x, z }, open) };
-    return this.leg.next;
-  }
-  private leg: { x: number; z: number; until: number; next: Spot & { left: number } | null } = { x: 0, z: 0, until: 0, next: null };
-
-  /** Walks towards a spot, round whatever is in the way. True once it is near enough. */
+  /** Walks the companion towards a spot. True once it is near enough. */
   private go(name: string, x: number, z: number, near: number, dt: number, run = false): boolean {
-    const { mate, way } = this;
-    const b = mate.body;
-    const far = Math.hypot(x - b.x, z - b.z);
-    if (way.to !== name) Object.assign(way, { to: name, best: Infinity, since: 0, round: 0, tries: 0, bend: 0, look: 0 });
-    if (far < near) {
-      this.still(dt);
-      return true;
-    }
-    this.moving = true;
-    mate.act = 'none';
-    const y = this.you.body;
-    // Round a house you are getting on, though the spot itself may come no nearer.
-    const door = this.door(x, z);
-    const left = door ? door.left + Math.hypot(door.x - b.x, door.z - b.z) : far;
-    if (left < way.best - 0.4) [way.best, way.since] = [left, 0];
-    else way.since += dt;
-    // Somebody who walks away from you is not a wall: only your own steps count then.
-    const { mark } = this;
-    if (name === 'you' && Math.hypot(y.x - mark.yx, y.z - mark.yz) > 1 && way.since > 1.3) {
-      if (Math.hypot(b.x - mark.x, b.z - mark.z) > 1.2) [way.best, way.since] = [left, 0];
-    }
-    if (way.since === 0) this.mark = { x: b.x, z: b.z, yx: y.x, yz: y.z };
-    if (way.since > 2.6) {
-      // No nearer for a while: walk along whatever it is, one way and then the other.
-      way.tries++;
-      way.round = (way.tries % 2 ? 1 : -1) * (1.3 + 0.25 * way.tries);
-      way.since = 0;
-      way.best = left + 1.5;
-    }
-    way.look -= dt;
-    if (door) {
-      way.round = 0;
-      this.aim = Math.atan2(-(door.x - b.x), -(door.z - b.z));
-    } else if (way.look <= 0) {
-      way.look = 0.12;
-      const straight = Math.atan2(-(x - b.x), -(z - b.z));
-      if (way.round && way.since > 1.1 + 0.35 * way.tries) way.round = 0;
-      let best = Infinity;
-      for (const o of [0, 0.4, -0.4, 0.8, -0.8, 1.25, -1.25, 1.8, -1.8, 2.5, -2.5]) {
-        const cost = this.trouble(straight + o, far) + 0.75 * Math.abs(wrapAngle(o - way.round)) + 0.35 * Math.abs(o - way.bend);
-        if (cost >= best) continue;
-        best = cost;
-        this.aim = straight + o;
-        this.chosen = o;
-      }
-      way.bend = this.chosen;
-    }
-    const off = wrapAngle(this.aim - b.yaw);
-    b.yaw = wrapAngle(b.yaw + clamp(off, -6 * dt, 6 * dt));
-    // Close to a spot, short steps: nobody walks in circles round where they want to stand.
-    const slow = Math.abs(off) > 1.2 ? 0.25 : far < 1.3 && Math.abs(off) > 0.35 ? 0.45 : 1;
-    const before = Math.hypot(b.x - y.x, b.z - y.z);
-    b.step(dt, { forward: slow, side: 0, run: run && far > 5 && slow === 1, jump: false });
-    // She waits for you to move, but not for long: a gate has room for one.
-    if (way.since < 1 && !way.tries) this.aside(before);
-    return false;
+    const there = this.legs.go(this.mate.body, this.you.body, [this.you.body], name, x, z, near, dt, run);
+    if (!there) this.mate.act = 'none';
+    return there;
   }
-  /** Nobody walks into your face: a step that would end there slides past instead. */
-  private aside(before: number): void {
-    const { you: { body: y }, mate: { body: b } } = this;
-    const d = Math.hypot(b.x - y.x, b.z - y.z);
-    const min = Math.min(ROOM - 0.15, before);
-    if (d >= min || d < 1e-3 || Math.abs(b.y - y.y) > 1.5) return;
-    [b.x, b.z] = this.world.push?.(y.x + ((b.x - y.x) / d) * min, y.z + ((b.z - y.z) / d) * min, b.y, 0.32) ?? [b.x, b.z];
-  }
-
-  private aim = 0;
-  private mark = { x: 0, z: 0, yx: 0, yz: 0 };
-  private chosen = 0;
 
   /** Whether you could see this spot now. */
   private seen(x: number, z: number): boolean {
@@ -682,7 +578,7 @@ export class Crew {
   }
 
   private follow(dt: number): void {
-    const { you, mate, way } = this;
+    const { you, mate, legs: { way, moving } } = this;
     const [y, b] = [you.body, mate.body];
     const far = Math.hypot(y.x - b.x, y.z - b.z);
     if (mate.act !== 'wave') mate.act = 'none';
@@ -715,7 +611,7 @@ export class Crew {
         return;
       }
     }
-    if (apart ? far < 16 : far < (this.moving ? 3 : 5)) {
+    if (apart ? far < 16 : far < (moving ? 3 : 5)) {
       this.still(dt);
       if (far < 1.1 && !apart) {
         // A step aside, so that nobody stands in anybody.
@@ -728,7 +624,7 @@ export class Crew {
     }
     const quick = Math.hypot(y.vx, y.vz) > 3.6 || far > 9;
     this.go('you', y.x, y.z, 2.8, dt, quick);
-    if (apart && this.trouble(b.yaw) > 6) this.still(dt);
+    if (apart && this.legs.trouble(b, [y], b.yaw) > 6) this.still(dt);
   }
 
   /** In your own house a companion sits down by the fire. */
@@ -762,7 +658,7 @@ export class Crew {
       this.still(dt);
       return this.spent >= seconds;
     };
-    const lostWay = this.way.tries > 6;
+    const lostWay = this.legs.way.tries > 6;
     if (job.kind === 'fish') {
       if (lostWay) return this.forget();
       // Standing with a line out takes as long as it takes.

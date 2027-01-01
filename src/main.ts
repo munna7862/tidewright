@@ -9,11 +9,12 @@ import { survey, type HomeState } from './game/homes.ts';
 import { newBoat, type BuiltBoat } from './game/boat.ts';
 import { newLock, type LockState } from './game/lock.ts';
 import { PERCH, SADDLE } from './game/cycle.ts';
+import { CAMP } from './game/wreck.ts';
 import { newLight } from './game/light.ts';
 import { isQuality, QUALITY, type QualityName } from './game/quality.ts';
 import { dropSave, loadSave } from './game/save.ts';
 import { forecast, type WeatherName } from './game/weather.ts';
-import { Figure, IDLE, type Doing, type Who } from './gfx/figure.ts';
+import { Figure, IDLE, type Body, type Doing } from './gfx/figure.ts';
 import { FishModel } from './gfx/fishModel.ts';
 import { NAMES } from './game/crew.ts';
 import { Hud, plain } from './ui/hud.ts';
@@ -64,7 +65,9 @@ export interface Shot {
   /** The axe is in your hands, this far through a stroke. */
   chopping?: number;
   /** People to look at: who, where, which way they face, and what they do. */
-  people?: readonly { who: Who; x: number; z: number; y?: number; yaw: number; doing?: Partial<Doing>; /** Sits on the back of the cycle. */ cycle?: boolean }[];
+  /** The wreck: how far the mast is up, which crates are open, and where the three of her are. */
+  wreck?: { spar?: number; crates?: readonly number[]; guests?: 'wait' | 'along' | 'home'; wait?: number };
+  people?: readonly { who: Body; x: number; z: number; y?: number; yaw: number; doing?: Partial<Doing>; /** Sits on the back of the cycle. */ cycle?: boolean }[];
   /** A house: where, its turn, and how many pieces stand. With `pegs` it is only being thought of; `toil` is work done on the next piece. */
   house?: { x: number; z: number; turn: number; built: number; pegs?: boolean; toil?: number };
   /** Gardens and yards: how far along the beds are, and whether the goat and the cat are there. */
@@ -189,12 +192,13 @@ async function main(): Promise<void> {
       return;
     }
     const { player, story } = game;
-    chart.draw(player.x, player.z, player.yaw, story.places, story.boats.map((b) => b.state), game.homestead.all, game.crew.met ? { ...game.crew.mate.body, name: NAMES[game.crew.mate.who] } : null, game.cycle.state.riding ? null : game.cycle.state);
+    chart.draw(player.x, player.z, player.yaw, story.places, story.boats.map((b) => b.state), game.homestead.all, game.crew.met ? { ...game.crew.mate.body, name: NAMES[game.crew.mate.who] } : null, game.cycle.state.riding ? null : game.cycle.state,
+      game.wreck.state.heard ? game.wreck.at : null, game.guests.out ? (game.guests.state.how === 'along' ? game.guests.people[0]!.body : game.guests.state) : null);
     $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours, !story.dial.state.mended)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
     const { crew } = game;
     const mate = NAMES[crew.mate.who];
     const beside = !crew.met ? `${mate} is waving at you, close by.` : crew.order === 'stay' ? (crew.site ? `${mate} stays and works here.` : `${mate} waits where you asked.`) : `${mate} comes along with you, and works on whatever you have begun.`;
-    $('aim').replaceChildren(...[...story.aims, game.cycle.state.known ? 'The cycle carries two. V whistles for it, wherever you left it.' : 'An old cycle with a second seat stands beside the path at Landing Bay.', ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: plain(line) })));
+    $('aim').replaceChildren(...[...story.aims, ...[game.wreck.aim, game.guests.aim].filter((t) => t !== null), game.cycle.state.known ? 'The cycle carries two. V whistles for it, wherever you left it.' : 'An old cycle with a second seat stands beside the path at Landing Bay.', ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: plain(line) })));
     const load = [
       ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(' and ')} teeth`] : []),
       ...(story.bag.includes('oil') ? ['a can of lamp oil'] : []),
@@ -249,7 +253,7 @@ async function main(): Promise<void> {
       const { pegging, axe } = game.homestead;
       const { cycle, player } = game;
       const { riding, known } = cycle.state;
-      $('t-cycle').hidden = !known || !!pegging || (!riding && (game.story.boat.state.aboard || Math.hypot(cycle.state.x - player.x, cycle.state.z - player.z) < 7));
+      $('t-cycle').hidden = !known || !!pegging || (!riding && (game.story.boat.state.aboard || Math.hypot(cycle.state.x - player.x, cycle.state.z - player.z) < 3));
       $('t-cycle').textContent = riding ? 'Bell' : 'Cycle';
       $('t-jump').hidden = riding;
       $('t-build').hidden = !axe || riding;
@@ -343,7 +347,7 @@ async function main(): Promise<void> {
       + `${(i.render.triangles / 1e6).toFixed(2)} M triangles\n${clockText(game.hours)}`);
   }, 400);
 
-  const sitters: Record<Who, Figure>[] = [];
+  const sitters: Map<Body, Figure>[] = [];
   const row: FishModel[] = [];
   const shoot = (s: Shot): void => {
     const cam = game.engine.camera;
@@ -419,6 +423,20 @@ async function main(): Promise<void> {
       while (woods.stands(tree)) woods.chop(tree, 0.5, { x: s.x, z: s.z }, s.hours);
       woods.step(t, s.hours, []);
     }
+    if (s.wreck) {
+      const { spar = 0, crates = [], guests } = s.wreck;
+      Object.assign(game.wreck.state, { spar, seen: true, heard: true, crates: game.wreck.state.crates.map((_, i) => crates.includes(i)) });
+      game.guests.state = { how: 'shut', x: 0, z: 0, day: 1e5 };
+      if (guests) {
+        game.guestsModel.prepare(true);
+        const house = game.homestead.homes[0];
+        const camp = game.wreck.spot(CAMP.x, CAMP.z);
+        Object.assign(game.guests.state, { how: guests, ...(guests === 'home' && house ? { x: house.x, z: house.z } : { x: camp.x, z: camp.z }) });
+        game.hours = s.hours;
+        for (let i = 0; i < (s.wreck.wait ?? 40); i++) game.guests.step(0.05, { hours: s.hours, you: Object.assign(game.player, { x: s.x, z: s.z }), mate: game.crew.mate.body, away: false });
+      }
+      for (let i = 0; i < 80; i++) game.wreckModel.update(0.05, game.engine);
+    }
     game.step(0);
     const { boats } = game.story;
     boats.length = 1;
@@ -446,9 +464,11 @@ async function main(): Promise<void> {
       cam.position.set(back.x, game.cycle.y + SADDLE.eye, back.z);
       cam.rotation.set(s.pitch ?? -0.16, s.yaw ?? 0, 0, 'YXZ');
     }
-    for (const both of sitters) for (const f of Object.values(both)) f.hide();
+    for (const both of sitters) for (const f of both.values()) f.hide();
     s.people?.forEach((p, i) => {
-      const f = (sitters[i] ??= { juno: new Figure('juno'), tam: new Figure('tam') })[p.who];
+      const own = (sitters[i] ??= new Map<Body, Figure>());
+      const f = own.get(p.who) ?? new Figure(p.who);
+      own.set(p.who, f);
       game.engine.built.add(f.mesh);
       game.engine.builtShadows.add(f.shadow);
       if (p.cycle) return f.stand(0, PERCH.x, PERCH.y, PERCH.z, 0, { ...IDLE, ...p.doing }, game.cyclePose);

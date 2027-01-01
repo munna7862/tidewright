@@ -14,7 +14,7 @@ const LYING: Record<Who, number> = { juno: 1.7, tam: 1.79 };
 
 const WOOD: Finish = { stuff: 'wood', tone: 0.85 };
 
-function hammer(k: Kit): void {
+export function hammer(k: Kit): void {
   k.beam([0, -0.05, 0], [0, 0.3, 0], 0.026, 0.032, WOOD);
   k.box(0.012, 0.31, 0, 0.12, 0.04, 0.04, { stuff: 'iron', tone: 1 });
 }
