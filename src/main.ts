@@ -138,7 +138,7 @@ async function main(): Promise<void> {
 
   const touched = byTouch();
   const keys = touched ? 'Your left thumb walks, and runs if it slides far. Your right thumb looks around. Tap the words that appear to do things.'
-    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, F takes out your fishing rod, Q turns or changes what is in your hands, C changes to your companion, Tab opens your map and journal.';
+    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, F takes out your fishing rod, T your seedlings, Q turns or changes what is in your hands, C changes to your companion, Tab opens your map and journal.';
   note.textContent = keys;
   if (save) {
     begin.textContent = 'Go on';
@@ -237,10 +237,14 @@ async function main(): Promise<void> {
     game.input.asKey($('t-build'), 'KeyB');
     game.input.asKey($('t-swap'), 'KeyC');
     game.input.asKey($('t-rod'), 'KeyF');
+    game.input.asKey($('t-plant'), 'KeyT');
     setInterval(() => {
       const { pegging, axe } = game.homestead;
       $('t-build').hidden = !axe;
       $('t-swap').hidden = !game.crew.met || !!pegging || game.story.boat.state.aboard;
+      const { planting, grove } = game.homestead;
+      $('t-plant').hidden = (!grove.count && !planting) || !!pegging || game.story.boat.state.aboard;
+      $('t-plant').textContent = planting ? 'Put away' : 'Plant';
       $('t-rod').hidden = !game.homestead.angling.rods || !!pegging;
       $('t-rod').textContent = game.homestead.angling.out ? 'Rod away' : 'Fish';
       $('t-swap').textContent = `Be ${NAMES[game.crew.mate.who]}`;

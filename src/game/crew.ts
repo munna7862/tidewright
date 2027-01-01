@@ -7,7 +7,7 @@ import { VINES_A_ROPE, type Homestead } from './homestead.ts';
 import { insideMill } from './mill.ts';
 import { Player, type Footing } from './player.ts';
 import type { Deed, Told } from './story.ts';
-import { BEAT, type Pile, type Tree } from './woods.ts';
+import { BEAT, TREE_KINDS, type Pile, type Tree } from './woods.ts';
 import { nextSpot, type Spot } from './ways.ts';
 
 /** The two who live on Skerrow. Change a name here and it changes everywhere. */
@@ -51,6 +51,7 @@ type Job =
   | { kind: 'rope'; home: HomeState }
   | { kind: 'build'; home: HomeState }
   | { kind: 'tend'; task: Task }
+  | { kind: 'plant'; x: number; z: number }
   | { kind: 'fish'; x: number; z: number; yaw: number };
 
 /** What the island tells a companion each moment. */
@@ -93,6 +94,7 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     sow: ['Two to a hole, and one for the birds.', 'Straight rows. I used the rule.'],
     water: ['Drink up, you lot.', 'There. Better than rain.'],
     pick: ['Look at the size of this!', 'Supper is looking up.'],
+    plant: ['Room for its elbows. I measured.', 'Grow tall, you.', 'In fifty years somebody will thank us. Or tomorrow.'],
     eggs: ['Still warm, these.'],
     milk: ['Hold still, you.', 'Three jugs. Good girl.'],
     fence: ['That will keep the sheep out. Mostly.', 'A good fence. I measured the gaps.'],
@@ -123,6 +125,7 @@ const LINES: Record<Who, Record<string, readonly string[]>> = {
     sow: ['In you go.', 'Grow well.'],
     water: ['A drop for everyone.'],
     pick: ['That is dinner.', 'Good ground, this.'],
+    plant: ['Another one in.', 'Stand straight, lad.'],
     eggs: ['Thank you, ladies.'],
     milk: ['Easy now. There.'],
     fence: ['Solid. I leaned on it.'],
@@ -325,6 +328,8 @@ export class Crew {
       stead.gain('wood', mate.logs);
       mate.logs = 0;
     }
+    const row = this.planting();
+    if (row) return row;
     if (!h) return this.lines() ?? this.chores();
     // The first beam is yours to lay: until then the pegs can still be moved.
     if (!stead.lacks(h)) {
@@ -346,6 +351,8 @@ export class Crew {
       let best: Tree | null = null;
       let far = Infinity;
       woods.near(h.x, h.z, reach, (t, d) => {
+        // What was planted is for you to fell.
+        if (t.planted) return;
         // The one you are cutting is yours.
         if (woods.wear.has(t.id) && t.id !== this.measured && Math.hypot(t.x - yx, t.z - yz) < 4) return;
         // Not too far from the site, and not too far to walk from here.
@@ -394,13 +401,22 @@ export class Crew {
     this.say(yours ? 'first_fish' : 'fish', 6);
   }
 
+  /** While you plant trees, a place for one beside each of yours. One seedling is always left for you. */
+  private planting(): Job | null {
+    const { stead, order, you } = this;
+    if (order !== 'along' || !stead.planting || stead.sincePlant > 30 || stead.grove.count < 2 || stead.row.length >= stead.yours * 2) return null;
+    const at = stead.beside(you.body);
+    return at && { kind: 'plant', ...at };
+  }
+
   /** With nothing to build there is always the garden. */
   private chores(): Job | null {
     const { you, mate, order } = this;
     // She comes in to sit with you, unless she was asked to stay.
     if (order === 'along' && this.home()) return null;
     const at = order === 'along' ? you.body : mate.body;
-    const task = this.stead.farm.tasks(at, you.body).find((t) => (this.put.get(t.id) ?? 0) < this.clock && Math.hypot(t.x - at.x, t.z - at.z) < 45);
+    const all = [...this.stead.farm.tasks(at, you.body), ...this.stead.thirsty(at, you.body)];
+    const task = all.find((t) => (this.put.get(t.id) ?? 0) < this.clock && Math.hypot(t.x - at.x, t.z - at.z) < 45);
     return task ? { kind: 'tend', task } : null;
   }
   /** Chores that could not be done, for a while. */
@@ -419,6 +435,10 @@ export class Crew {
     if (job.kind === 'rope') return stores.vine < VINES_A_ROPE;
     if (job.kind === 'deliver') return this.mate.logs === 0;
     if (job.kind === 'tend') return false;
+    if (job.kind === 'plant') {
+      const { planting: p, grove, plot, all } = this.stead;
+      return !p || this.order !== 'along' || grove.count < 2 || Math.hypot(p.x - job.x, p.z - job.z) < 2 || grove.refuses(job.x, job.z, plot!, all) !== null;
+    }
     if (job.kind === 'fish') return !this.waters || this.order !== 'along' || !!this.site?.built || Math.hypot(job.x - this.you.body.x, job.z - this.you.body.z) > 8;
     if (!this.stead.all.includes(job.home)) return true;
     return this.stead.lacks(job.home) !== null || job.home.built >= whole(job.home) - (job.home.kind ? 0 : 1);
@@ -463,7 +483,7 @@ export class Crew {
       if (this.job) this.way.to = '';
     }
     // When you go off somewhere, the work is left for later.
-    if (this.job && this.job.kind !== 'tend' && this.job.kind !== 'fish' && this.order === 'along' && !this.site) this.forget();
+    if (this.job && this.job.kind !== 'tend' && this.job.kind !== 'fish' && this.job.kind !== 'plant' && this.order === 'along' && !this.site) this.forget();
     // You have cast a line, so the weeding can wait.
     if (this.job?.kind === 'tend' && this.waters && this.order === 'along') this.forget();
     if (this.job?.kind === 'tend' && (this.site?.built || Math.hypot(this.job.task.x - you.body.x, this.job.task.z - you.body.z) > (this.order === 'along' ? 50 : 1e9) || (this.order === 'along' && this.home()))) this.forget();
@@ -781,6 +801,21 @@ export class Crew {
       if (!start(task.how, task.seconds)) return;
       this.put.set(task.id, this.clock + 3);
       if (task.do()) this.say(task.says, 25);
+      return this.forget();
+    }
+    if (job.kind === 'plant') {
+      if (lostWay) {
+        this.stead.sincePlant = 1e6;
+        return this.forget();
+      }
+      if (!this.go(`plant ${job.x}`, job.x, job.z, 0.9, dt, true)) return;
+      if (!this.face(job.x, job.z, dt)) return;
+      if (!start('sow', 1.6)) return;
+      const { grove, planting } = stead;
+      // The kind you hold, if that leaves you one.
+      const kind = [planting!.kind, ...TREE_KINDS].find((k) => grove.seedlings[k] > (k === planting!.kind ? 1 : 0));
+      if (kind) stead.plant(kind, job.x, job.z);
+      this.say('plant');
       return this.forget();
     }
     const h = job.home;

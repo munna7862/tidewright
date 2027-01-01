@@ -56,6 +56,7 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 17. Fields, a mill for flour, a cow and her calf.
 18. Boats built on the beach: a rowing boat and a cutter.
 19. Fishing.
+20. A bed for two, and trees to plant.
 
 ### Growing it into a bigger open world
 

@@ -207,6 +207,9 @@ const NEEDED: readonly { x: number; z: number; r: number }[] = [
   ...Object.values(THING_SPOTS).map((p) => ({ x: p.x, z: p.z, r: 9 })), ...Object.values(WHEEL_SPOTS).map((p) => ({ x: p.x, z: p.z, r: 9 })),
 ];
 
+/** Whether the island needs this spot itself: no more than `most` metres round each such place count. */
+export const wanted = (x: number, z: number, most = Infinity): boolean => NEEDED.some((p) => Math.hypot(p.x - x, p.z - z) < Math.min(p.r, most));
+
 type Placed = { x: number; z: number; turn: number; kind?: Kind };
 /** Whether two plots lie too close together for two people to pass between them. */
 function touch(a: Placed, b: Placed): boolean {
@@ -260,14 +263,14 @@ export function survey(plot: Plot, x: number, z: number, turn: number, others: r
     else if (!reach || hi > 8 || river < 40 || (Math.abs(z - LOCK.z) < 60 && x > LOCK.pool.x0 - 60 && x < LOCK.cut.x1 + 20)) why = 'A boat is built on the beach, close to deep water';
     else if (hi - lo > lot.steep) why = 'Too steep to build her here';
     else if (blocked) why = blocked;
-    else if (NEEDED.some((p) => Math.hypot(p.x - x, p.z - z) < Math.min(p.r, 8))) why = 'This ground is wanted for other things';
+    else if (wanted(x, z, 8)) why = 'This ground is wanted for other things';
     else if (path > 0.12) why = 'The path has to stay free';
     else if (others.some((h) => touch(h, here))) why = 'Too close to what stands here already';
     return { x, z, y, turn, why };
   }
   if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 30 || lo < 2.2) why = 'The sea would come in here';
   else if (river < 13 || canal || nearestOnLine(CAUSEWAY.points, x, z).dist < 9) why = 'Too close to the water';
-  else if (NEEDED.some((p) => Math.hypot(p.x - x, p.z - z) < p.r)) why = 'This ground is wanted for other things';
+  else if (wanted(x, z)) why = 'This ground is wanted for other things';
   else if (path > 0.12) why = 'The path has to stay free';
   else if (others.some((h) => touch(h, here))) why = 'Too close to what stands here already';
   else if (hi - lo > lot.steep) why = 'The ground is too steep';

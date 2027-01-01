@@ -34,6 +34,8 @@ export interface Tree {
   vine: boolean;
   /** Its place among the round things that stop your feet. */
   solid: number;
+  /** Somebody planted it. Once felled it is gone, and wants planting again. */
+  planted?: boolean;
 }
 
 /** Logs that lie ready to be picked up. */
@@ -42,6 +44,8 @@ export interface Pile {
   z: number;
   turn: number;
   logs: number;
+  /** Seedlings of this kind stood at the foot of the tree. */
+  shoots?: TreeKind;
 }
 
 /** What the woods remember: when each tree was felled and each vine cut. */
@@ -104,11 +108,7 @@ export class Woods {
           id, kind, x, y, z, size, solid: at.get(`${x},${z}`) ?? -1,
           vine: kind !== 'birch' && hash2(id % 1000, Math.floor(id / 1000), 5077) < (kind === 'oak' ? 0.6 : 0.36),
         };
-        this.trees.set(id, tree);
-        const key = this.cell(x, z);
-        const cell = this.cells.get(key);
-        if (cell) cell.push(tree);
-        else this.cells.set(key, [tree]);
+        this.join(tree);
       }
     }
     const timber = new Set([...this.trees.values()].map((t) => t.solid));
@@ -124,7 +124,23 @@ export class Woods {
   get state(): WoodsState {
     // A tree that is just coming down counts as down, with its logs beside it.
     const down = this.falling.map((f) => this.pileOf(f));
-    return { felled: [...this.felled], bare: [...this.bare], piles: [...this.piles, ...down].map((p) => ({ ...p })) };
+    return { felled: [...this.felled].filter(([id]) => !this.trees.get(id)!.planted), bare: [...this.bare], piles: [...this.piles, ...down].map((p) => ({ ...p })) };
+  }
+
+  /** One more tree that can be cut. */
+  join(tree: Tree): void {
+    this.trees.set(tree.id, tree);
+    const key = this.cell(tree.x, tree.z);
+    const cell = this.cells.get(key);
+    if (cell) cell.push(tree);
+    else this.cells.set(key, [tree]);
+  }
+
+  private forget(tree: Tree): void {
+    this.trees.delete(tree.id);
+    this.felled.delete(tree.id);
+    const cell = this.cells.get(this.cell(tree.x, tree.z))!;
+    cell.splice(cell.indexOf(tree), 1);
   }
 
   private cell(x: number, z: number): number {
@@ -206,14 +222,18 @@ export class Woods {
 
   private pileOf({ tree, angle }: Falling): Pile {
     const out = 2.6;
-    return { x: tree.x + Math.cos(angle) * out, z: tree.z + Math.sin(angle) * out, turn: -angle, logs: TIMBER[tree.kind].logs };
+    return { x: tree.x + Math.cos(angle) * out, z: tree.z + Math.sin(angle) * out, turn: -angle, logs: TIMBER[tree.kind].logs, shoots: tree.kind };
   }
+
+  /** Called when seedlings are picked up with the logs. */
+  found: (kind: TreeKind) => void = () => {};
 
   take(pile: Pile): number {
     const i = this.piles.indexOf(pile);
     if (i < 0) return 0;
     this.piles.splice(i, 1);
     this.sound('knock', pile.x, pile.z);
+    if (pile.shoots) this.found(pile.shoots);
     this.changes++;
     return pile.logs;
   }
@@ -238,6 +258,7 @@ export class Woods {
       if (f.t < FALL + LIE) continue;
       this.falling.splice(this.falling.indexOf(f), 1);
       this.piles.push(this.pileOf(f));
+      if (f.tree.planted) this.forget(f.tree);
       this.changes++;
     }
     // When hours pass at once, everybody's eyes were shut.
