@@ -75,6 +75,8 @@ export class Game {
   private reading = 0;
   /** Where the eyes come from when you become the other one, and how far along they are. */
   private flight: { x: number; y: number; z: number; yaw: number; pitch: number; t: number } | null = null;
+  /** The hour has leapt: the sky is painted whole for one frame, or clouds from before would hang in it for a second. */
+  private jumped = false;
   /** Seconds into a sleep. */
   private nap: number | null = null;
   readonly millModel: MillModel;
@@ -242,7 +244,8 @@ export class Game {
       this.last = now;
       if (this.pacer.tick(real)) this.fit();
       this.step(this.paused ? 0 : Math.min(real, 0.1));
-      this.engine.render(heavens(this.hours));
+      this.engine.render(heavens(this.hours), this.jumped);
+      this.jumped = false;
     };
     requestAnimationFrame(frame);
   }
@@ -585,6 +588,7 @@ export class Game {
     if (before < 1.3 && this.nap >= 1.3) {
       this.hours = Math.max(this.hours, homestead.wake);
       this.mood = new Mood(this.hours);
+      this.jumped = true;
       this.crew.wake(this.crew.home(), this.hours % 24 < 12);
       const bed = homestead.homes.find((h) => within(h, this.player.x, this.player.z));
       if (bed) homestead.farm.slept(bed);
