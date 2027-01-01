@@ -702,7 +702,7 @@ export class Game {
       goRound(this.player, story.swing);
       story.swing = 0;
     }
-    this.watcher?.tally(this.homestead.angling.gauge ?? (Math.min(this.homestead.quiet, this.homestead.farm.quiet) < 14 ? this.homestead.tally : null));
+    this.watcher?.tally(this.homestead.angling.gauge);
     const told = [...story.tell.splice(0), ...this.homestead.tell.splice(0), ...this.homestead.angling.tell.splice(0)];
     this.reading -= dt;
     // A companion waits until other words have been read.
