@@ -72,6 +72,8 @@ const SITE = 95;
 const PACE = 0.75;
 /** Seconds that a remark may wait for its turn. */
 const LATE = 6;
+/** What is said about something that happened, and can wait until other words have been read. */
+const NEWS: ReadonlySet<string> = new Set(['hello', 'hello_axe', 'done', 'boat', 'first_fish', 'fence', 'hull', 'morning', 'evening']);
 /** How near a companion walks past you. */
 const ROOM = 0.85;
 
@@ -249,7 +251,7 @@ export class Crew {
     if (Math.hypot(body.x - this.you.body.x, body.z - this.you.body.z) > 26) return;
     if (this.clock < (this.said.get(what) ?? -Infinity)) return;
     const list = LINES[who][what]!;
-    this.tell.push({ text: `${NAMES[who]}: “${list[this.turn++ % list.length]}”`, at: this.clock });
+    this.tell.push({ text: `${NAMES[who]}: “${list[this.turn++ % list.length]}”`, ...(NEWS.has(what) ? {} : { at: this.clock }) });
     this.said.set(what, this.clock + (list.length > 1 ? 55 : 240));
     this.quiet = wait;
   }
@@ -515,7 +517,7 @@ export class Crew {
   }
 
   /** How bad it would be to go this way for a couple of steps. */
-  private trouble(yaw: number): number {
+  private trouble(yaw: number, left = Infinity): number {
     const b = this.mate.body;
     let cost = 0;
     let y = b.y;
@@ -526,7 +528,7 @@ export class Crew {
       const weight = d < 1 ? 1.6 : 1;
       if (Math.hypot(p[0] - x, p[1] - z) > 0.03) cost += 2.2 * weight;
       const you = this.you.body;
-      if (Math.hypot(you.x - x, you.z - z) < ROOM && Math.abs(you.y - h) < 1.5) cost += 1.8 * weight;
+      if (!this.way.tries && d < left && Math.hypot(you.x - x, you.z - z) < ROOM && Math.abs(you.y - h) < 1.5) cost += 1.8 * weight;
       if (h - y > 0.95) cost += 2.6 * weight;
       if (y - h > 1.1) cost += 3 * weight;
       const deep = this.world.water(x, z) - h;
@@ -593,7 +595,7 @@ export class Crew {
       if (way.round && way.since > 1.1 + 0.35 * way.tries) way.round = 0;
       let best = Infinity;
       for (const o of [0, 0.4, -0.4, 0.8, -0.8, 1.25, -1.25, 1.8, -1.8, 2.5, -2.5]) {
-        const cost = this.trouble(straight + o) + 0.75 * Math.abs(wrapAngle(o - way.round)) + 0.35 * Math.abs(o - way.bend);
+        const cost = this.trouble(straight + o, far) + 0.75 * Math.abs(wrapAngle(o - way.round)) + 0.35 * Math.abs(o - way.bend);
         if (cost >= best) continue;
         best = cost;
         this.aim = straight + o;
@@ -607,7 +609,8 @@ export class Crew {
     const slow = Math.abs(off) > 1.2 ? 0.25 : far < 1.3 && Math.abs(off) > 0.35 ? 0.45 : 1;
     const before = Math.hypot(b.x - y.x, b.z - y.z);
     b.step(dt, { forward: slow, side: 0, run: run && far > 5 && slow === 1, jump: false });
-    this.aside(before);
+    // She waits for you to move, but not for long: a gate has room for one.
+    if (way.since < 1 && !way.tries) this.aside(before);
     return false;
   }
   /** Nobody walks into your face: a step that would end there slides past instead. */

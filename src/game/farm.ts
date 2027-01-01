@@ -124,6 +124,8 @@ export const roosting = (b: Beast): boolean => b.kind === 'hen' && b.rest > 0.7;
 const CALLS: Record<Beast['kind'], Cry> = { hen: 'cluck', goat: 'goat', cat: 'meow', cow: 'moo', calf: 'moo' };
 /** Animals that stop your feet: half the length of the back, and half its width. */
 const BULK: Partial<Record<Beast['kind'], { long: number; wide: number }>> = { cow: { long: 0.62, wide: 0.34 }, calf: { long: 0.32, wide: 0.2 }, goat: { long: 0.3, wide: 0.19 } };
+/** The most that animals move anybody in one step. */
+const SHOVE = 0.25;
 const HENS = 4;
 const LAY = 7;
 /** Where the hens are fed, in the yard's own metres. */
@@ -176,6 +178,8 @@ export class Farm {
   private dish = 0;
   /** Seconds since you last sowed something, or since there was new ground. */
   private unsown = 0;
+  /** You were in a garden or a field a moment ago. */
+  private among = false;
   private meals = 0;
   private hours = -1;
   private readonly lot: Lot;
@@ -391,6 +395,7 @@ export class Farm {
 
   /** Keeps people out of the larger animals. */
   push(x: number, z: number, y: number, radius: number): [number, number] {
+    const from = [x, z] as const;
     for (const b of this.beasts) {
       const bulk = BULK[b.kind];
       if (!bulk || Math.abs(x - b.x) > 2 || Math.abs(z - b.z) > 2 || Math.abs(y - b.y) > 1.2) continue;
@@ -404,7 +409,9 @@ export class Farm {
       if (d > 1e-4) [x, z] = [x + (dx / d) * (min - d), z + (dz / d) * (min - d)];
       else [x, z] = [x + c * min, z - s * min];
     }
-    return [x, z];
+    // Two animals at once must not shove anybody through a fence.
+    const far = Math.hypot(x - from[0], z - from[1]);
+    return far > SHOVE ? [from[0] + ((x - from[0]) / far) * SHOVE, from[1] + ((z - from[1]) / far) * SHOVE] : [x, z];
   }
 
   /** What each bed asks for just now. */
@@ -476,6 +483,7 @@ export class Farm {
           const first = !this.picked;
           const crop = b.crop!;
           this.pick(b);
+          this.leave();
           sound('pluck');
           if (first) this.lot.say(`The first ${CROPS[crop].name} from your own ground. Cook at the hearth in your house.`, true);
         },
@@ -635,6 +643,10 @@ export class Farm {
   /** Work for a companion, the nearest first. What you stand beside is left to you. */
   tasks(at: { x: number; z: number }, you: { x: number; z: number }): Task[] {
     const list: Task[] = [];
+    // Somebody who comes back to a garden gets to choose again.
+    const among = this.ground.some((h) => within(h, you.x, you.z, 3));
+    if (among && !this.among) this.leave();
+    this.among = among;
     const free = (p: { x: number; z: number }): boolean => Math.hypot(p.x - you.x, p.z - you.z) > 2.4;
     for (const h of this.ground) {
       if (Math.hypot(h.x - at.x, h.z - at.z) > 70) continue;

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Crew, newCrew, type CrewState } from '../src/game/crew.ts';
 import { DAY_SECONDS, heavens } from '../src/game/clock.ts';
 import { BEDS, SEEDS } from '../src/game/farm.ts';
-import { DONE, outward, survey, whole, within, type Plot } from '../src/game/homes.ts';
+import { DONE, outward, PLANS, survey, whole, within, type Plot } from '../src/game/homes.ts';
 import { blockSolids, Homestead, newHomestead, type HomesteadState } from '../src/game/homestead.ts';
 import { lightSolids } from '../src/game/light.ts';
 import { lockSolids, Lock, canalWater } from '../src/game/lock.ts';
@@ -520,4 +520,68 @@ test('asking her to wait takes a look at her, however near she stands', () => {
   const offered = (look: { x: number; y: number; z: number }): string | undefined => pickDeed(isle.crew.deeds(), eye, look, height)?.id;
   assert.equal(offered({ x: 0, y: 0, z: -1 }), undefined);
   assert.equal(offered({ x: 0.93, y: -0.36, z: 0 }), 'mate');
+});
+
+test('wherever you stand she gets past: in a gate, on her spot, and on the way to the fire', () => {
+  for (const kind of ['garden', 'byre'] as const) for (const off of [1.2, 0, -0.75]) {
+    const isle = new Isle(61, 640, planted(61, 640, kind));
+    const h = isle.stead.works[0]!;
+    const { gate, d } = PLANS[kind];
+    const [you, out] = [outward(h, gate.x, d + off), outward(h, gate.x + 0.3, d + 4)];
+    isle.crew.you.body.put(you.x, height(you.x, you.z), you.z);
+    isle.crew.mate.body.put(out.x, height(out.x, out.z), out.z);
+    isle.crew.order = 'stay';
+    let q = 0;
+    for (; q < 60 && !within(h, isle.crew.mate.body.x, isle.crew.mate.body.z, -0.3); q += DT) isle.tick();
+    assert.ok(q < 60, `${kind}, ${off} m from the gate`);
+  }
+  for (const [x, z] of [[1.5, 3.4], [1.5, 3.05]] as const) {
+    const homes = plot(70, 622, 0.35, 1);
+    const at = outward(homes[0]!, x, z);
+    const isle = new Isle(at.x, at.z, { ...newHomestead(), axe: true, homes, stores: { wood: 99, vine: 0, rope: 20 } });
+    for (let q = 0; q < 200 && isle.stead.homes[0]!.built < DONE - 1; q += DT) isle.tick();
+    assert.equal(isle.stead.homes[0]!.built, DONE - 1, `you at ${x}, ${z}`);
+  }
+  const homes = plot(70, 622, 0.35, DONE);
+  const home = homes[0]!;
+  const at = outward(home, 2.1, 1.5);
+  const isle = new Isle(at.x, at.z, { ...newHomestead(), homes });
+  isle.crew.you.body.put(at.x, home.y, at.z);
+  let sat = 0;
+  for (let q = 0; q < 40; q += DT) {
+    isle.tick();
+    if (isle.crew.mate.act === 'sit') sat += DT;
+  }
+  assert.ok(sat > 15, `she sat for ${sat.toFixed(0)} s`);
+});
+
+test('a bed that you have picked is yours to sow again', () => {
+  const isle = new Isle(61, 640, planted(61, 640, 'garden'));
+  const h = isle.stead.works[0]!;
+  const beds = isle.stead.farm.bedsOf(h);
+  for (let q = 0; q < 90; q += DT) isle.tick();
+  beds.forEach((b) => Object.assign(b, { crop: 'carrot', grown: 0.2, wet: 12 }));
+  beds[7]!.grown = 1;
+  const { x, z } = outward(h, BEDS.garden[7]!.x, BEDS.garden[7]!.z);
+  const pick = isle.stead.farm.deeds(x, z).find((d) => /pick/.test(d.label))!;
+  for (let i = 0; i < 60 && beds[7]!.crop; i++) {
+    pick.act(DT);
+    isle.stead.step(DT, isle.hours, [isle.crew.you.body]);
+  }
+  assert.equal(beds[7]!.crop, null);
+  for (let q = 0; q < 20; q += DT) isle.tick();
+  assert.equal(beds[7]!.crop, null);
+});
+
+test('the cow does not walk into people who stand still', () => {
+  const isle = new Isle(61, 640, planted(61, 640, 'byre'));
+  isle.crew.order = 'stay';
+  let moved = 0;
+  const you = isle.crew.you.body;
+  for (let q = 0; q < 400; q += DT) {
+    const { x, z } = you;
+    isle.tick();
+    moved += Math.hypot(you.x - x, you.z - z);
+  }
+  assert.ok(moved < 1, `she moved you ${moved.toFixed(1)} m`);
 });
