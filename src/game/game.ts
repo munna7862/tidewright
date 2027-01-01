@@ -588,6 +588,8 @@ export class Game {
     if (before < 1.3 && this.nap >= 1.3) {
       this.hours = Math.max(this.hours, homestead.wake);
       this.mood = new Mood(this.hours);
+      // The clouds of the new hour, before the sky is painted.
+      this.weather(0);
       this.jumped = true;
       this.crew.wake(this.crew.home(), this.hours % 24 < 12);
       const bed = homestead.homes.find((h) => within(h, this.player.x, this.player.z));
