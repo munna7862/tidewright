@@ -65,13 +65,31 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 26. **What you have.** A row along the top with a small picture, a name and a count for every thing you carry or have laid by.
 27. **Houses of your own drawing.** Floors, walls, windows, doors, railings, stairs, roofs and furniture, one piece at a time, up to three storeys and in any shape, on open ground or on to a house that stands. Roofs shape themselves, floors dig into a slope, and a piece you cannot pay for is marked out for Juno and you to put up later. Any house with walls, a roof, a door and a bed is a home.
 
-### Growing it into a bigger open world
+### Next: ten things to add
 
-- **More islands.** The ground is made from a seed and a layout, so a second island is a second layout. Each one loads when you sail near it. Each has its own weather, rock and machine: a tidal mill, a rope railway, an orrery, a foghorn, a salt works.
-- **More life.** Gulls that land and nest, deer in the wood, seals, and seasons.
-- **People.** Mending a machine brings someone back: a miller, a keeper, a lock-keeper. They have a home, a daily round and work to do.
-- **Agents.** Those people are the doorway to Munna's idea of AI characters living in an open world. The rules already run without graphics, so the same island can be stepped by a server, with each resident deciding what to do every few seconds. Simple learning agents come first, so it costs nothing to run.
-- **Together.** Two players on one island, once the world runs on a server.
+Chosen with the owner on 1 January 2027. He asked for number 2 first and then number 1; the others are ideas until he picks them. Each one keeps to the three rules above and to the steps below it: built, reviewed once, fixed, merged, played, and only then the next.
+
+| | What | What it means here | Stands |
+| --- | --- | --- | --- |
+| 2 | **Lanterns and torches** | A light for your hand, and lights to set down in rooms, on paths and by the water. They come on by themselves at dusk. Rooms without a fire stop being black at night | Being built |
+| 1 | **Friends with minds of their own** | Juno, Tori, Kira and Lyra remember what happened, want things, make plans for the day, help each other, and talk with you about all of it. Plain rules in the game, with nothing to pay for and nothing sent anywhere | After the lights |
+| 3 | **Underwater diving** | Coral, sunken treasure, and a cave that only low tide opens | Idea |
+| 4 | **A volcano island** | A large new island to sail to, with its own rock, weather and machine to mend | Idea |
+| 5 | **Seasons** | Autumn leaves, a little snow, and crops that follow the year | Idea |
+| 6 | **Festivals** | Music, dancing and cooking round a fire on the beach | Idea |
+| 7 | **A dog** | It follows you, digs up buried things and rides in the boat | Idea |
+| 8 | **A mystery** | Who lived on Skerrow before, told by letters that you find | Idea |
+| 9 | **Dolphins and whales** | They swim beside your boat on calm days | Idea |
+| 10 | **Play together** | A friend joins your island online. It needs a server, so it comes last | Idea |
+
+How they lean on each other: lights make festivals and the cave worth seeing; minds come before festivals, so that the friends have a reason to dance; the mystery can lead to the volcano island. Agents that live their own lives, the older idea below, begin with number 1: the rules already run without graphics, so the same minds could one day be stepped by a server.
+
+### Further off
+
+- **More machines and islands.** The ground is made from a seed and a layout, so a second large island is a second layout that loads when you sail near it: a tidal mill, a rope railway, an orrery, a foghorn, a salt works.
+- **More life.** Gulls that land and nest, and seals.
+- **People who come back.** Mending a machine brings someone home: a miller, a keeper, a lock-keeper, each with a daily round.
+- **Agents.** Those people are the doorway to Munna's idea of AI characters living in an open world, each deciding what to do every few seconds. Simple learning agents come first, so it costs nothing to run.
 
 ### Not decided here
 
