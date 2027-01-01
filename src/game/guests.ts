@@ -441,6 +441,13 @@ export class Guests {
       }
       this.busy[i] = 0;
       const close = Math.hypot(you.x - b.x, you.z - b.z) < 2.6;
+      if (close && !visit && post.act === 'sit') {
+        // She keeps her seat while you talk, and looks up.
+        this.legs[i]!.still(b, dt);
+        b.yaw = wrapAngle(b.yaw + clamp(wrapAngle(post.yaw - b.yaw), -4 * dt, 4 * dt));
+        g.act = 'sit';
+        return;
+      }
       if (close || visit || post.act === 'none') {
         this.stand(g, i, close ? you : visit ? this.people[(i + 1) % 3]!.body : h, dt);
         g.act = close || (visit && t % 14 < 7) ? 'talk' : 'none';
