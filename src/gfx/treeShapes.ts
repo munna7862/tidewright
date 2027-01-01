@@ -448,7 +448,7 @@ function fruit(kind: 'palm' | 'banana' | 'mango'): THREE.BufferGeometry {
       for (let k = 0; k < 7; k++) {
         const a = (k / 7) * 6.283 + tier * 0.4;
         const out = new V(Math.cos(a), 0, Math.sin(a));
-        b.ball(new V(0.65, 2.17 - tier * 0.16, 0.02).addScaledVector(out, 0.13 - tier * 0.012), 0.036, out.clone().multiplyScalar(0.9).add(new V(0, 2.3, 0)), 0.6);
+        b.ball(new V(0.65, 2.17 - tier * 0.16, 0.02).addScaledVector(out, 0.13 - tier * 0.012), 0.03, out.clone().multiplyScalar(0.9).add(new V(0, 3.1, 0)), 0.6);
       }
     }
     b.ball(new V(0.66, 1.34, 0.02), 0.06, new V(0, 1.7, 0), 0.6);
@@ -456,8 +456,8 @@ function fruit(kind: 'palm' | 'banana' | 'mango'): THREE.BufferGeometry {
     for (let k = 0; k < 20; k++) {
       const a = k * 2.39996;
       const r = 1.5 + 1.7 * rng();
-      const p = new V(Math.cos(a) * r, 2.5 + rng() * 0.5, Math.sin(a) * r);
-      b.tube([p.clone().add(new V(0, 1.1, 0)), p], [0.012, 0.012], 3, () => 0.25);
+      const p = new V(Math.cos(a) * r, 2.66 + rng() * 0.5, Math.sin(a) * r);
+      b.tube([p.clone().add(new V(0, 0.92, 0)), p], [0.012, 0.012], 3, () => 0.25);
       b.ball(p.clone().add(new V(0, -0.1, 0)), 0.085, new V(0.12, 1.4, 0), 0.25);
     }
   }
