@@ -629,6 +629,48 @@ function strike(d: Doing, time: number): Pose {
   } else if (d.act === 'wave') {
     p.armR = [0.25, 2.35, 0, 0.55 + 0.35 * Math.sin(t * Math.PI * 6)];
     p.head[2] = 0.08;
+  } else if (d.act === 'dance') {
+    // A hop on every beat, one foot and then the other, with the arms up.
+    const a = t * Math.PI * 4;
+    const hop = Math.abs(Math.sin(a));
+    const side = Math.sin(t * Math.PI * 2);
+    p.lift = 0.055 * hop;
+    p.hips = [-0.03, 0.16 * side, 0.07 * side];
+    p.chest = [0.02, -0.2 * side, -0.09 * side];
+    p.head = [0.04, 0.1 * side, 0.08 * side];
+    p.armR = [1.15 + 0.28 * side, 0.3 + 0.12 * hop, -0.1, 0.85 + 0.35 * side];
+    p.armL = [1.15 - 0.28 * side, 0.3 + 0.12 * hop, -0.1, 0.85 - 0.35 * side];
+    const [r, l] = [Math.max(0, side), Math.max(0, -side)];
+    p.legR = [0.1 + 0.75 * r, 0.06, 0.12 + 1.15 * r, 0.25 * r];
+    p.legL = [0.1 + 0.75 * l, 0.06, 0.12 + 1.15 * l, 0.25 * l];
+  } else if (d.act === 'clap') {
+    const open = Math.abs(Math.sin(t * Math.PI * 2));
+    p.hips[2] += 0.05 * Math.sin(t * Math.PI * 2);
+    p.chest[2] -= 0.04 * Math.sin(t * Math.PI * 2);
+    p.armR = [0.95, 0.06 + 0.24 * open, -0.42 + 0.3 * open, 1.0];
+    p.armL = [0.95, 0.06 + 0.24 * open, -0.42 + 0.3 * open, 1.0];
+    p.head[0] += 0.04 * open;
+  } else if (d.act === 'fiddle') {
+    // The left hand out along the neck, the bow across with the right.
+    const s = Math.sin(t * Math.PI * 4);
+    p.chest = [0.02, 0.06 * s, 0.03];
+    p.head = [-0.16, 0.4, 0.2];
+    p.armL = [1.28, 0.5, -0.05, 0.72];
+    p.armR = [0.95 + 0.06 * s, 0.38 + 0.12 * s, -0.55, 1.5 - 0.42 * s];
+    p.legR = [0.06 + 0.3 * Math.max(0, Math.sin(t * Math.PI * 4)) * 0.3, 0.08, 0.1, 0.18 * Math.max(0, s)];
+  } else if (d.act === 'drum') {
+    const s = Math.abs(Math.sin(t * Math.PI * 2));
+    p.chest = [-0.05, 0.06 * Math.sin(t * Math.PI * 2), 0];
+    p.head = [-0.08 + 0.07 * s, 0.15, 0];
+    p.armL = [0.95, 0.3, -0.3, 1.1];
+    p.armR = [0.85, 0.24 + 0.1 * s, -0.45, 1.25 + 0.5 * s];
+    p.hand = [0.4 * s, 0];
+  } else if (d.act === 'pipe') {
+    const s = Math.sin(t * Math.PI * 4);
+    p.head = [-0.1, 0.03 * s, 0];
+    p.armR = [0.98 + 0.02 * s, 0.1, -0.5, 1.52];
+    p.armL = [1.12 - 0.02 * s, 0.1, -0.5, 1.5];
+    p.hips[2] += 0.03 * Math.sin(t * Math.PI * 2);
   }
   if (d.carry) {
     // One arm up over the logs on the right shoulder, the other free.

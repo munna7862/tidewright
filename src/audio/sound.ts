@@ -513,6 +513,68 @@ export class Sound {
     }
   }
 
+  /**
+   * One place of a dance tune, `wait` seconds from now. `by` is what plays the melody.
+   * A fiddle is a saw through the box of the instrument, a whistle nearly a plain tone, and the drum a thump with a slap on it.
+   */
+  dance(wait: number, place: { note: { hz: number; long: number } | null; under: number; beat: boolean; bar: boolean; step: number }, by: 'fiddle' | 'pipe' | 'voice', drum: boolean, loud: number, side: number): void {
+    if (loud < 0.01) return;
+    const at = this.ctx.currentTime + Math.max(0.005, wait);
+    const out = this.outside;
+    const { note, step } = place;
+    if (note) {
+      const long = note.long * step * 0.94;
+      const v = this.between(0.9, 1.05);
+      if (by === 'fiddle') {
+        const path: [number, number][] = [[0, note.hz * 0.994], [0.04, note.hz]];
+        // A long note trembles a little.
+        if (long > 0.4) for (let t = 0.2; t < long - 0.05; t += 0.085) path.push([t, note.hz * (1 + (path.length % 2 ? 0.005 : -0.004))]);
+        path.push([Math.max(long, path.at(-1)![0] + 0.02), note.hz]);
+        for (const [at2, q, part] of [[480, 1.1, 1], [1150, 1.6, 0.8], [2700, 1.8, 0.5]] as const) {
+          const f = this.filter('bandpass', at2, q);
+          f.connect(out);
+          f.connect(this.room);
+          this.tone(at, path, 0.17 * loud * part * v, side, f, 'sawtooth', 0.025);
+        }
+      } else if (by === 'pipe') {
+        this.tone(at, [[0, note.hz * 2 * 1.02], [0.03, note.hz * 2], [Math.max(0.06, long), note.hz * 2]], 0.085 * loud * v, side, out, 'sine', 0.02);
+        this.tone(at, [[0, note.hz * 4], [Math.max(0.05, long), note.hz * 4]], 0.014 * loud * v, side, out, 'sine', 0.03);
+        this.burst(at, this.white, 'bandpass', note.hz * 2, 4, 0.05 * loud, 0.02, side, out);
+      } else {
+        const f = this.filter('bandpass', 620, 1.6);
+        f.connect(out);
+        this.tone(at, [[0, note.hz * 0.5 * 0.97], [0.06, note.hz * 0.5], [Math.max(0.1, long), note.hz * 0.5]], 0.15 * loud * v, side, f, 'triangle', 0.05);
+      }
+    }
+    // The open string under it, leant on at every bar.
+    if (place.bar && by === 'fiddle') {
+      const f = this.filter('lowpass', 900, 0.7);
+      f.connect(out);
+      this.tone(at, [[0, place.under], [step * 3.4, place.under]], 0.035 * loud, side, f, 'sawtooth', 0.05);
+    }
+    if (drum) {
+      if (place.beat) {
+        this.tone(at, [[0, place.bar ? 118 : 150], [0.05, place.bar ? 82 : 112], [0.2, place.bar ? 74 : 100]], (place.bar ? 0.27 : 0.17) * loud, side + 0.15, out, 'sine', 0.003);
+        this.burst(at, this.pink, 'bandpass', place.bar ? 420 : 780, 1.4, 0.3 * loud, 0.03, side + 0.15, out);
+      } else this.burst(at, this.pink, 'bandpass', 1500 * this.between(0.9, 1.1), 2, 0.13 * loud, 0.014, side + 0.15, out);
+    }
+  }
+
+  /** A big fire: a low breath that flutters, and sap that snaps. */
+  crackle(loud: number, side: number): void {
+    if (loud < 0.02) return;
+    const now = this.ctx.currentTime;
+    this.burst(now, this.pink, 'bandpass', this.between(1400, 4200), 3, loud * this.between(0.08, 0.4), 0.006, side, this.outside);
+    if (this.rnd() < 0.3) this.burst(now, this.brown, 'lowpass', 240, 0.6, loud * 0.5, 0.16, side, this.outside);
+  }
+
+  /** A foot that comes down in time, and one that does not. */
+  tread(good: boolean): void {
+    const now = this.ctx.currentTime;
+    this.burst(now, this.brown, 'lowpass', good ? 300 : 160, 1, 0.5, 0.03, 0, this.inside);
+    if (good) this.tone(now, [[0, 1174.7], [0.12, 1174.7]], 0.035, 0, this.inside, 'sine', 0.004);
+  }
+
   /** A few plucked notes: three for a new place, more for a machine that runs again. */
   chime(good: boolean): void {
     const now = this.ctx.currentTime + 0.05;

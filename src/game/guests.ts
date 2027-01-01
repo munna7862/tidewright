@@ -11,6 +11,7 @@ import { LIGHT, place } from '../world/layout.ts';
 import type { Minds, Needs } from './minds.ts';
 import { ROOM, Walker } from './walker.ts';
 import { CAMP, HULL, type Wreck } from './wreck.ts';
+import { type Part, perform } from './fest.ts';
 
 /** The three who came with the ship. Change a name here and it changes everywhere. */
 export const GUESTS = ['tori', 'kira', 'lyra'] as const;
@@ -252,10 +253,51 @@ export class Guests {
       this.since = Infinity;
     }
     if (s.how !== 'home') s.out = null;
+    if (this.people.some((g) => this.revel?.(g.who))) {
+      this.feasting = true;
+      this.people.forEach((g, i) => this.feast(g, i, dt, you, mate));
+      return;
+    }
+    if (this.feasting) this.depart();
     if (s.how === 'home') this.live(dt, hours, you, mate, leapt, away);
     else if (s.how === 'wait') this.rest(dt, you, mate, leapt);
     else this.follow(dt, you, mate, away, leapt);
     this.news(you);
+  }
+
+  /** What there is to do at a festival, while there is one, and where somebody comes from who was far off. */
+  revel: ((who: GuestName) => Part | null) | null = null;
+  arriving: ((i: number, you: Player) => { x: number; y: number; z: number } | null) | null = null;
+  private feasting = false;
+
+  private feast(g: Guest, i: number, dt: number, you: Player, mate: Player): void {
+    const part = this.revel?.(g.who);
+    if (!part || this.listens(g, i, you, dt)) return;
+    const b = g.body;
+    if (g.hidden || g.bed !== null || g.rung !== null || ((Math.hypot(b.x - part.x, b.z - part.z) > 45 || this.legs[i]!.way.tries > 5) && !this.seen(you, b.x, b.z))) {
+      const p = this.arriving?.(i, you);
+      if (!p) {
+        // Nowhere to come from just now without stepping out of the air.
+        g.hidden = true;
+        return;
+      }
+      this.put(g, p.x, p.z, p.y + 1);
+      this.legs[i]!.reset();
+    }
+    g.away = null;
+    const others = [you, mate, ...this.people.filter((o) => o !== g && !o.hidden).map((o) => o.body)];
+    Object.assign(g, perform(b, this.legs[i]!, part, this.world, part.glide ? [] : others, you, this.clock, dt));
+  }
+
+  /** The fire is out, and everybody goes home on foot. */
+  private depart(): void {
+    this.feasting = false;
+    for (const l of this.legs) l.reset();
+    const { home } = this;
+    for (const g of this.people) {
+      g.act = 'none';
+      if (home && !g.hidden && g.who !== this.state.out && Math.hypot(g.body.x - home.x, g.body.z - home.z) > 45) g.away = ROAD;
+    }
   }
 
   /** The door is free. They come out one after the other and say who they are. */
@@ -332,8 +374,8 @@ export class Guests {
       if (this.listens(g, i, you, dt)) return;
       const p = this.round(i);
       const off = Math.hypot(g.body.x - p.x, g.body.z - p.z);
-      if (g.hidden || leapt || (off > 1 && far > 70)) this.put(g, p.x, p.z);
-      if (far > 130) return;
+      if (g.hidden || leapt || (off > 1 && far > 70 && !this.seen(you, g.body.x, g.body.z))) this.put(g, p.x, p.z);
+      if (far > 130 && off < 2) return;
       const firm = this.legs[i]!;
       if (!this.walk(g, i, 'camp', p.x, p.z, 0.45, dt, you, mate)) {
         if (firm.way.tries > 5 && !this.seen(you, g.body.x, g.body.z)) this.put(g, p.x, p.z);

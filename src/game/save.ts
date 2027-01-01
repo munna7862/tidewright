@@ -10,8 +10,9 @@ import { newCycle, type CycleState } from './cycle.ts';
 import { GUESTS, newGuests, type GuestName, type GuestState } from './guests.ts';
 import { CRATES, newWreck, pickSite, type WreckState } from './wreck.ts';
 import { FISH, FISH_KINDS, type AnglingState } from './angling.ts';
-import { CROP_KINDS, BEDS, DISHES, emptyLarder, WATERING, type Crop, type FarmState } from './farm.ts';
+import { CROP_KINDS, BEDS, DISHES, emptyLarder, FOODS, WATERING, type Crop, type FarmState } from './farm.ts';
 import { FRIENDS, type Friend, type MindsState, MOST_MEMORIES, WISHES } from './minds.ts';
+import { FEST_SITES, type FestState, newFest } from './fest.ts';
 import { LAMP_KINDS, MOST_LAMPS, type LightsState } from './lights.ts';
 import { KINDS, plan, PLANS, type HomeState } from './homes.ts';
 import { MOST_HOMES, type HomesteadState } from './homestead.ts';
@@ -54,6 +55,8 @@ export interface Save {
   /** What Juno, Tam, Tori, Kira and Lyra remember and want; absent in games from before they did. */
   minds?: MindsState;
   guests: GuestState;
+  /** The festival on the beach; absent in games from before there was one. */
+  fest?: FestState;
 }
 
 export const THINGS = ['oil', 'panel', 'windlass'] as const;
@@ -193,6 +196,16 @@ function readMinds(v: unknown): MindsState {
   };
 }
 
+function readFest(v: unknown): FestState {
+  const f = record(v);
+  const built = number(f.built, 0, 1, 0);
+  return {
+    ...newFest(), site: Math.floor(number(f.site, 0, FEST_SITES.length - 1, 0)), built, laid: f.laid === true && built >= 1,
+    lit: built >= 1 && typeof f.lit === 'number' ? number(f.lit, 0, 1e7, 0) : null, held: Math.floor(number(f.held, 0, 1e5, 0)), last: number(f.last, -99, 1e7, -99),
+    asked: f.asked === true, pot: [...new Set(array(f.pot, 6))].filter((p) => FOODS.some((q) => q === p)) as FestState['pot'], served: f.served === true, let: Math.floor(number(f.let, 0, 99, 0)),
+  };
+}
+
 function readGuests(v: unknown, out: boolean): GuestState {
   const g = record(v);
   const how = (['wait', 'along', 'home'] as const).find((h) => h === g.how);
@@ -269,6 +282,7 @@ export function readSave(text: string | null): Save | null {
     wreck,
     guests: readGuests(raw.guests, wreck.spar >= 1),
     ...(Array.isArray(record(raw.minds).memories) && { minds: readMinds(raw.minds) }),
+    ...(raw.fest !== undefined && { fest: readFest(raw.fest) }),
     version: 1,
     found: THINGS.filter((t) => used[t] || bag.includes(t)),
     bag,

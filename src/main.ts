@@ -21,6 +21,7 @@ import { NAMES } from './game/crew.ts';
 import { carried } from './game/bag.ts';
 import { Bag, LOOKS, type Look } from './ui/bag.ts';
 import { TalkBox } from './ui/talk.ts';
+import { StepsRow } from './ui/steps.ts';
 import { Tray } from './ui/tray.ts';
 import { Hud, plain } from './ui/hud.ts';
 import { Chart } from './ui/map.ts';
@@ -134,7 +135,10 @@ async function main(): Promise<void> {
   await new Promise((r) => setTimeout(r, 30));
   const game = new Game(canvas, terrain, QUALITY[settings.quality], save);
   game.keeping = !still;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) game.flashes = 0;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    game.flashes = 0;
+    game.fest.calm = true;
+  }
   game.engine.onLost = () => {
     game.sound?.volume(0);
     title.classList.remove('gone');
@@ -181,6 +185,11 @@ async function main(): Promise<void> {
     talk.show(game.minds);
     document.body.classList.toggle('talking', !!game.minds.talk);
   }, 60);
+  const steps = new StepsRow($('steps'), game.input);
+  game.drawn = () => {
+    steps.show(game.fest);
+    document.body.classList.toggle('dancing', !!game.fest.dance);
+  };
   const chart = new Chart(game.ground, $<HTMLCanvasElement>('chart'));
   const journal = $('journal');
 
@@ -233,12 +242,12 @@ async function main(): Promise<void> {
     }
     const { player, story } = game;
     chart.draw(player.x, player.z, player.yaw, story.places, story.boats.map((b) => b.state), game.homestead.all, game.crew.met ? { ...game.crew.mate.body, name: NAMES[game.crew.mate.who] } : null, game.cycle.state.riding ? null : game.cycle.state,
-      game.wreck.state.heard ? game.wreck.at : null, game.guests.out ? (game.guests.state.how === 'along' ? game.guests.people[0]!.body : game.guests.state) : null);
+      game.wreck.state.heard ? game.wreck.at : null, game.guests.out ? (game.guests.state.how === 'along' ? game.guests.people[0]!.body : game.guests.state) : null, game.fest.state.asked || game.fest.state.built >= 1 ? game.fest.at : null);
     $('when').textContent = `Day ${Math.floor(game.hours / 24) + 1}, ${clockText(game.hours)}. ${tideText(game.hours, !story.dial.state.mended)} ${story.dial.state.mended ? tideTimes(game.hours) : ''}${forecast(game.hours)}`;
     const { crew } = game;
     const mate = NAMES[crew.mate.who];
     const beside = !crew.met ? `${mate} is waving at you, close by.` : crew.order === 'stay' ? (crew.site ? `${mate} stays and works here.` : `${mate} waits where you asked.`) : `${mate} comes along with you, and works on whatever you have begun.`;
-    $('aim').replaceChildren(...[...story.aims, ...[game.wreck.aim, game.guests.aim].filter((t) => t !== null), ...game.minds.aims, game.cycle.state.known ? 'The cycle carries two. V whistles for it, wherever you left it.' : 'An old cycle with a second seat stands beside the path at Landing Bay.', ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: plain(line) })));
+    $('aim').replaceChildren(...[...story.aims, ...[game.wreck.aim, game.guests.aim, game.fest.aim].filter((t) => t !== null), ...game.minds.aims, game.cycle.state.known ? 'The cycle carries two. V whistles for it, wherever you left it.' : 'An old cycle with a second seat stands beside the path at Landing Bay.', ...game.homestead.aims, beside].map((line) => Object.assign(document.createElement('p'), { textContent: plain(line) })));
     const load = [
       ...(story.carried.length ? [`${story.carried.length === 1 ? 'a wheel' : 'wheels'} of ${story.carried.join(' and ')} teeth`] : []),
       ...(story.bag.includes('oil') ? ['a can of lamp oil'] : []),
