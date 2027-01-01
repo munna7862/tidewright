@@ -23,7 +23,7 @@ function flower(k: Kit): void {
   const petal = new THREE.Matrix4();
   for (let i = 0; i < 5; i++) {
     petal.makeRotationX((i / 5) * Math.PI * 2).multiply(new THREE.Matrix4().makeRotationZ(-0.42)).multiply(new THREE.Matrix4().makeTranslation(0, 0.023, 0)).multiply(new THREE.Matrix4().makeScale(0.12, 1, 0.82));
-    k.at(petal, () => k.lathe([[0.001, -0.024], [0.013, -0.012], [0.0205, 0.006], [0.017, 0.019], [0.001, 0.024]], 9, { stuff: 'paint', tone: 0.9 }));
+    k.at(petal, () => k.lathe([[0.001, -0.024], [0.013, -0.012], [0.0205, 0.006], [0.017, 0.019], [0.001, 0.024]], 9, { stuff: 'paint', tone: 0.5 }));
   }
   k.beam([0, 0, 0], [0.036, 0.008, 0], 0.005, 0.005, { stuff: 'brass', tone: 1 });
 }
@@ -55,4 +55,4 @@ export class HeartModel {
   }
 }
 
-const SPOT = new THREE.Matrix4().makeRotationY(0.35).setPosition(0.094, 1.6, 0.0);
+const SPOT = new THREE.Matrix4().makeRotationY(0.35).scale(new THREE.Vector3(0.8, 0.8, 0.8)).setPosition(0.113, 1.566, -0.008);

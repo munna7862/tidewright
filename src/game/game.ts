@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { lerp, smoothstep, wrapAngle } from '../core/math.ts';
+import { clamp, lerp, smoothstep, wrapAngle } from '../core/math.ts';
 import { Ears, type Heard } from '../audio/ears.ts';
 import type { Sound } from '../audio/sound.ts';
 import { Life } from '../gfx/life.ts';
@@ -42,7 +42,7 @@ import type { Noise } from './woods.ts';
 import { BITS, Hall } from './halls.ts';
 import { comforts, type Berth, HOUSE, outward, plan, roofed, within } from './homes.ts';
 import { Nap } from './nap.ts';
-import { BENCH_YAW, Dusk } from './dusk.ts';
+import { BENCH_YAW, Dusk, SITS } from './dusk.ts';
 import type { Angler, Noise as Plash, Pools } from './angling.ts';
 import { blockSolids, Homestead } from './homestead.ts';
 import { Flock } from './flock.ts';
@@ -248,7 +248,7 @@ export class Game {
     this.heartModel = new HeartModel({ x: BENCH.x, y: this.ground.height(BENCH.x, BENCH.z), z: BENCH.z, yaw: BENCH_YAW });
     this.engine.built.add(this.heartModel.group);
     this.engine.builtShadows.add(this.heartModel.shadows);
-    for (const s of [-0.5, 0.5]) this.solids.add(BENCH.x - BENCH.look.z * s, BENCH.z + BENCH.look.x * s, 0.34, this.ground.height(BENCH.x, BENCH.z) + 0.9);
+    for (const s of [-0.5, 0.5]) this.solids.add(BENCH.x - BENCH.look.z * s, BENCH.z + BENCH.look.x * s, 0.34, this.ground.height(BENCH.x, BENCH.z) + 3);
     this.engine.built.add(this.festModel.group);
     this.engine.builtShadows.add(this.festModel.shadows);
     this.engine.water.scene.add(this.festModel.airs);
@@ -445,6 +445,11 @@ export class Game {
     const { boat, boats } = this.story;
     if (this.abed) this.crewModel.sleep(dt, this.abed);
     else this.crewModel.update(dt, this.crew, this.engine.camera.position, this.crew.riding ? { pose: this.cycleModel.pose, bench: PERCH, yaw: 0 } : this.crew.sailing ? { pose: this.boatModels[boats.indexOf(boat)]!.pose, bench: boat.make.bench } : null);
+    if (this.aback > 0.25) {
+      const at = Dusk.side(1);
+      const t = this.dusk.sitting?.t ?? 0;
+      this.crewModel.seat(dt, this.crew.you.who, { ...at, y: this.ground.height(at.x, at.z), yaw: BENCH_YAW }, this.dusk.sitting?.with && t > SITS * 0.45 && t < SITS * 0.62 ? 0.7 : 0);
+    }
     this.rodModel.update(dt, this.homestead.angling, this.engine.camera, this.crew, this.crewModel);
     this.lockModel.update(this.story.lock, this.story.found, this.time);
     this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);
@@ -875,9 +880,14 @@ export class Game {
     if (dusk.sitting!.t > 1 && (Math.hypot(steer.forward, steer.side) > 0.5 || steer.jump)) dusk.stop();
   }
 
+  /** How far the picture has drawn back from your eyes to show who sits on the bench, 0 to 1. */
+  private aback = 0;
+
   private evening(dt: number): void {
     const { dusk, minds } = this;
     dusk.step(dt, this.fair);
+    const t = dusk.sitting?.t ?? SITS;
+    this.aback = clamp(this.aback + (t > 1.2 && t < SITS - 1.8 ? dt : -dt) / 1.7);
     if (dusk.sitting) for (const k of ['KeyB', 'KeyT', 'KeyH', 'KeyC', 'KeyF', 'KeyV', 'KeyL', 'KeyQ']) this.input.took(k);
     if (dusk.speaks) minds.tell.unshift({ text: `${nameOf(dusk.speaks)}: “${minds.dusk(dusk.speaks)}”`, now: true });
     if (dusk.over?.with) minds.sunset(dusk.over.with);
@@ -1217,6 +1227,14 @@ export class Game {
       const to = outward(bed, side * 0.1, side ? -0.55 : -0.5);
       cam.position.set(at.x, bed.y + 2.05, at.z);
       cam.lookAt(to.x, bed.y + 0.6, to.z);
+    }
+    if (this.aback > 0) {
+      const k = smoothstep(0, 1, this.aback);
+      const { look } = BENCH;
+      const y = this.ground.height(BENCH.x, BENCH.z);
+      const [back, off] = [3.1, 0.55];
+      cam.position.lerp(new THREE.Vector3(BENCH.x - look.x * back - look.z * off, y + 1.5, BENCH.z - look.z * back + look.x * off), k);
+      cam.rotation.set(cam.rotation.x * (1 - k) + 0.03 * k, p.yaw + wrapAngle(BENCH_YAW - 0.12 - p.yaw) * k, 0, 'YXZ');
     }
     const from = this.flight;
     if (from) {
