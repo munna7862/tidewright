@@ -444,6 +444,7 @@ export class Guests {
       if (close && !visit && post.act === 'sit') {
         // She keeps her seat while you talk, and looks up.
         this.legs[i]!.still(b, dt);
+        b.yaw = wrapAngle(b.yaw + clamp(wrapAngle(post.yaw - b.yaw), -4 * dt, 4 * dt));
         g.act = 'sit';
         return;
       }
