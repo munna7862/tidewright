@@ -64,6 +64,23 @@ test('no water stands in the air beside a stream', () => {
   }
 });
 
+test('the stream runs on over the edge of the tarn, and its water never hangs over nothing', () => {
+  for (const s of streams) {
+    s.points.forEach(([x, z], i) => {
+      if (i < 2 || i > s.points.length - 2 || s.levels[i]! < 1.5 || s.falls.some((f) => Math.hypot(f.x - x, f.z - z) < 4.5)) return;
+      if (Math.hypot(x - TARN.x, z - TARN.z) > TARN.radius) assert.ok(freshWaterAt(ground, x, z, 0) > ground.height(x, z) + 0.05, `dry at ${x.toFixed(0)},${z.toFixed(0)}`);
+      const [px, pz] = s.points[i - 1]!;
+      const [qx, qz] = s.points[i + 1]!;
+      const len = Math.hypot(qx - px, qz - pz);
+      for (const side of [-1, 1]) {
+        const w = side * s.widths![i]!;
+        const over = s.levels[i]! - ground.height(x - ((qz - pz) / len) * w, z + ((qx - px) / len) * w);
+        assert.ok(over < 0.2 || Math.abs(w) < s.half, `${over.toFixed(2)} over the bank at ${x.toFixed(0)},${z.toFixed(0)}`);
+      }
+    });
+  }
+});
+
 test('where a path meets a stream you get no more than wet feet', () => {
   let fords = 0;
   for (const path of PATHS) {
@@ -126,4 +143,16 @@ test('nothing is built or planted in a stream, and no tree grows there', () => {
   for (const kind of ['house', 'garden', 'field'] as const) assert.equal(survey(open, -119, 540, 0, [], kind).why, 'Too close to the water');
   const h = new Homestead(plants, { add: () => 0, cut: () => {}, shape: () => 0, push: () => {}, floor: () => 0 } as never);
   assert.ok(h.grove.refuses(-119, 540, open, []));
+  for (const f of streams.flatMap((s) => s.falls)) {
+    for (let a = 0; a < 6.28; a += 0.2) {
+      for (let r = 0; r < 14; r++) {
+        const [x, z] = [f.x + Math.cos(a) * r, f.z + Math.sin(a) * r];
+        if (freshWaterAt(ground, x, z, 0) - ground.height(x, z) > 0.25) assert.ok(h.grove.refuses(x, z, open, []), `a tree could stand in the pool at ${x.toFixed(0)},${z.toFixed(0)}`);
+      }
+    }
+  }
+  h.waters(['beck', 'longfall'], true);
+  assert.equal(h.tell.length, 0, 'streams are no news in a new game');
+  h.waters(['longfall'], false);
+  assert.equal(h.tell.length, 0);
 });

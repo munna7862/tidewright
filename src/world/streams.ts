@@ -140,16 +140,25 @@ export function digStreams(h: Float32Array, n: number, mask: Uint8Array, kept: r
       mask[k * 4 + 1] = Math.max(mask[k * 4 + 1]!, wet * free);
     }
     const widths = run.map((s) => plan.half * 1.2 + 1.5 + 4 * poolAt(s));
-    for (const f of falls) weather(h, n, cell, f);
+    for (const f of falls) weather(h, n, cell, f, kept);
+    // The sheet of water ends where its bank does, and hangs over nothing.
+    points.forEach(([x, z], i) => {
+      const [a, b] = [points[Math.max(0, i - 1)]!, points[Math.min(points.length - 1, i + 1)]!];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const [sx, sz] = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+      if (levels[i]! < 1.5) return;
+      while (widths[i]! > plan.half * 0.8 && Math.min(at(x + sx * widths[i]!, z + sz * widths[i]!), at(x - sx * widths[i]!, z - sz * widths[i]!)) < levels[i]! - 0.04) widths[i]! -= 0.2;
+    });
     out.push({ id: plan.id, half: plan.half, points, levels, widths, falls });
   }
   return out;
 }
 
 /** Rounds the rock beside a fall, which would else show the squares it is made of. */
-function weather(h: Float32Array, n: number, cell: number, f: Fall): void {
+function weather(h: Float32Array, n: number, cell: number, f: Fall, kept: readonly Spot[]): void {
   const reach = 9 + (f.top - f.foot) * 0.6;
   const [ci, cj, span] = [Math.round((f.x + HALF) / cell), Math.round((f.z + HALF) / cell), Math.ceil(reach / cell)];
+  const free = (x: number, z: number): number => kept.reduce((least, q) => Math.min(least, smoothstep(q.r, q.r + 5, Math.hypot(x - q.x, z - q.z))), 1);
   for (let pass = 0; pass < 3; pass++) {
     const old = new Map<number, number>();
     for (let j = cj - span; j <= cj + span; j++) {
@@ -160,7 +169,7 @@ function weather(h: Float32Array, n: number, cell: number, f: Fall): void {
         // Only the walls: the lip and the pool stay as they were dug.
         const [dx, dz] = [i * cell - HALF - f.x, j * cell - HALF - f.z];
         const aside = Math.abs(dx * f.dz - dz * f.dx);
-        old.set(k, lerp(h[k]!, sides, 0.6 * smoothstep(0.9, 1.6, steep) * smoothstep(reach, reach - 5, Math.hypot(dx, dz)) * smoothstep(f.half * 0.5, f.half + 1, aside)));
+        old.set(k, lerp(h[k]!, sides, 0.6 * free(f.x + dx, f.z + dz) * smoothstep(0.9, 1.6, steep) * smoothstep(reach, reach - 5, Math.hypot(dx, dz)) * smoothstep(f.half * 0.5, f.half + 1, aside)));
       }
     }
     for (const [k, y] of old) h[k] = y;

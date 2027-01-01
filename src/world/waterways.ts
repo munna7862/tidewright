@@ -1,6 +1,7 @@
 import { clamp, smoothstep, wrapAngle } from '../core/math.ts';
 import { nearestOnLine } from '../core/spline.ts';
 import { RIVER_HALF_WIDTH, TARN } from './layout.ts';
+import { lean } from './streams.ts';
 import type { Ground, River } from './terrain.ts';
 
 /** Half the width of the drawn river, a little more than its bed so the banks hide its edge. */
@@ -25,7 +26,12 @@ export function toStream(ground: Ground, x: number, z: number): number {
   for (const s of ground.terrain.streams) {
     const [x0, x1, z0, z1] = boxOf(s);
     if (x < x0 - 60 || x > x1 + 60 || z < z0 - 60 || z > z1 + 60) continue;
-    best = Math.min(best, nearestOnLine(s.points, x, z).dist - s.half);
+    // Pools are wider than the stream that fills them.
+    const pool = s.falls.reduce((most, f) => {
+      const out = lean(f.top - f.foot) + 3.5;
+      return Math.max(most, 5.5 * Math.exp(-(((x - f.x - f.dx * out) ** 2 + (z - f.z - f.dz * out) ** 2) / 50)));
+    }, 0);
+    best = Math.min(best, nearestOnLine(s.points, x, z).dist - s.half - pool);
   }
   return best;
 }
@@ -35,9 +41,15 @@ export function freshWaterAt(ground: Ground, x: number, z: number, sea: number):
   const tx = x - TARN.x;
   const tz = z - TARN.z;
   const r = Math.hypot(tx, tz);
-  if (r < TARN.radius - 6 || (r < TARN.radius + 18 && r < tarnReach(ground, tx, tz))) return TARN.level;
+  if (r < TARN.radius - 6 || (r < TARN.radius + 18 && r < tarnReach(ground, tx, tz))) {
+    // A stream still runs above the tarn where it comes in.
+    return r > TARN.radius - 25 ? Math.max(TARN.level, streamAt(ground, x, z, sea)) : TARN.level;
+  }
   const river = alongLine(ground, ground.terrain.river, RIBBON, x, z, sea);
-  if (river > -Infinity) return river;
+  return river > -Infinity ? river : streamAt(ground, x, z, sea);
+}
+
+function streamAt(ground: Ground, x: number, z: number, sea: number): number {
   for (const s of ground.terrain.streams) {
     const level = alongLine(ground, s, s.half + 8, x, z, sea);
     if (level > -Infinity) return level;

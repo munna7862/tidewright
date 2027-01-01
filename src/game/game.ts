@@ -134,6 +134,7 @@ export class Game {
     this.kept = save?.kept ?? [];
     this.homestead = new Homestead(this.engine.plants, this.solids, save?.homestead);
     this.homestead.survey((x, z) => this.ground.height(x, z), (x, z) => this.ground.mask(x, z, 0), (x, z) => toStream(this.ground, x, z));
+    this.homestead.waters(terrain.streams.map((s) => s.id), !save);
     blockSolids(this.solids, (x, z) => this.ground.height(x, z));
     this.woodsModel = new WoodsModel(this.ground, this.engine.forest);
     this.homeModel = new HomeModel(this.ground);

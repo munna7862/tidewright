@@ -115,7 +115,6 @@ export class Homestead {
       }
       if (state.axe) this.once('late', 'New trees grow on Skerrow. Coconut palms lean over the beaches, and bamboo, bananas and mangoes stand a short walk east of Landing Bay.');
     }
-    if (state.axe) this.once('streams', 'Water runs from the hills now. A stream comes down to the sea west of Landing Bay. Follow it up from the path to the mill, and you will hear it fall.');
     this.farm = new Farm({
       homes: this.homes, works: this.works, labour: (id, dt, seconds, tool) => this.labour(id, dt, seconds, tool), say: (t, good) => this.say(t, good), once: (k, t) => this.once(k, t),
     }, state.farm);
@@ -125,6 +124,13 @@ export class Homestead {
 
   get state(): HomesteadState {
     return { axe: this.axe, stores: { ...this.stores }, woods: this.woods.state, grove: this.grove.state, homes: this.homes.map((h) => ({ ...h })), works: this.works.map((h) => ({ ...h })), farm: this.farm.state, angling: this.angling.state, told: [...this.told] };
+  }
+
+  /** Which streams run. A game that began before they came is told of them once. */
+  waters(streams: readonly string[], known: boolean): void {
+    if (known || !streams.length) this.told.add('streams');
+    else if (streams.includes('beck')) this.once('streams', 'Water runs from the hills now. A stream comes down to the sea west of Landing Bay. Follow it up from the path to the mill, and you will hear it fall.');
+    else this.once('streams', 'Water runs from the hills now. Above Lantern Tarn it drops down a cliff. Follow the sound.');
   }
 
   /** Tells it about the land. Until then no house can be begun. */
