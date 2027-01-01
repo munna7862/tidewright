@@ -25,6 +25,8 @@ class Isle implements World {
   beside(): Friend[] { return this.with; }
   along(): Friend[] { return this.with; }
   runs(id: string): boolean { return !this.dry.includes(id); }
+  lead: 'tam' | 'juno' = 'tam';
+  you(): 'tam' | 'juno' { return this.lead; }
   line(): string | null { return null; }
   dry: string[] = [];
   known(): Friend[] { return ['juno', ...GUESTS]; }

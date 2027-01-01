@@ -692,6 +692,8 @@ export class Figure {
   readonly right = new THREE.Matrix4();
   readonly left = new THREE.Matrix4();
   readonly back = new THREE.Matrix4();
+  /** What is worn in the hair goes here, in the measures of the standing figure. */
+  readonly head = new THREE.Matrix4();
   private readonly bones = Array.from({ length: 15 }, () => new THREE.Matrix4());
   private readonly material: THREE.ShaderMaterial;
   private pose: Pose | null = null;
@@ -790,5 +792,6 @@ export class Figure {
     this.right.copy(grip(HAND_R, 1));
     this.left.copy(grip(HAND_L, -1));
     this.back.copy(this.bones[CHEST]!);
+    this.head.copy(this.bones[HEAD]!);
   }
 }

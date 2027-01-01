@@ -347,7 +347,7 @@ test('a festival is kept in the save, and rubbish is not', () => {
 });
 
 test('a dance brings you closer once an evening, and the day after they speak of it', () => {
-  const world = { hours: 20, rain: 0, storm: false, night: 1, facts: () => [], beside: () => EVERYBODY, along: () => [], runs: () => true, line: () => null, known: () => EVERYBODY, has: () => 0, gain: () => {}, advice: () => null, here: () => [], requests: () => [], work: () => null };
+  const world = { hours: 20, rain: 0, storm: false, night: 1, facts: () => [], beside: () => EVERYBODY, along: () => [], runs: () => true, you: () => 'tam' as const, line: () => null, known: () => EVERYBODY, has: () => 0, gain: () => {}, advice: () => null, here: () => [], requests: () => [], work: () => null };
   const m = new Minds(world);
   const before = m.friends.tori.bond;
   assert.match(m.danced('tori', 1, 1), /Tori: “You steer/);

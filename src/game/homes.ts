@@ -1,6 +1,6 @@
 import { BUILT_BOATS, type BuiltBoat } from './boat.ts';
 import { nearestOnLine } from '../core/spline.ts';
-import { BLOCK, CAUSEWAY, HALF, JETTY, LOCK, MERROW, PADS, PLACES, QUAY, RIVER, STONES, TARN, THING_SPOTS, WHEEL_SPOTS, WRECK_ROOM, WRECK_SITES } from '../world/layout.ts';
+import { BENCH, BLOCK, CAUSEWAY, HALF, JETTY, LOCK, MERROW, PADS, PLACES, QUAY, RIVER, STONES, TARN, THING_SPOTS, WHEEL_SPOTS, WRECK_ROOM, WRECK_SITES } from '../world/layout.ts';
 import { STEP, type Shape, type Solids } from '../world/scatter.ts';
 
 /** The shape of a house, in metres. Its door looks along +z, and its floor is at height 0. */
@@ -250,7 +250,7 @@ const NEEDED: readonly { x: number; z: number; r: number }[] = [
   { x: TARN.x, z: TARN.z, r: TARN.radius + 6 }, { x: STONES.x, z: STONES.z, r: STONES.radius + 12 }, { x: MERROW.x, z: MERROW.z, r: 60 },
   // The stone edge of the quay, and the way on to its pier.
   ...[0, 1, 2, 3, 4].map((i) => ({ x: QUAY.edge.x0 + 4, z: QUAY.edge.z0 + i * 12.5, r: 15 })),
-  { x: BLOCK.x, z: BLOCK.z, r: 9 },
+  { x: BLOCK.x, z: BLOCK.z, r: 9 }, { x: BENCH.x, z: BENCH.z, r: 6 },
   { x: (JETTY.x0 + JETTY.x1) / 2, z: JETTY.z0, r: 14 },
   ...Object.values(THING_SPOTS).map((p) => ({ x: p.x, z: p.z, r: 9 })), ...Object.values(WHEEL_SPOTS).map((p) => ({ x: p.x, z: p.z, r: 9 })),
 ];
