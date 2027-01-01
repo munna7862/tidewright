@@ -44,7 +44,7 @@ const DRIFT = { x: 0.6, z: -0.8 } as const;
 
 /** What the game tells the page to show. */
 export interface Watcher {
-  offer(label: string | null): void;
+  offer(label: string | null, mute?: boolean): void;
   say(text: string, good?: boolean): void;
   arrive(name: string): void;
   /** What you have gathered, while that matters. */
@@ -89,6 +89,8 @@ export class Game {
   private grip: string | null = null;
   /** What this press of the key was for. It does not go over to the next thing by itself. */
   private press: string | null = null;
+  /** Seconds since the hands were last at work. Right after that, E is not for talking. */
+  private sinceWork = 9;
   /** What Q does just now, if what you look at has a say in it. */
   turning: (() => void) | null = null;
   readonly flocks: Flock[];
@@ -173,7 +175,8 @@ export class Game {
       height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
       made: (x, z, y) => this.solids.floor(x, z, y) > this.ground.height(x, z),
       water: (x, z) => this.waterAt(x, z),
-      push: (x, z, y, radius) => this.solids.push(x, z, y, radius),
+      // Walls come last, so that no animal can push anybody through one.
+      push: (x, z, y, radius) => this.solids.push(...this.homestead.farm.push(x, z, y, radius), y, radius),
     };
     this.crew = new Crew(world, this.homestead, { x: save?.x ?? start.x, z: save?.z ?? start.z, yaw: save?.yaw ?? 0.62, ...(save?.y ? { y: save.y } : {}) }, save?.crew ?? newCrew());
     this.crewModel = new CrewModel();
@@ -451,7 +454,7 @@ export class Game {
     if (this.homestead.pegging) return this.homestead.pegDeed;
     const { x, z } = this.player;
     if (rod.busy) return rod.deed(this.angler, this.pools());
-    const here = pickDeed([...this.story.deeds(), ...this.homestead.deeds(x, z), ...this.crew.deeds()], eye, look, (x, z) => this.ground.height(x, z), this.grip);
+    const here = pickDeed([...this.story.deeds(), ...this.homestead.deeds(x, z), ...(this.sinceWork < 1.2 ? [] : this.crew.deeds())], eye, look, (x, z) => this.ground.height(x, z), this.grip);
     // A rod in the hands wants water, unless you look straight at something to do.
     if (!rod.out || this.player.swimming || this.crew.home()) return here;
     if (here && !here.last && here.id !== this.grip) {
@@ -522,14 +525,18 @@ export class Game {
     }
     homestead.aimPegs(this.player.x, this.player.z, this.player.yaw);
     this.sleep(dt);
+    this.sinceWork += dt;
     if (!input.held('KeyE')) this.grip = this.press = null;
     const deed = this.nap === null ? this.reach() : null;
     if (deed?.id !== this.grip) this.grip = null;
-    this.watcher?.offer(deed?.label ?? null);
+    this.watcher?.offer(deed?.label ?? null, deed?.mute);
     this.turning = deed?.turn ?? null;
     const fresh = input.took('KeyE');
     if (deed && (deed.hold ? fresh || (input.held('KeyE') && this.press === deed.id) : fresh)) {
-      if (deed.hold) this.grip = this.press = deed.id;
+      if (deed.hold) {
+        this.grip = this.press = deed.id;
+        this.sinceWork = 0;
+      }
       deed.act(dt);
       // Whatever you gather makes its own sound.
       if (!deed.hold && !this.homestead.woods.noises.length) this.sound?.knock();

@@ -120,7 +120,13 @@ export function live(b: Beast, dt: number, range: Range, who: readonly { x: numb
     let [x, z] = [b.x - Math.sin(b.yaw) * b.speed * dt, b.z - Math.cos(b.yaw) * b.speed * dt];
     [x, z] = range.push(x, z, b.y, way.body);
     const turning = want > 0 && Math.abs(wrapAngle(Math.atan2(-dx, -dz) - b.yaw)) > 0.5;
-    if (range.allows(x, z) || !range.allows(b.x, b.z) || goal) [b.x, b.z] = [x, z];
+    // Nor does a large one walk into people, unless it has somewhere to be.
+    const shy = way.body > 0.2 && !goal && who.some((p) => Math.hypot(p.x - x, p.z - z) < way.body + 0.5 && Math.hypot(p.x - x, p.z - z) < Math.hypot(p.x - b.x, p.z - b.z));
+    if (shy) {
+      b.speed = 0;
+      b.mind = 'look';
+      b.wait = Math.min(b.wait, 1.5);
+    } else if (range.allows(x, z) || !range.allows(b.x, b.z) || goal) [b.x, b.z] = [x, z];
     else if (turning) b.speed = 0;
     else {
       b.mind = 'look';

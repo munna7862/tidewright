@@ -31,6 +31,8 @@ export const MOST_HOMES = PLANS.house.most;
 
 /** Lengths of vine in a rope, and seconds to twist one. */
 export const VINES_A_ROPE = 2;
+/** Ground lower than this by the sea is beach. */
+const SAND = 3;
 const TWIST = 1.3;
 const STRIP = 1.0;
 const ROPE_WORDS = 'Tough, bendy lengths of vine. Two of them twist into a rope at the post by the chopping block on the beach, or at the post of a house you have pegged out.';
@@ -60,7 +62,7 @@ export class Homestead {
   afloat = (_: BuiltBoat): number => 0;
   /** Where you were last, for knowing whether the sea is near. */
   private spot = { x: 0, z: 0 };
-  private beach = false;
+  private beach: 'no' | 'near' | 'on' = 'no';
   /** Set when somebody lies down: the hour to wake at. */
   wake: number | null = null;
   /** Work done on the next piece of each house, in seconds. Everybody's counts. */
@@ -155,9 +157,11 @@ export class Homestead {
   private get offers(): Kind[] {
     const open = KINDS.filter((k) => this.many(k) < PLANS[k].most);
     if (!this.homes.some((h) => h.built >= DONE)) return open.filter((k) => k === 'house');
-    // By the sea boats come first, and elsewhere they are not thought of.
-    const boats = open.filter(floats);
-    return [...(this.beach ? boats : []), ...open.filter((k) => !floats(k))];
+    // On the beach boats come first, near it last, and elsewhere they are not thought of.
+    const [boats, lots] = [open.filter(floats), open.filter((k) => !floats(k))];
+    const all = this.beach === 'on' ? [...boats, ...lots] : this.beach === 'near' ? [...lots, ...boats] : lots;
+    // Whatever you have none of yet comes before more of the same.
+    return [...all.filter((k) => this.many(k) === 0), ...all.filter((k) => this.many(k) > 0)];
   }
 
   /** What B goes on to while the pegs are out, if anything. */
@@ -182,13 +186,13 @@ export class Homestead {
       return;
     }
     const { x, z } = this.spot;
-    this.beach = [...Array(12).keys()].some((i) => (this.plot?.height(x + Math.cos(i * 0.5236) * 60, z + Math.sin(i * 0.5236) * 60) ?? 9) < -1);
+    const sea = [...Array(12).keys()].some((i) => (this.plot?.height(x + Math.cos(i * 0.5236) * 60, z + Math.sin(i * 0.5236) * 60) ?? 9) < -1);
+    this.beach = !sea ? 'no' : (this.plot?.height(x, z) ?? 9) < SAND ? 'on' : 'near';
     const { offers } = this;
     if (current && current.built > 0) this.say(`Your ${plan(current).name} is waiting to be finished first. The map shows where.`);
     else if (!offers.length) this.say('Skerrow has as much built on it as it can carry.');
     else {
-      // Whatever you have none of yet comes first.
-      const first = offers.find((k) => this.many(k) === 0) ?? offers[0]!;
+      const first = offers[0]!;
       this.pegging = { spin: 0, kind: first, first };
       this.once('peg', 'Look for level ground. Walk about to move the pegs, and turn them until the way in looks the way you like.');
     }
@@ -243,6 +247,7 @@ export class Homestead {
       this.tell.push({ text: plan(h).done, good: true, mended: true });
       if (floats(h.kind)) this.launch(h, h.kind);
       this.farm.changes++;
+      this.farm.leave();
     } else if (h.kind) return true;
     else if (h.built === 1) this.say('The first beams lie level. The floor comes next.');
     else if (h.built === HAS.roof) this.say('It has a roof. Rain can come now.', true);
@@ -313,7 +318,7 @@ export class Homestead {
     const next = this.following;
     const keys = `(Q turns, B ${next ? `goes on to a ${PLANS[next].name}` : 'puts the pegs away'})`;
     return {
-      id: 'peg', x: site.x, y: site.y, z: site.z, near: 9,
+      id: 'peg', x: site.x, y: site.y, z: site.z, near: 9, mute: site.why !== null,
       label: site.why ? `No ${name} here. ${site.why}  ${keys}` : `Peg out a ${name} here  ${keys}`,
       act: () => {
         if (site.why) return;
@@ -353,7 +358,7 @@ export class Homestead {
         list.push({ ...work, last: true, ...outward(h, a, b), y: h.y + y });
       }
       const post = outward(h, place.x, place.z);
-      this.ropePost(list, 'site', post.x, NaN, post.z);
+      this.ropePost(list, 'site', post.x, post.z);
       return;
     }
     if (h.kind || !within(h, x, z, -0.1)) return;
@@ -375,7 +380,7 @@ export class Homestead {
     const { woods, stores } = this;
     if (!this.axe) {
       list.push({
-        id: 'axe', x: BLOCK.x, y: NaN, z: BLOCK.z, near: 2.6, aim: 0.68, label: 'Take the axe',
+        id: 'axe', x: BLOCK.x, y: NaN, z: BLOCK.z, near: 3.2, aim: 0.68, label: 'Take the axe',
         act: () => {
           this.axe = true;
           this.say('A good axe, and still sharp. The nearest trees stand in the little wood north-east of the bay.');
@@ -390,7 +395,7 @@ export class Homestead {
         act: () => this.gain('wood', woods.take(p)),
       });
     }
-    this.ropePost(list, 'block', BLOCK.post.x, NaN, BLOCK.post.z);
+    this.ropePost(list, 'block', BLOCK.post.x, BLOCK.post.z);
     if (stores.vine >= VINES_A_ROPE) this.told.delete('no vine');
     return list;
   }
@@ -433,11 +438,12 @@ export class Homestead {
     });
   }
 
-  /** A post to twist rope on. `y` is where hands hold it. */
   /** Q at a rope post has picked the rods. */
   private rodsNext = false;
 
-  private ropePost(list: Deed[], id: string, x: number, y: number, z: number): void {
+  /** A post to twist rope on. */
+  private ropePost(list: Deed[], id: string, x: number, z: number): void {
+    const y = (this.plot?.height(x, z) ?? NaN) + 0.9;
     const { stores } = this;
     const enough = stores.vine >= VINES_A_ROPE;
     const { angling } = this;
@@ -445,7 +451,7 @@ export class Homestead {
     const turn = rods && enough ? { turn: () => void (this.rodsNext = !this.rodsNext) } : {};
     if (rods && (this.rodsNext || !enough)) {
       list.push({
-        id: `rods-${id}`, x, y, z, near: 2.3, hold: true, ...turn, label: `Hold to make two fishing rods  (${ROD.wood} wood, ${ROD.rope} rope)${enough ? '  (Q: twist rope)' : ''}`,
+        id: `rods-${id}`, x, y, z, near: 3, hold: true, ...turn, label: `Hold to make two fishing rods  (${ROD.wood} wood, ${ROD.rope} rope)${enough ? '  (Q: twist rope)' : ''}`,
         act: (dt) => {
           if (!this.labour(`rods-${id}`, dt, TWIST * 1.6, 'hands')) return;
           this.stores.wood -= ROD.wood;
@@ -458,7 +464,7 @@ export class Homestead {
       return;
     }
     list.push({
-      id: `rope-${id}`, x, y, z, near: 2.3, hold: enough, ...turn, label: enough ? `Hold to twist rope  (${stores.vine} vine${stores.rope ? `, ${stores.rope} rope` : ''})${rods ? '  (Q: fishing rods)' : ''}` : 'Look at the rope post',
+      id: `rope-${id}`, x, y, z, near: 3, hold: enough, ...turn, label: enough ? `Hold to twist rope  (${stores.vine} vine${stores.rope ? `, ${stores.rope} rope` : ''})${rods ? '  (Q: fishing rods)' : ''}` : 'Look at the rope post',
       act: (dt) => {
         if (!enough) {
           this.say(`Rope is twisted here, from two lengths of vine. ${stores.vine === 1 ? 'You have one.' : 'Vines with yellow flowers climb many of the oaks and some of the pines.'}`);

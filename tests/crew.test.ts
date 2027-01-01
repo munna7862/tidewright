@@ -9,6 +9,7 @@ import { lightSolids } from '../src/game/light.ts';
 import { lockSolids, Lock, canalWater } from '../src/game/lock.ts';
 import { millSolids } from '../src/game/mill.ts';
 import { readSave } from '../src/game/save.ts';
+import { pickDeed } from '../src/game/story.ts';
 import { makeLandmarks } from '../src/gfx/landmarks.ts';
 import { PATHS } from '../src/world/layout.ts';
 import { scatter, Solids } from '../src/world/scatter.ts';
@@ -44,7 +45,7 @@ class Isle {
     const { solids } = this;
     this.crew = new Crew({
       height: (a, b, y) => Math.max(height(a, b), solids.floor(a, b, y)), made: (a, b, y) => solids.floor(a, b, y) > height(a, b),
-      water: (a, b) => this.water(a, b), push: (a, b, y, r) => solids.push(a, b, y, r),
+      water: (a, b) => this.water(a, b), push: (a, b, y, r) => solids.push(...this.stead.farm.push(a, b, y, r), y, r),
     }, this.stead, { x, z, yaw: 0 }, crew);
   }
 
@@ -433,4 +434,90 @@ test('pegs that nobody has begun on do not keep her from fishing, and B takes th
   isle.stead.peg();
   assert.equal(isle.stead.pegging, null);
   assert.equal(isle.stead.homes.length, 0);
+});
+
+const planted = (x: number, z: number, kind: 'garden' | 'byre', turn = 0.35): HomesteadState => ({
+  ...newHomestead(), axe: true, works: [{ x, z, y: survey(open, x, z, turn, [], kind).y, turn, built: 4, kind }],
+});
+
+test('while you stand in the garden the seed is yours to choose, and she waters what you sow', () => {
+  const isle = new Isle(61, 640, planted(61, 640, 'garden'));
+  const beds = isle.stead.farm.bedsOf(isle.stead.works[0]!);
+  for (let q = 0; q < 20; q += DT) isle.tick();
+  assert.ok(beds.every((b) => !b.crop), 'she sowed before you could');
+  // You sow one, and she looks after it and leaves the others a while longer.
+  const last = beds[7]!;
+  const { x, z } = outward(isle.stead.works[0]!, BEDS.garden[7]!.x, BEDS.garden[7]!.z);
+  const sow = isle.stead.farm.deeds(x, z).filter((d) => /sow/.test(d.label)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]!;
+  for (let i = 0; i < 30 && !last.crop; i++) {
+    sow.act(DT);
+    isle.stead.step(DT, isle.hours, [isle.crew.you.body]);
+  }
+  assert.ok(last.crop);
+  const at = outward(isle.stead.works[0]!, BEDS.garden[0]!.x, BEDS.garden[0]!.z);
+  isle.crew.you.body.put(at.x, height(at.x, at.z), at.z);
+  for (let q = 0; q < 20; q += DT) isle.tick();
+  assert.ok(last.wet > 0, 'nobody watered it');
+  assert.equal(beds.filter((b) => b.crop).length, 1);
+  // With nothing more from you she gets on with it.
+  for (let q = 0; q < 60; q += DT) isle.tick();
+  assert.ok(beds.filter((b) => b.crop).length > 4);
+});
+
+test('nobody walks through the cow, and she milks her all the same', () => {
+  const isle = new Isle(61, 640, planted(61, 640, 'byre'));
+  const { farm } = isle.stead;
+  let nearest = Infinity;
+  for (let q = 0; q < 240; q += DT) {
+    const you = isle.crew.you.body;
+    const cow = farm.beasts.find((b) => b.kind === 'cow');
+    if (cow) {
+      you.yaw = Math.atan2(-(cow.x - you.x), -(cow.z - you.z));
+      for (const p of [you, isle.crew.mate.body]) nearest = Math.min(nearest, Math.hypot(p.x - cow.x, p.z - cow.z));
+    }
+    // You push at her for a while, and then step back.
+    isle.tick({ ...still, forward: q < 30 ? 1 : q < 33 ? -1 : 0 });
+  }
+  assert.ok(nearest > 0.5, `${nearest}`);
+  assert.equal(farm.larder.milk, 3);
+});
+
+test('she walks round you, never into your face', () => {
+  let nearest = Infinity;
+  for (const [x, z] of [[61, 640], [30, 660], [70, 622]] as const) {
+    const isle = new Isle(x, z);
+    const you = isle.crew.you.body;
+    const { crew } = isle;
+    crew.order = 'stay';
+    // Something to fetch on the far side of you.
+    const a = crew.mate.body;
+    a.put(x + 7, height(x + 7, z), z);
+    const pile = { x: x - 7, z, logs: 4 };
+    isle.stead.woods.piles.push(pile as never);
+    crew.job = { kind: 'haul', pile: pile as never };
+    for (let q = 0; q < 12; q += DT) {
+      isle.tick();
+      nearest = Math.min(nearest, Math.hypot(a.x - you.x, a.z - you.z));
+    }
+    assert.ok(a.x < x, 'she never got past');
+  }
+  assert.ok(nearest > 0.6, `${nearest}`);
+});
+
+test('small talk that has waited too long is never said', () => {
+  const isle = new Isle(61, 640);
+  isle.crew.tell.push({ text: 'old news', at: 0 }, { text: 'kept', keep: true });
+  for (let q = 0; q < 8; q += DT) isle.crew.step(DT, { hours: 9, water: () => -Infinity, seat: null });
+  assert.deepEqual(isle.crew.tell.filter((t) => t.text === 'old news' || t.text === 'kept').map((t) => t.text), ['kept']);
+});
+
+test('asking her to wait takes a look at her, however near she stands', () => {
+  const isle = new Isle(61, 640);
+  const { you, mate } = isle.crew;
+  const [x, y, z] = [you.body.x, you.body.y, you.body.z];
+  mate.body.put(x + 1, y, z);
+  const eye = { x, y: y + 1.68, z };
+  const offered = (look: { x: number; y: number; z: number }): string | undefined => pickDeed(isle.crew.deeds(), eye, look, height)?.id;
+  assert.equal(offered({ x: 0, y: 0, z: -1 }), undefined);
+  assert.equal(offered({ x: 0.93, y: -0.36, z: 0 }), 'mate');
 });

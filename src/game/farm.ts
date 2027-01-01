@@ -1,3 +1,4 @@
+import { clamp } from '../core/math.ts';
 import { hash2 } from '../core/noise.ts';
 import { live, newBeast, type Beast, type Range } from './beasts.ts';
 import { MILL } from '../world/layout.ts';
@@ -121,12 +122,16 @@ export type Cry = 'cluck' | 'goat' | 'purr' | 'meow' | 'splash' | 'dig' | 'pluck
 export const roosting = (b: Beast): boolean => b.kind === 'hen' && b.rest > 0.7;
 
 const CALLS: Record<Beast['kind'], Cry> = { hen: 'cluck', goat: 'goat', cat: 'meow', cow: 'moo', calf: 'moo' };
+/** Animals that stop your feet: half the length of the back, and half its width. */
+const BULK: Partial<Record<Beast['kind'], { long: number; wide: number }>> = { cow: { long: 0.62, wide: 0.34 }, calf: { long: 0.32, wide: 0.2 }, goat: { long: 0.3, wide: 0.19 } };
 const HENS = 4;
 const LAY = 7;
 /** Where the hens are fed, in the yard's own metres. */
 export const TROUGH = { x: 1.5, z: 0.4 } as const;
 const MOST_EGGS = 6;
 const MILKING = 20;
+/** Seconds that empty beds are left to you while you stand by them. */
+const CHOOSE = 25;
 const listed = (words: readonly string[]): string => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0] ?? '');
 export const counted = (f: Food, n: number): string => `${n} ${FOOD_NAMES[f][n === 1 ? 0 : 1]}`;
 
@@ -169,6 +174,8 @@ export class Farm {
   /** Which seed and which dish are in hand. */
   private readonly seed: Record<Tilled, number> = { garden: 0, field: 0 };
   private dish = 0;
+  /** Seconds since you last sowed something, or since there was new ground. */
+  private unsown = 0;
   private meals = 0;
   private hours = -1;
   private readonly lot: Lot;
@@ -248,6 +255,7 @@ export class Farm {
   /** `rain` is 0 to 1, `night` too. */
   step(dt: number, hours: number, rain: number, night: number, who: readonly { x: number; y: number; z: number }[]): void {
     this.quiet += dt;
+    this.unsown += dt;
     const past = this.hours < 0 ? 0 : Math.max(0, hours - this.hours);
     this.hours = hours;
     for (const h of this.ground) {
@@ -381,11 +389,34 @@ export class Farm {
     }
   }
 
+  /** Keeps people out of the larger animals. */
+  push(x: number, z: number, y: number, radius: number): [number, number] {
+    for (const b of this.beasts) {
+      const bulk = BULK[b.kind];
+      if (!bulk || Math.abs(x - b.x) > 2 || Math.abs(z - b.z) > 2 || Math.abs(y - b.y) > 1.2) continue;
+      // The nearest spot along its back.
+      const [s, c] = [Math.sin(b.yaw), Math.cos(b.yaw)];
+      const along = clamp(-(x - b.x) * s - (z - b.z) * c, -bulk.long, bulk.long);
+      const [dx, dz] = [x - (b.x - s * along), z - (b.z - c * along)];
+      const d = Math.hypot(dx, dz);
+      const min = bulk.wide + radius;
+      if (d >= min) continue;
+      if (d > 1e-4) [x, z] = [x + (dx / d) * (min - d), z + (dz / d) * (min - d)];
+      else [x, z] = [x + c * min, z - s * min];
+    }
+    return [x, z];
+  }
+
   /** What each bed asks for just now. */
   needs(b: Bed): 'sow' | 'water' | 'pick' | null {
     if (!b.crop) return 'sow';
     if (b.grown >= 1) return 'pick';
     return b.wet <= 0 ? 'water' : null;
+  }
+
+  /** The choice of seed is yours for a while. */
+  leave(): void {
+    this.unsown = 0;
   }
 
   private sow(b: Bed, crop: Crop): void {
@@ -420,6 +451,7 @@ export class Farm {
         act: (dt) => {
           if (!this.lot.labour(id, dt, 0.8, 'hands')) return;
           this.sow(b, crop);
+          this.leave();
           sound('dig');
           this.lot.once('sown', 'Sown. Water it, and it grows three times as fast. Rain does it for you.');
         },
@@ -608,10 +640,12 @@ export class Farm {
       if (Math.hypot(h.x - at.x, h.z - at.z) > 70) continue;
       const kind = h.kind === 'field' ? 'field' : 'garden';
       const beds = this.bedsOf(h);
+      // Whoever stands in a garden wants to choose what grows there.
+      const yours = this.unsown < CHOOSE && within(h, you.x, you.z, 3);
       beds.forEach((b, i) => {
         const p = outward(h, BEDS[kind][i]!.x, BEDS[kind][i]!.z);
         const need = this.needs(b);
-        if (!need || !free(p)) return;
+        if (!need || !free(p) || (need === 'sow' && yours)) return;
         const same = (): boolean => this.needs(b) === need;
         list.push({
           id: `${kind}-${h.x.toFixed(0)}-${h.z.toFixed(0)}-${i}-${need}`, ...p, seconds: need === 'water' ? 1.4 : 1.2, says: need, how: need === 'pick' ? 'lift' : need,

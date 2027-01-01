@@ -390,7 +390,8 @@ export function fenceShape(h: HomeState): Shape {
   ].map((b) => ({ ...b, from: 3, y0: -9, y1: 9 }));
   // The quern stands outside the gate of a field.
   const quern: Box = { x0: QUERN.x - 0.35, x1: QUERN.x + 0.35, z0: QUERN.z - 0.35, z1: QUERN.z + 0.35, from: 4, y0: -9, y1: 9 };
-  const boxes = h.kind === 'yard' ? [...rails, coop] : h.kind === 'byre' ? [...rails, ...shed] : h.kind === 'field' ? [...rails, quern] : rails;
+  const scare: Box = { x0: -0.45, x1: 0.45, z0: -0.45, z1: 0.05, from: 4, y0: -9, y1: 9 };
+  const boxes = h.kind === 'yard' ? [...rails, coop] : h.kind === 'byre' ? [...rails, ...shed] : h.kind === 'field' ? [...rails, quern, scare] : rails;
   return solidShape(h, boxes, Math.hypot(w, d) + 1.2);
 }
 

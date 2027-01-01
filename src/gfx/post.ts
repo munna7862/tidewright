@@ -53,12 +53,15 @@ void main(){ vec2 e=1./vec2(textureSize(uSource,0)); vec3 a=t(vUv+e*vec2(-1,-1))
 const UP = /* glsl */ `out vec4 o; uniform sampler2D uSource,uBase; uniform float uSpread;
 void main(){ vec2 e=1./vec2(textureSize(uSource,0)); vec3 s=vec3(0.); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++) s+=textureLod(uSource,vUv+vec2(x,y)*e,0.).rgb*float((2-abs(x))*(2-abs(y)))/16.; o=vec4(mix(textureLod(uBase,vUv,0.).rgb,s,uSpread),1.); }`;
 
-const GRADE = /* glsl */ `out vec4 o; uniform sampler2D uScene,uBloom; uniform float uExposure,uBlink;
+/** How much the darkest parts are raised at night, like eyes that are used to the dark: lamps and the sky keep their place. */
+const OWL = 4;
+
+const GRADE = /* glsl */ `out vec4 o; uniform sampler2D uScene,uBloom; uniform float uExposure,uBlink,uOwl;
 /* A film-like curve: soft shoulder, colour that fades in the highlights. */
 vec3 film(vec3 x){ const mat3 A=mat3(.842479,.0423282,.0423756,.0784336,.878468,.0784336,.0792237,.0791661,.879142); const mat3 B=mat3(1.19687,-.0528968,-.0529716,-.0980208,1.1519,-.0980434,-.0990297,-.0989611,1.15107);
   x=A*x; x=clamp((log2(max(x,1e-10))+12.47393)/16.5,0.,1.); vec3 x2=x*x,x4=x2*x2; x=15.5*x4*x2-40.14*x4*x+31.96*x4-6.868*x2*x+.4298*x2+.1191*x-.00232;
   float l=dot(x,vec3(.2126,.7152,.0722)); x=pow(max(x,0.),vec3(1.22)); l=dot(x,vec3(.2126,.7152,.0722)); x=l+(x-l)*1.30; return B*x; }
-void main(){ vec3 c=mix(textureLod(uScene,vUv,0.).rgb,textureLod(uBloom,vUv,0.).rgb,.055); vec2 q=vUv-.5; c*=1.-dot(q,q)*.38; c=film(c*uExposure); c=clamp(c,0.,1.)*uBlink; c+=(hash12(gl_FragCoord.xy+fract(uTime)*91.)-.5)/200.; o=vec4(c,dot(c,vec3(.299,.587,.114))); }`;
+void main(){ vec3 c=mix(textureLod(uScene,vUv,0.).rgb,textureLod(uBloom,vUv,0.).rgb,.055); vec2 q=vUv-.5; c*=1.-dot(q,q)*.38; c=clamp(film(c*uExposure),0.,1.); c*=1.+uOwl*exp(-24.*dot(c,vec3(.299,.587,.114))); c*=uBlink; c+=(hash12(gl_FragCoord.xy+fract(uTime)*91.)-.5)/200.; o=vec4(c,dot(c,vec3(.299,.587,.114))); }`;
 
 /** Smooths leftover stair-steps along edges, in the style of FXAA. */
 const SMOOTH = /* glsl */ `out vec4 o; uniform sampler2D uSource;
@@ -93,7 +96,7 @@ export class Post {
   private readonly downPass = new Pass('bloom down', DOWN, { uSource: { value: null }, uFirst: { value: 0 } });
   private readonly upPass = new Pass('bloom up', UP, { uSource: { value: null }, uBase: { value: null }, uSpread: { value: 0.6 } });
   private readonly gradePass = new Pass('grade', GRADE, {
-    uScene: { value: null }, uBloom: { value: null }, uExposure: { value: 1 }, uBlink: { value: 1 },
+    uScene: { value: null }, uBloom: { value: null }, uExposure: { value: 1 }, uBlink: { value: 1 }, uOwl: { value: 0 },
   });
   private readonly smoothPass = new Pass('smooth', SMOOTH, { uSource: { value: null } });
   exposure = 1;
@@ -157,7 +160,7 @@ export class Post {
       from = this.rise[i]!.texture;
     }
     this.gradePass.set('uScene', this.air.texture).set('uBloom', from).set('uExposure', this.exposure)
-      .set('uBlink', this.blink).render(renderer, this.graded);
+      .set('uBlink', this.blink).set('uOwl', OWL * G.uNight.value).render(renderer, this.graded);
     this.smoothPass.set('uSource', this.graded.texture).render(renderer, null);
   }
 
