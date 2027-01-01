@@ -367,7 +367,6 @@ export class Homestead {
     const w = outward(h.at, at.x, at.z);
     if (p.bit === 'floor' && p.l === 0) {
       this.woods.clear(w.x, w.z, 1.5);
-      this.woods.changes++;
     }
     this.woods.noises.push({ noise: 'knock', ...w });
     if (!ready && livable(h) && !this.told.has('hall')) {
@@ -391,16 +390,15 @@ export class Homestead {
         ...base, hold: true, label: `Hold to take away the ${name}${seen.up ? ', and get back what it took' : ' you marked out'}  ${keys}`,
         act: (dt) => {
           // One at a time: what is behind it comes down only on a new press.
-          if (this.lately > 0) return void (this.lately = 0.3);
+          if (this.lately > 0) return void (this.lately = 0.12);
           if (!this.labour('take', dt, seen.up ? 0.5 : 0.15, 'hands')) return;
-          this.lately = 0.3;
+          this.lately = 0.12;
           const down = hall.take(seen);
           for (const p of down) if (p.up) {
             this.gain('wood', SORTS[p.bit].wood);
             this.gain('rope', SORTS[p.bit].rope);
           }
           this.join(hall);
-          this.woods.changes++;
           const w = outward(hall.at, hall.middle(seen).x, hall.middle(seen).z);
           this.woods.noises.push({ noise: 'knock', ...w });
           if (down.length > 1) this.say(`What rested on it came down too. You have back what all ${down.length} pieces took.`);
@@ -413,7 +411,9 @@ export class Homestead {
     const a = /^[aeiou]/.test(sort.name) ? 'an' : 'a';
     if (!g.hall && bit !== 'floor') return { ...base, mute: true, label: `A new house begins with a floor  ${keys}`, act: () => {} };
     if (!aim) return null;
-    const there = g.hall?.there(aim);
+    // The piece you began with the key held down stays in your hands until it stands.
+    const held = this.lately > 0 && this.piece && !this.piece.up && g.hall?.bits.includes(this.piece) ? this.piece : null;
+    const there = held ?? g.hall?.there(aim);
     const wait = there && !there.up ? there : null;
     if (aim.why && !wait) return { ...base, mute: true, label: `No ${sort.name} here. ${aim.why}  ${keys}`, act: () => {} };
     const what = wait ? wait.bit : bit;
@@ -424,7 +424,7 @@ export class Homestead {
       ...base, hold: true, mute: !!(wait && lack), label: `${label}  ${keys}`,
       act: (dt) => {
         // With the key held down you go on only to where you look, not to whatever is free beside it.
-        if (this.lately > 0 && aim.far > (sort.on === 'edge' ? 0.55 : 0.95)) return void (this.lately = 0.3);
+        if (!held && this.lately > 0 && aim.far > (sort.on === 'edge' ? 0.55 : 0.95)) return void (this.lately = 0.12);
         let hall = g.hall;
         if (!hall) {
           hall = g.hall = g.fresh!;
@@ -432,7 +432,8 @@ export class Homestead {
         } else if (!this.halls.includes(hall)) this.settle(hall);
         const p = wait ?? hall.mark(aim);
         if (!p) return;
-        this.lately = 0.3;
+        this.piece = p;
+        this.lately = 0.12;
         if (!wait) {
           this.woods.noises.push({ noise: 'creak', ...outward(hall.at, hall.middle(p).x, hall.middle(p).z) });
           if (lack) this.once('marks', `Marked out. ${this.met ? 'Whoever works beside you gathers what is missing and puts it up. ' : ''}Fell trees for logs, and hold E at the house to put up what is marked.`);
@@ -446,6 +447,7 @@ export class Homestead {
   }
   /** Seconds for which a held key still counts as the same press. */
   private lately = 0;
+  private piece: Placed | null = null;
   /** Somebody works beside you. */
   met = false;
 

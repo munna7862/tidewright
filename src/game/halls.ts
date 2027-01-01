@@ -898,7 +898,9 @@ export class Hall implements HomeState {
     const offer = (s: Spec, x: number, z: number, extra = 0): void => {
       const d = Math.hypot(x - p.x, z - p.z) + extra;
       if (d > 2.9 && best) return;
-      const taken = this.refuses(s);
+      // What is marked out already is as good a place as a free one: it can be put up.
+      const marked = this.there(s);
+      const taken = marked && !marked.up && marked.d === s.d ? null : this.refuses(s);
       const why = taken ?? (d < 3.2 ? this.ground(s, others) : 'Too far away');
       const cost = d + (taken ? 2.6 : why ? 1.3 : 0);
       if (cost < least) [best, least] = [{ ...s, why, far: d }, cost];

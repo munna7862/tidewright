@@ -328,6 +328,7 @@ export class HomeModel {
   private readonly ground: Ground;
   private laid = '';
   private cleared = '';
+  private readonly grown = new WeakMap<HomeState, string>();
 
   constructor(ground: Ground) {
     this.ground = ground;
@@ -391,10 +392,16 @@ export class HomeModel {
       else v.set(1e6, 1e6, 1, 0);
     };
     const floors = near.filter((h) => h.built > 0);
-    const lots = stead.all.filter((h) => h.built > 0 && h.kind !== 'hall').map((h) => `${h.x},${h.z}`).join(' ') + stead.halls.map((h) => h.ground0).join(' ');
+    const lots = stead.all.filter((h) => h.built > 0 && h.kind !== 'hall').map((h) => `${h.x},${h.z}`).join(' ');
     if (lots !== this.cleared) {
       this.cleared = lots;
       engine.forest.clear((x, z) => stead.all.some((h) => h.built > 0 && within(h, x, z, 0.5)));
+    }
+    // A house that grows piece by piece clears only what is round it.
+    for (const h of stead.halls) {
+      if (this.grown.get(h) === h.ground0) continue;
+      this.grown.set(h, h.ground0);
+      engine.forest.clear((x, z) => stead.all.some((q) => q.built > 0 && Math.hypot(q.x - x, q.z - z) < 40 && within(q, x, z, 0.5)), { x: h.x, z: h.z, reach: Math.hypot(h.lot.w, h.lot.d) + 4 });
     }
     G.uHomes.value.forEach((v, i) => four(v, floors[i]));
     four(G.uRoof.value, near.find((h) => h.built >= HAS.roof));
