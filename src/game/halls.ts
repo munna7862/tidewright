@@ -13,6 +13,8 @@ export const CELL = 1.6;
 export const RISE = 2.5;
 /** Half the thickness of a wall. */
 const THICK = 0.08;
+/** How far a floor can be dug into a slope. */
+const DIG = 1.3;
 /** The first row of cells begins here, as it does in a pegged-out house. */
 const BACK = -HOUSE.d;
 export const STOREYS = 3;
@@ -405,7 +407,7 @@ export class Hall implements HomeState {
     if (wanted(c.x, c.z)) return 'This ground is wanted for other things';
     if (path > 0.12) return 'The path has to stay free';
     if (others.some((h) => h !== this && h !== this.base && h.built > 0 && crowds(h, c.x, c.z))) return 'Too close to what stands here already';
-    if (hi > y - 0.02) return 'The ground is higher than the floor here';
+    if (hi > y + DIG) return 'The hill is too high here';
     if (lo < y - 3.4) return 'The ground falls away too far here';
     return tree;
   }
@@ -464,6 +466,16 @@ export class Hall implements HomeState {
   raise(p: Placed): void {
     p.up = true;
     this.touch();
+  }
+
+  /** Puts one kind of wall in the place of another. Gives back what came down with the old one. */
+  swap(old: Placed, bit: Bit): Placed[] {
+    this.unset(old);
+    this.set({ ...old, bit, up: true });
+    const down = [old];
+    for (let more = this.fall(); more.length; more = this.fall()) down.push(...more);
+    this.touch();
+    return down;
   }
 
   /** Takes a piece away, and everything that stood on it. Gives back all that came down. */
@@ -582,8 +594,28 @@ export class Hall implements HomeState {
       }
       if (!open) for (const c of room) closed.add(cellKey(c.l, c.i, c.j));
     }
+    // Floors that lie in the slope, and the bank where no wall holds it back.
+    const dug = new Set<number>();
+    const banks: Bank[] = [];
+    const rises = (i: number, j: number): number => {
+      let top = -Infinity;
+      for (const a of [0, 0.5, 1]) for (const b of [0, 0.5, 1]) top = Math.max(top, this.soil((i + a) * CELL, BACK + (j + b) * CELL));
+      return top;
+    };
+    for (const p of solid) if (rises(p.i, p.j) > -0.02) dug.add(cellKey(0, p.i, p.j));
+    for (const p of solid) if (dug.has(cellKey(0, p.i, p.j))) for (let w = 0; w < 4; w++) {
+      const [a, b] = WAYS[w]!;
+      const e = edgeOf(p.i, p.j, w);
+      if (this.floorAt(0, p.i + a, p.j + b)) continue;
+      const held = this.edgeAt(0, e);
+      if (held?.up && CLOSES.has(held.bit)) continue;
+      const m = edgeMid(e);
+      const [tx, tz] = e.d === 0 ? [CELL / 2, 0] : [0, CELL / 2];
+      const top = Math.max(...[-1, 0, 1].map((k) => this.soil(m.x + tx * k, m.z + tz * k)));
+      if (top > 0) banks.push({ ...e, top: top + 0.05 });
+    }
     return {
-      up: this.bits.length - marks.length, marks, i0, i1, j0, j1, x0: i0 * CELL, x1: (i1 + 1) * CELL, z0: BACK + j0 * CELL, z1: BACK + (j1 + 1) * CELL,
+      dug, banks, up: this.bits.length - marks.length, marks, i0, i1, j0, j1, x0: i0 * CELL, x1: (i1 + 1) * CELL, z0: BACK + j0 * CELL, z1: BACK + (j1 + 1) * CELL,
       flights, closed, walls: null, lot: null, comforts: undefined,
       under: `${this.at.x},${this.at.z} ${solid.length} ${solid.reduce((t, p) => (t * 31 + p.i * 7 + p.j) % 1000003, 7)}`,
     };
@@ -592,6 +624,27 @@ export class Hall implements HomeState {
   /** Which squares of ground lie under a floor, as a name that changes with them. */
   get ground0(): string {
     return this.know.under;
+  }
+
+  /** How far the ground stands above the floor at a spot of the house. */
+  private soil(x: number, z: number): number {
+    const q = outward(this.at, x, z);
+    return this.plot ? this.plot.height(q.x, q.z) - this.y : -1;
+  }
+  /** Whether the ground is dug away here to make room for a floor. */
+  dugAt(x: number, z: number): boolean {
+    if (!this.know.dug.size) return false;
+    const { i, j } = this.cell(x, z);
+    return this.know.dug.has(cellKey(0, i, j));
+  }
+  get dug(): ReadonlySet<number> {
+    return this.know.dug;
+  }
+  get dugSquares(): readonly [number, number][] {
+    return [...this.cells.values()].filter((p) => p.l === 0 && this.know.dug.has(cellKey(0, p.i, p.j))).map((p): [number, number] => [p.i, p.j]);
+  }
+  get banks(): readonly Bank[] {
+    return this.know.banks;
   }
 
   get flights(): readonly Flight[] {
@@ -779,6 +832,7 @@ export class Hall implements HomeState {
             }
           }
         }
+        for (const b of hall.know.banks) if (feet > -0.6 && feet < b.top - STEP && Math.abs(b.i - ci) < 3 && Math.abs(b.j - cj) < 3) p = clear(p, span(b), r);
         for (let l = 0; l < STOREYS; l++) {
           const up = feet - l * RISE;
           if (up < -0.6 || up > RISE - STEP) continue;
@@ -900,9 +954,11 @@ export class Hall implements HomeState {
       if (d > 2.9 && best) return;
       // What is marked out already is as good a place as a free one: it can be put up.
       const marked = this.there(s);
-      const taken = marked && !marked.up && marked.d === s.d ? null : this.refuses(s);
+      // And one kind of wall can take the place of another.
+      const swap = on === 'edge' && marked?.up && marked.bit !== bit;
+      const taken = marked && !marked.up && marked.d === s.d ? null : swap ? this.wants(s) : this.refuses(s);
       const why = taken ?? (d < 3.2 ? this.ground(s, others) : 'Too far away');
-      const cost = d + (taken ? 2.6 : why ? 1.3 : 0);
+      const cost = d + (taken ? 2.6 : why ? 1.3 : swap ? 0.25 : 0);
       if (cost < least) [best, least] = [{ ...s, why, far: d }, cost];
     };
     for (let j = cj - 2; j <= cj + 2; j++) for (let i = ci - 2; i <= ci + 2; i++) {
@@ -950,7 +1006,10 @@ const NONE: readonly Piece[] = [];
 /** Half the width of the steps before a door. */
 export const FLIGHT = 0.76;
 
+/** Ground that stands over the edge of a floor, and how high. */
+export interface Bank { i: number; j: number; d: number; top: number }
 interface Facts {
+  dug: Set<number>; banks: readonly Bank[];
   up: number; marks: readonly Placed[]; i0: number; i1: number; j0: number; j1: number; x0: number; x1: number; z0: number; z1: number;
   flights: readonly Flight[]; closed: Set<number>; walls: readonly (Box & { wall: boolean })[] | null; lot: Plan | null; comforts: Comforts | undefined; under: string;
 }

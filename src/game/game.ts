@@ -206,12 +206,12 @@ export class Game {
     this.homestead.afloat = (kind) => this.story.boats.filter((b) => b.state.kind === kind).length;
     this.homestead.farm.mill = () => this.story.mill.state.mended && this.story.mill.speed > 0.05;
     this.homestead.farm.meadow = {
-      height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)), push: (x, z, y, r) => this.solids.push(x, z, y, r),
+      height: (x, z, y) => Math.max(this.lay(x, z), this.solids.floor(x, z, y)), push: (x, z, y, r) => this.solids.push(x, z, y, r),
       wet: (x, z) => this.waterAt(x, z) > this.ground.height(x, z) + 0.05,
     };
     const world: Footing = {
-      height: (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
-      made: (x, z, y) => this.solids.floor(x, z, y) > this.ground.height(x, z),
+      height: (x, z, y) => Math.max(this.lay(x, z), this.solids.floor(x, z, y)),
+      made: (x, z, y) => this.solids.floor(x, z, y) > this.lay(x, z),
       water: (x, z) => this.waterAt(x, z),
       // Walls come last, so that no animal can push anybody through one.
       push: (x, z, y, radius) => this.solids.push(...this.homestead.farm.push(x, z, y, radius), y, radius),
@@ -261,6 +261,12 @@ export class Game {
   }
 
   /** The sea where the land is low, otherwise the tarn or the river. */
+  /** The ground under your feet: as it lies, or dug away under the floor of a house. */
+  private lay(x: number, z: number): number {
+    const floor = this.homestead.dug(x, z);
+    return floor === null ? this.ground.height(x, z) : floor - 0.05;
+  }
+
   private waterAt(x: number, z: number): number {
     const y = this.ground.height(x, z);
     const fresh = freshWaterAt(this.ground, x, z, G.uSeaLevel.value);
@@ -345,7 +351,7 @@ export class Game {
         p.yaw -= swing;
       } else if (this.grip === 'haul' && lock.state.barge < ADRIFT) {
         // Whoever hauls it walks along with it.
-        walkAlong(p, lock.float().x - before.x, (x, z, y) => Math.max(this.ground.height(x, z), this.solids.floor(x, z, y)),
+        walkAlong(p, lock.float().x - before.x, (x, z, y) => Math.max(this.lay(x, z), this.solids.floor(x, z, y)),
           (x, z, y, r) => this.solids.push(x, z, y, r), G.uSeaLevel.value);
       }
       if (this.story.lift) {

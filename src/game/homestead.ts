@@ -394,10 +394,7 @@ export class Homestead {
           if (!this.labour('take', dt, seen.up ? 0.5 : 0.15, 'hands')) return;
           this.lately = 0.12;
           const down = hall.take(seen);
-          for (const p of down) if (p.up) {
-            this.gain('wood', SORTS[p.bit].wood);
-            this.gain('rope', SORTS[p.bit].rope);
-          }
+          this.back(down);
           this.join(hall);
           const w = outward(hall.at, hall.middle(seen).x, hall.middle(seen).z);
           this.woods.noises.push({ noise: 'knock', ...w });
@@ -415,6 +412,23 @@ export class Homestead {
     const held = this.lately > 0 && this.piece && !this.piece.up && g.hall?.bits.includes(this.piece) ? this.piece : null;
     const there = held ?? g.hall?.there(aim);
     const wait = there && !there.up ? there : null;
+    if (there?.up && !aim.why && there.bit !== bit && g.hall) {
+      const { hall } = g;
+      const lack = this.short(bit);
+      return {
+        ...base, hold: true, mute: !!lack, label: `${lack ? `A ${sort.name} in its place needs ${lack}` : `Hold to put a ${sort.name} in place of the ${SORTS[there.bit].name}`}  ${keys}`.replace('A open', 'An open').replace('a open', 'an open'),
+        act: (dt) => {
+          if (this.lately > 0 && aim.far > 0.55) return void (this.lately = 0.12);
+          this.lately = 0.12;
+          if (lack || !this.labour(`swap ${there.l} ${there.i} ${there.j} ${there.d} ${bit}`, dt, 0.55, 'hands')) return;
+          this.spend(sort.wood, sort.light);
+          this.stores.rope -= sort.rope;
+          this.back(hall.swap(there, bit));
+          this.join(hall);
+          this.woods.noises.push({ noise: 'knock', ...outward(hall.at, hall.middle(there).x, hall.middle(there).z) });
+        },
+      };
+    }
     if (aim.why && !wait) return { ...base, mute: true, label: `No ${sort.name} here. ${aim.why}  ${keys}`, act: () => {} };
     const what = wait ? wait.bit : bit;
     const lack = this.short(what);
@@ -445,6 +459,20 @@ export class Homestead {
       },
     };
   }
+  /** What came down can be used again. */
+  private back(down: readonly Placed[]): void {
+    for (const p of down) if (p.up) {
+      this.gain('wood', SORTS[p.bit].wood);
+      this.gain('rope', SORTS[p.bit].rope);
+    }
+  }
+
+  /** The floor of a house that is dug into the slope here, or null. */
+  dug(x: number, z: number): number | null {
+    for (const h of this.halls) if (Math.abs(h.x - x) < 60 && Math.abs(h.z - z) < 60 && h.dugAt(x, z)) return h.y;
+    return null;
+  }
+
   /** Seconds for which a held key still counts as the same press. */
   private lately = 0;
   private piece: Placed | null = null;

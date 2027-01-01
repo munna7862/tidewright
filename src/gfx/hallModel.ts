@@ -158,6 +158,13 @@ function rail(k: Kit): void {
   for (let i = 0; i < 6; i++) k.box(-HALF + ((i + 0.5) * CELL) / 6, 0.57, 0, 0.04, 0.72, 0.04, wood(0.55 + 0.2 * hash2(i, 1, 1)));
 }
 
+/** Boards on edge with stakes, as high as the bank behind them. */
+function bank(k: Kit, tall: number): void {
+  const rows = Math.round(tall / 0.25);
+  for (let i = 0; i < rows; i++) k.box(0, ((i + 0.5) * tall) / rows, 0, CELL + 0.04, tall / rows - 0.012, 0.07, wood(0.34 + 0.16 * hash2(i, 4, 2)));
+  for (const x of [-HALF + 0.12, 0, HALF - 0.12]) for (const z of [-0.06, 0.06]) k.box(x, tall / 2, z, 0.09, tall + 0.04, 0.06, wood(0.3));
+}
+
 /** Strings along the edges of a piece that is not there yet. */
 function strings(k: Kit, bit: Bit, cord: Finish, thick: number): void {
   const line = (...p: [number, number, number][]): void => {
@@ -275,13 +282,14 @@ export class HallModel {
     return m;
   }
 
-  update(dt: number, stead: Homestead, eye: THREE.Vector3, people: readonly { x: number; y: number; z: number }[], _: Engine): void {
+  update(dt: number, stead: Homestead, eye: THREE.Vector3, people: readonly { x: number; y: number; z: number }[], engine: Engine): void {
     const { halls } = stead;
     const near = halls.filter((h) => Math.hypot(h.x - eye.x, h.z - eye.z) < 800);
     const now = near.map((h) => `${halls.indexOf(h)}:${h.changes}`).join(' ') + halls.length;
     if (now !== this.shown) {
       this.shown = now;
       this.build(near);
+      engine.ground.dig(this.holes(near, eye));
       this.around.x = Infinity;
     }
     if (halls.length && Math.hypot(eye.x - this.around.x, eye.z - this.around.z) > 8 || (!halls.length && this.around.x !== 1e9 && this.around.x !== Infinity)) this.draw(halls, eye);
@@ -307,6 +315,11 @@ export class HallModel {
       const sky = (l: number, i: number, j: number): number => (h.ownAt(l, i, j) || h.inside(l, i, j) ? DIM : h.covered(l, i, j) ? 0.72 : 1);
       const posts = new Set<string>();
       const piers = new Set<string>();
+      // Boards hold the slope back where a floor is dug into it and no wall stands.
+      for (const b of h.banks) {
+        const m = edgeMid(b);
+        put(`bank ${b.top > 0.5}`, (k) => bank(k, b.top > 0.5 ? 1 : 0.5), at(m.x, 0, m.z, b.d ? Math.PI / 2 : 0).multiply(new THREE.Matrix4().makeScale(1, b.top / (b.top > 0.5 ? 1 : 0.5), 1)));
+      }
       for (const p of h.bits) {
         const y = p.l * RISE;
         const { on } = SORTS[p.bit];
@@ -446,6 +459,12 @@ export class HallModel {
         this.kind(name, (k) => strings(k, bit, { stuff: 'paint', tone: ok ? 0.9 : 0.5 }, 0.045)).place([m]);
       } else this.kinds.get(name)?.place([]);
     }
+  }
+
+  /** Floors that lie in a slope, the nearest houses first. */
+  holes(halls: readonly Hall[], eye: THREE.Vector3): { x: number; z: number; turn: number; squares: readonly [number, number][] }[] {
+    return halls.filter((h) => h.dug.size > 0).sort((a, b) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(b.x - eye.x, b.z - eye.z)).slice(0, 4)
+      .map((h) => ({ x: h.at.x, z: h.at.z, turn: h.turn, squares: h.dugSquares }));
   }
 
   private swing(dt: number, eye: THREE.Vector3, people: readonly { x: number; y: number; z: number }[]): void {

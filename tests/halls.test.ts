@@ -147,6 +147,31 @@ test('what is taken away brings down what stood on it, and nothing hangs in the 
   assert.equal(livable(h), false);
 });
 
+test('a wall can be changed for a door, and a hearth does not hang on a window', () => {
+  const h = raised(HUT);
+  const wall = h.bits.find((p) => p.bit === 'wall' && p.i === 0 && p.j === 2)!;
+  assert.equal(h.swap(wall, 'door').length, 1);
+  assert.equal(h.flights.length, 2);
+  const behind = h.edgeAt(0, { i: 1, j: 0, d: 0 })!;
+  assert.deepEqual(h.swap(behind, 'window').map((p) => p.bit), ['wall', 'hearth']);
+});
+
+test('a floor can be dug into a slope, and boards hold the bank back', () => {
+  const slope = flat(0.25);
+  const at = { ...SPOT, turn: 0 };
+  const h = raised(each('floor', block(0, 0, 4, 2)), at, slope);
+  assert.ok(h.dug.size > 0);
+  assert.ok(h.banks.length > 0);
+  const inside = spot(h, 3, 0);
+  assert.ok(h.dugAt(inside.x, inside.z) && slope.height(inside.x, inside.z) > h.y);
+  // From the floor nobody walks up through the bank, and from the slope you can step down.
+  const s = h.shape();
+  const edge = outward(h.at, 4 * CELL, -HOUSE.d + 0.8);
+  const [x] = s.push(edge.x - 0.1, edge.z, h.y, 0.3);
+  assert.ok(x <= edge.x - 0.3 && x > edge.x - 0.6);
+  assert.equal(s.push(edge.x + 0.5, edge.z, slope.height(edge.x + 0.5, edge.z), 0.3)[0], edge.x + 0.5);
+});
+
 test('a house comes back from a save as it was, marks and all, and nonsense is left out', () => {
   const h = raised(MANOR);
   h.mark({ bit: 'table', l: 0, i: 0, j: 1, d: 1 });
@@ -168,7 +193,7 @@ test('the land has its say: slopes, water, paths and neighbours', () => {
   for (let i = 1; i < 9; i++) {
     const why = steep.ground(f(i), []);
     if (why) {
-      assert.match(why, /higher/);
+      assert.match(why, /too high/);
       assert.ok(i >= 2);
       break;
     }
