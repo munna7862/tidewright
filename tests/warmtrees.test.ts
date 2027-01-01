@@ -4,8 +4,12 @@ import { DISHES } from '../src/game/farm.ts';
 import { newGrove } from '../src/game/grove.ts';
 import { DONE, outward, PLANS, survey, within } from '../src/game/homes.ts';
 import { Homestead, newHomestead, type HomesteadState } from '../src/game/homestead.ts';
+import { lightSolids } from '../src/game/light.ts';
+import { Lock, lockSolids } from '../src/game/lock.ts';
+import { millSolids } from '../src/game/mill.ts';
 import { readSave } from '../src/game/save.ts';
 import { TIMBER, TREE_KINDS, TREES, type Tree, type TreeKind } from '../src/game/woods.ts';
+import { makeLandmarks } from '../src/gfx/landmarks.ts';
 import { HIDEAWAY, place } from '../src/world/layout.ts';
 import { scatter, Solids, SPECIES, STRIDE } from '../src/world/scatter.ts';
 import { buildTerrain, Ground } from '../src/world/terrain.ts';
@@ -40,6 +44,23 @@ test('each new tree grows near Landing Bay and has the ground that suits it', ()
       if (kind === 'palm') assert.ok(y < 8.5, `a palm at ${y.toFixed(1)} m`);
     }
     assert.ok(near < 180, `${kind}: ${near.toFixed(0)} m`);
+  }
+});
+
+test('none of them grows through anything that was built before', () => {
+  const made = new Solids();
+  makeLandmarks(ground, made);
+  millSolids(made);
+  lightSolids(made);
+  lockSolids(made, new Lock());
+  for (const kind of late) {
+    const list = plants.plants[kind];
+    for (let i = 0; i < list.length; i += STRIDE) {
+      const [x, z] = [list[i]!, list[i + 2]!];
+      const y = height(x, z);
+      const [px, pz] = made.push(x, z, y, 0.5);
+      assert.ok(made.floor(x, z, 99) < y + 0.05 && Math.hypot(px - x, pz - z) < 0.01, `${kind} at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+    }
   }
 });
 

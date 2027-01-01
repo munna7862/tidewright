@@ -122,7 +122,7 @@ export class Grove {
   }
 
   private stiffen(t: Planted): void {
-    if (!this.woods.felled.has(t.id)) this.solids.cut(t.solid, t.grown > STIFF ? t.y + 6 : -Infinity);
+    if (!this.woods.felled.has(t.id)) this.solids.cut(t.solid, t.grown > (t.kind === 'bamboo' ? 0.7 : STIFF) ? t.y + 6 : -Infinity);
   }
 
   /** Why no tree can stand here, or null. */

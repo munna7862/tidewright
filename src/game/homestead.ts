@@ -580,8 +580,8 @@ export class Homestead {
     this.farm.gain(f.what, this.woods.pick(t, this.hours));
     if (f.what === 'coconut') {
       this.stores.vine = Math.min(9999, this.stores.vine + 1);
-      this.once('coconut', 'Three coconuts, and a length of fibre out of their husks that twists into rope like vine does. You drink one on the spot, and feel quick on your feet.');
-    } else this.once(f.what, f.what === 'banana' ? 'Bananas, warm from the sun. You eat one on the spot, and feel quick on your feet. There is more fruit tomorrow.' : 'Mangoes, heavy and sweet. You eat one on the spot, and feel quick on your feet. There is more fruit tomorrow.');
+      if (yours) this.once('coconut', 'Three coconuts, and a length of fibre out of their husks that twists into rope like vine does. You drink one on the spot, and feel quick on your feet.');
+    } else if (yours) this.once(f.what, f.what === 'banana' ? 'Bananas, warm from the sun. You eat one on the spot, and feel quick on your feet. There is more fruit tomorrow.' : 'Mangoes, heavy and sweet. You eat one on the spot, and feel quick on your feet. There is more fruit tomorrow.');
     if (yours) {
       this.farm.snack();
       this.sincePicked = 0;
@@ -705,7 +705,7 @@ export class Homestead {
       const { pieces, name } = plan(h);
       const p = pieces[h.built]!;
       const left = pieces.slice(h.built).reduce((sum, q) => ({ wood: sum.wood + q.wood, rope: sum.rope + q.rope }), { wood: 0, rope: 0 });
-      list.push(`Your ${name}: the ${p.name} come${/s$| and /.test(p.name) ? '' : 's'} next. All that is left to build takes ${left.wood} wood${left.rope ? ` and ${left.rope} rope` : ''}.`);
+      list.push(`Your ${name}: the ${p.name} come${/s$| and /.test(p.name) ? '' : 's'} next. All that is left to build takes ${left.wood} wood${left.rope ? ` and ${left.rope} rope` : ''}.${pieces.slice(h.built).some((q) => q.light) ? ' Bamboo does as well for posts, rails and roofs.' : ''}`);
       if (left.rope > rope && vine < VINES_A_ROPE) list.push('Vines with yellow flowers climb many of the oaks and some of the pines. Two lengths twist into a rope at the post by the pegs or by the chopping block.');
     } else if (this.homes.length === 0) {
       list.push('You have an axe. Press B to peg out a house on level ground. Most trees give logs, and vines with yellow flowers twist into rope. The nearest trees stand in the little wood north-east of the bay.');

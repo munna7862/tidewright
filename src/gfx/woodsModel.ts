@@ -193,8 +193,8 @@ export class WoodsModel {
     const falling = new Map(woods.falling.filter((f) => f.tree.planted).map((f) => [f.tree.id, f]));
     this.since += dt;
     // They grow too slowly to look at more often.
-    if (this.sownAt === grove.changes && this.held === held && !falling.size && this.since < 3) return;
-    [this.sownAt, this.held, this.since] = [grove.changes, held, 0];
+    if (this.sownAt === grove.changes + woods.changes && this.held === held && !falling.size && this.since < 3) return;
+    [this.sownAt, this.held, this.since] = [grove.changes + woods.changes, held, 0];
     const up = grove.trees.filter((t) => t.grown < 1 || (woods.trees.has(t.id) && (falling.has(t.id) || !woods.felled.has(t.id))));
     const shown = (t: Planted): { x: number; y: number; z: number; size: number; fruit: boolean; tip?: { tip: number; towards: number } } => {
       const timber = woods.trees.get(t.id);

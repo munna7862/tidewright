@@ -1,7 +1,7 @@
 import { clamp, smoothstep, wrapAngle } from '../core/math.ts';
 import { fbm2, hash2, noise2 } from '../core/noise.ts';
 import { nearestOnLine } from '../core/spline.ts';
-import { BLOCK, COPSE, HALF, HIDEAWAY, JETTY, LOCK, MERROW, THING_SPOTS, MILL, PADS, PLACES, TARN } from './layout.ts';
+import { BLOCK, COPSE, HALF, HIDEAWAY, JETTY, LOCK, MERROW, THING_SPOTS, MILL, PADS, PLACES, QUAY, TARN } from './layout.ts';
 import type { Ground, Terrain } from './terrain.ts';
 
 export const SPECIES = ['pine', 'oak', 'birch', 'thorn', 'gorse', 'palm', 'bamboo', 'banana', 'mango'] as const;
@@ -80,6 +80,7 @@ function warm(ground: Ground, plants: Record<Species, number[]>, rocks: readonly
       if (y < 1.95 || y > 60) continue;
       const slope = ground.slope(x, z, 2);
       if (slope > 0.5) continue;
+      if (x > QUAY.edge.x0 - 4 && x < QUAY.basin.x1 && z > QUAY.basin.z0 && z < QUAY.edge.z1 + 4) continue;
       const stream = nearRiver(x, z);
       if (stream < 9.5) continue;
       const patch = noise2(x / 34, z / 34, SEED + 201);

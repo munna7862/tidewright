@@ -373,7 +373,7 @@ export class Crew {
       if (pile) return { kind: 'haul', pile };
       if (wants.wood <= 0) return null;
       // Fruit trees are left standing, and bamboo is cut where it will do.
-      const cane = next.light && stead.lacks(h) ? tree((q) => q.kind === 'bamboo' && woods.stands(q), FIND - 1) : null;
+      const cane = next.light && stores.wood + stores.cane < next.wood ? tree((q) => q.kind === 'bamboo' && woods.stands(q), FIND - 1) : null;
       const wood = tree((q) => plain(q) && !woods.hangs(q)) ?? tree(plain);
       const far = (q: Tree): number => Math.hypot(q.x - mate.body.x, q.z - mate.body.z);
       const t = cane && (!wood || far(cane) < far(wood)) ? cane : wood;
@@ -820,7 +820,7 @@ export class Crew {
       if (!start('sow', 1.6)) return;
       const { grove, planting } = stead;
       // The kind you hold, if that leaves you one.
-      const kind = [planting!.kind, ...TREE_KINDS].find((k) => grove.seedlings[k] > (k === planting!.kind ? 1 : 0));
+      const kind = [planting!.kind, ...TREE_KINDS].find((k) => grove.seedlings[k] > (k === planting!.kind ? 1 : 0) && !grove.refuses(job.x, job.z, stead.plot!, stead.all, k));
       if (kind) stead.plant(kind, job.x, job.z);
       this.say('plant');
       return this.forget();
