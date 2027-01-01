@@ -16,6 +16,7 @@
       <p id="arrival" aria-live="polite"></p>
       <p id="said" aria-live="polite"></p>
       <p id="prompt"><kbd id="prompt-key">E</kbd> <span id="prompt-text"></span></p>
+      <ul id="bag" aria-label="What you have"></ul>
       <p id="stores"></p>
       <p id="speed" hidden></p>
       <div id="touch" hidden>
@@ -63,6 +64,13 @@
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
                 <option value="ultra">Ultra</option>
+              </select>
+            </label>
+            <label>Your things
+              <select id="things">
+                <option value="names">With names</option>
+                <option value="small">Small</option>
+                <option value="off">Hidden</option>
               </select>
             </label>
             <label>Look speed <input id="mouse" type="range" min="0.3" max="3" step="0.1" /></label>

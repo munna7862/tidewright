@@ -82,8 +82,6 @@ export class Homestead {
   readonly toil = new Map<HomeState, number>();
   /** The land, for judging where a house can stand. */
   plot: Plot | null = null;
-  /** Seconds since the stores last changed. */
-  quiet = 1e6;
   /** What your hands are doing, for the picture: the tool, and how far through a stroke they are. */
   busy: { with: 'axe' | 'hands' | 'hammer' | 'can'; phase: number } | null = null;
   private hours = 0;
@@ -271,7 +269,6 @@ export class Homestead {
     if (!t) return false;
     this.row.push({ x, z });
     this.farm.noises.push({ noise: 'dig', x, z });
-    this.quiet = 0;
     const { planting: p, grove } = this;
     if (p && grove.seedlings[p.kind] < 1) {
       const next = TREE_KINDS.find((k) => grove.seedlings[k] > 0);
@@ -337,7 +334,6 @@ export class Homestead {
       act: (dt) => {
         if (!this.labour(base.id, dt, 1.4, 'hands')) return;
         this.grove.lift(t);
-        this.quiet = 0;
         this.farm.noises.push({ noise: 'pluck', x: t.x, z: t.z });
       },
     };
@@ -414,7 +410,6 @@ export class Homestead {
     this.toil.set(h, 0);
     this.spend(piece.wood, piece.light);
     this.stores.rope -= piece.rope;
-    this.quiet = 0;
     h.built++;
     if (h.built === 1) this.woods.clear(h.x, h.z, Math.hypot(plan(h).w, plan(h).d) + 0.6);
     if (h.built === whole(h)) {
@@ -452,7 +447,6 @@ export class Homestead {
 
   gain(what: keyof Stores, n: number): void {
     this.stores[what] = Math.min(9999, this.stores[what] + n);
-    this.quiet = 0;
   }
 
   step(dt: number, hours: number, who: readonly { x: number; y: number; z: number }[], sky: { rain: number; night: number } = { rain: 0, night: 0 }): void {
@@ -461,7 +455,6 @@ export class Homestead {
     this.grove.step(hours, sky.rain);
     this.sincePlant += dt;
     this.sincePicked += dt;
-    this.quiet += dt;
     // Somebody who comes back to a finished house hears what can come next.
     if (!this.works.length && !this.current && this.homes.length && (this.rested += dt) > 14) {
       const boats = this.afloat('skiff') || this.afloat('cutter') ? '' : ', or a boat on a beach';
@@ -742,11 +735,4 @@ export class Homestead {
     return list;
   }
 
-  /** The stores in a few words, or nothing. */
-  get tally(): string {
-    const { wood, vine, rope, cane } = this.stores;
-    const list = ([['Wood', wood], ['Bamboo', cane], ['Vine', vine], ['Rope', rope], ['Seedlings', this.grove.count]] as const).filter(([, n]) => n > 0).map(([name, n]) => `${name} ${n}`).join('   ');
-    // What you gathered last is what you want to see.
-    return this.farm.quiet < this.quiet ? this.farm.tally : list;
-  }
 }

@@ -17,9 +17,6 @@ export const FOOD_NAMES: Record<Food, readonly [string, string]> = {
   egg: ['egg', 'eggs'], milk: ['jug of milk', 'jugs of milk'], flour: ['bag of flour', 'bags of flour'], fish: ['helping of fish', 'helpings of fish'],
   coconut: ['coconut', 'coconuts'], banana: ['banana', 'bananas'], mango: ['mango', 'mangoes'],
 };
-const SHORT: Record<Food, string> = {
-  carrot: 'Carrots', cabbage: 'Cabbages', strawberry: 'Strawberries', sunflower: 'Sunflowers', wheat: 'Wheat', potato: 'Potatoes', pumpkin: 'Pumpkins', egg: 'Eggs', milk: 'Milk', flour: 'Flour', fish: 'Fish', coconut: 'Coconuts', banana: 'Bananas', mango: 'Mangoes',
-};
 export const emptyLarder = (): Larder => Object.fromEntries(FOODS.map((f) => [f, 0])) as Larder;
 
 export type Crop = 'carrot' | 'cabbage' | 'strawberry' | 'sunflower' | 'wheat' | 'potato' | 'pumpkin';
@@ -176,9 +173,6 @@ export class Farm {
   picked: boolean;
   readonly beasts: Beast[] = [];
   readonly noises: { noise: Cry; x: number; z: number }[] = [];
-  private last: Food[] = [];
-  /** Seconds since the larder last changed. */
-  quiet = 1e6;
   /** Counts what is sown and picked, for the picture. */
   changes = 1;
   /** Which seed and which dish are in hand. */
@@ -264,9 +258,7 @@ export class Farm {
   }
 
   gain(f: Food, n: number): void {
-    this.last = [f, ...(this.quiet < 14 ? this.last.filter((q) => q !== f) : [])].slice(0, 5);
     this.larder[f] = Math.min(999, this.larder[f] + n);
-    this.quiet = 0;
   }
 
   /** Something fresh, eaten standing up. */
@@ -283,7 +275,6 @@ export class Farm {
 
   /** `rain` is 0 to 1, `night` too. */
   step(dt: number, hours: number, rain: number, night: number, who: readonly { x: number; y: number; z: number }[]): void {
-    this.quiet += dt;
     this.unsown += dt;
     const past = this.hours < 0 ? 0 : Math.max(0, hours - this.hours);
     this.hours = hours;
@@ -747,8 +738,4 @@ export class Farm {
     return list;
   }
 
-  /** What came into the larder or went out of it last, in a few words, or nothing. */
-  get tally(): string {
-    return this.last.map((f) => `${SHORT[f]} ${this.larder[f]}`).join('   ');
-  }
 }

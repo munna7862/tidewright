@@ -17,6 +17,8 @@ import { forecast, type WeatherName } from './game/weather.ts';
 import { Figure, IDLE, type Body, type Doing } from './gfx/figure.ts';
 import { FishModel } from './gfx/fishModel.ts';
 import { NAMES } from './game/crew.ts';
+import { carried } from './game/bag.ts';
+import { Bag, LOOKS, type Look } from './ui/bag.ts';
 import { Hud, plain } from './ui/hud.ts';
 import { Chart } from './ui/map.ts';
 import { loadTerrain } from './world/load.ts';
@@ -81,19 +83,20 @@ export interface Shot {
 }
 
 const SETTINGS = 'tidewright.settings';
-interface Settings { quality: QualityName; mouse: number; volume: number }
+interface Settings { quality: QualityName; mouse: number; volume: number; bag: Look }
 
 /** Whether fingers are the main way to point at this screen. */
 const byTouch = (): boolean => matchMedia('(pointer: coarse)').matches;
 
 function readSettings(): Settings {
   // Phones and tablets have small graphics chips; whoever wants more can choose it.
-  const s: Settings = { quality: byTouch() ? 'low' : 'high', mouse: 1, volume: 0.7 };
+  const s: Settings = { quality: byTouch() ? 'low' : 'high', mouse: 1, volume: 0.7, bag: byTouch() ? 'small' : 'names' };
   try {
     const raw = JSON.parse(localStorage.getItem(SETTINGS) ?? '{}') as Partial<Settings>;
     if (isQuality(raw.quality ?? null)) s.quality = raw.quality!;
     if (typeof raw.mouse === 'number' && raw.mouse >= 0.3 && raw.mouse <= 3) s.mouse = raw.mouse;
     if (typeof raw.volume === 'number' && raw.volume >= 0 && raw.volume <= 1) s.volume = raw.volume;
+    if (LOOKS.includes(raw.bag!)) s.bag = raw.bag!;
   } catch {
     // The defaults will do.
   }
@@ -141,12 +144,27 @@ async function main(): Promise<void> {
 
   const hud = new Hud();
   game.watcher = hud;
+  const bag = new Bag($('bag'));
+  bag.look = settings.bag;
+  const fill = (): void => bag.show(carried(game.homestead, game.story));
+  fill();
+  // Four times a second is soon enough to see something land in the row.
+  setInterval(() => void (game.paused || settings.bag === 'off' || fill()), 250);
+  const choice = $<HTMLSelectElement>('things');
+  const turnBag = (look: Look): void => {
+    settings.bag = bag.look = look;
+    choice.value = look;
+    fill();
+    keepSettings(settings);
+  };
+  choice.value = settings.bag;
+  choice.addEventListener('change', () => turnBag(LOOKS.find((l) => l === choice.value) ?? 'names'));
   const chart = new Chart(game.ground, $<HTMLCanvasElement>('chart'));
   const journal = $('journal');
 
   const touched = byTouch();
   const keys = touched ? 'Your left thumb walks, and runs if it slides far. Your right thumb looks around. Tap the words that appear to do things.'
-    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, F takes out your fishing rod, T your seedlings, V whistles for your cycle, Q turns or changes what is in your hands, C changes to your companion, Tab opens your map and journal.';
+    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, F takes out your fishing rod, T your seedlings, V whistles for your cycle, Q turns or changes what is in your hands, C changes to your companion, I shows or hides the row of things along the top, Tab opens your map and journal.';
   note.textContent = keys;
   if (save) {
     begin.textContent = 'Go on';
@@ -328,6 +346,7 @@ async function main(): Promise<void> {
       if (!e.repeat) open(journal.hidden ? 'journal' : 'play');
     } else if (e.code === 'Escape' && !journal.hidden) open('play');
     else if (e.code === 'Escape' && game.input.active && !game.input.locked) open('menu');
+    else if (e.code === 'KeyI' && game.input.active && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) turnBag(LOOKS[(LOOKS.indexOf(settings.bag) + 1) % LOOKS.length]!);
     else if (e.code === 'F3') {
       e.preventDefault();
       measuring = !measuring;
