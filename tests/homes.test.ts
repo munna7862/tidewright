@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DONE, HAS, HOUSE, homeSolids, outward, PIECES, survey, TOIL, type HomeState, type Plot } from '../src/game/homes.ts';
+import { DONE, HAS, HOUSE, homeSolids, inward, outward, PIECES, survey, TOIL, type HomeState, type Plot } from '../src/game/homes.ts';
 import { Homestead, newHomestead, type HomesteadState } from '../src/game/homestead.ts';
 import { Player } from '../src/game/player.ts';
 import { readSave } from '../src/game/save.ts';
@@ -267,5 +267,46 @@ test('the rope post and the axe are on offer from a few steps away', () => {
       const n = Math.hypot(...d);
       assert.equal(pickDeed(home.deeds(from.x, from.z), eye, { x: d[0] / n, y: d[1] / n, z: d[2] / n }, height)?.id, id, `${id} from ${far} m`);
     }
+  }
+});
+
+test('the bed is wide enough for two, and whoever slept beside the old one still has room to stand', () => {
+  const { bed, door } = HOUSE;
+  assert.ok(bed.w * 2 >= 1.5 && bed.d * 2 >= 2);
+  const { home, walk } = stand(DONE);
+  // Nobody is left standing in it, and the way from the door to the fire stays open.
+  for (let x = -3; x < -1; x += 0.2) for (let z = -2.2; z < 0.2; z += 0.2) {
+    const to = outward(home, x, z);
+    const p = walk(to.x, to.z, home.y);
+    for (let i = 0; i < 5; i++) p.step(1 / 30, still);
+    const at = inward(home, p.x, p.z);
+    assert.ok(Math.abs(at.x) < HOUSE.w && Math.abs(at.z) < HOUSE.d, `out of the house from ${x.toFixed(1)}, ${z.toFixed(1)}`);
+    const clear = Math.hypot(Math.max(0, at.x - bed.x - bed.w), Math.max(0, at.z - bed.z - bed.d));
+    assert.ok(clear > 0.3, `in the bed at ${at.x.toFixed(2)}, ${at.z.toFixed(2)}`);
+  }
+  const from = outward(home, door.x, 1.9);
+  const p = walk(from.x, from.z, home.y);
+  go(p, home, 1.2, -0.3, 5);
+  const at = inward(home, p.x, p.z);
+  assert.ok(Math.hypot(at.x - 1.2, at.z + 0.3) < 0.6);
+});
+
+test('from either side of the bed a look at pillow or blanket offers sleep, and a look at the fire does not', () => {
+  const solids = new Solids(plants.solids);
+  const site = survey(open, 70, 622, 0.35, []);
+  const h = { x: 70, z: 622, y: site.y, turn: 0.35, built: DONE };
+  const home = new Homestead(plants, solids, { ...newHomestead(), axe: true, homes: [h] });
+  const { bed, hearth } = HOUSE;
+  const at = (from: readonly [number, number], to: readonly [number, number, number]): string | undefined => {
+    const [f, t] = [outward(h, ...from), outward(h, to[0], to[2])];
+    const eye = { ...f, y: h.y + 1.68 };
+    const d = [t.x - eye.x, h.y + to[1] - eye.y, t.z - eye.z] as const;
+    const n = Math.hypot(...d);
+    return pickDeed(home.deeds(f.x, f.z), eye, { x: d[0] / n, y: d[1] / n, z: d[2] / n }, height)?.id;
+  };
+  const beside = bed.x + bed.w + 0.36;
+  for (const from of [[beside, -1.9], [beside + 0.4, -1.5], [beside, -0.8], [beside + 0.2, -0.2], [bed.x + 0.3, bed.z + bed.d + 0.36]] as const) {
+    for (const dz of [-0.75, 0, 0.6]) assert.equal(at(from, [bed.x + 0.35, 0.6, bed.z + dz]), 'bed', `from ${from}, at ${dz}`);
+    assert.notEqual(at(from, [hearth.x, 0.7, hearth.z]), 'bed', `the fire from ${from}`);
   }
 });

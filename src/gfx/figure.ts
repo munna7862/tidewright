@@ -329,6 +329,8 @@ export interface Doing {
   swimming: boolean;
   /** Where the head turns, in angles from straight ahead. */
   look: readonly [number, number];
+  /** The eyes stay shut and the toes point down. */
+  asleep?: boolean;
 }
 
 export const IDLE: Doing = { stride: 0, speed: 0, act: 'none', phase: 0, carry: false, swimming: false, look: [0, 0] };
@@ -354,6 +356,13 @@ function strike(d: Doing, time: number): Pose {
     armR: [0.04, 0.1 + breath * 0.008, 0, 0.2], armL: [0.02, 0.1 + breath * 0.008, 0, 0.22],
     legR: [0, 0.03, 0.03, 0], legL: [0, 0.03, 0.03, 0], hand: [0.05, 0.05], lift: 0,
   };
+  if (d.asleep) {
+    p.armR = [0.02, 0.0, 0, 0.05];
+    p.armL = [0.02, 0.0, 0, 0.05];
+    p.legR = [0, 0.03, 0.02, -0.45];
+    p.legL = [0, 0.03, 0.02, -0.45];
+    return p;
+  }
   const go = clamp(d.speed / 1.2);
   if (d.swimming) {
     const a = time * 3.2;
@@ -547,7 +556,7 @@ export class Figure {
     this.time += dt;
     this.blink -= dt;
     if (this.blink < -0.13) this.blink = 1.6 + Math.random() * 3.6;
-    this.material.uniforms.uBlink!.value = this.blink < 0 ? 1 : 0;
+    this.material.uniforms.uBlink!.value = doing.asleep || this.blink < 0 ? 1 : 0;
     const t = this.time;
     (this.material.uniforms.uGaze!.value as THREE.Vector2).set(0.05 * Math.sin(Math.floor(t * 0.9) * 2.1), -0.02 + 0.03 * Math.sin(Math.floor(t * 0.7) * 1.3));
     const want = strike(doing, t);
@@ -591,7 +600,8 @@ export class Figure {
     });
     // The lower foot stands on the ground, whatever the legs do.
     let low = Infinity;
-    if (doing.act === 'sit') low = JOINTS[HIPS]![1] - 0.09;
+    if (doing.asleep) low = 0;
+    else if (doing.act === 'sit') low = JOINTS[HIPS]![1] - 0.09;
     else for (const [a, s] of [[FOOT_R, 1], [FOOT_L, -1]] as const) {
       for (const z of [0.07, -0.18]) low = Math.min(low, new THREE.Vector3(s * HIP.x, 0, z).applyMatrix4(out[a]!).y);
     }

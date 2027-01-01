@@ -114,13 +114,14 @@ function hearthAndBed(k: Kit, sky: number): void {
   k.move(x - 0.38, 1.27, z - 0.25, () => k.lathe([[0.001, 0], [0.05, 0], [0.065, 0.09], [0.045, 0.14]], 12, { stuff: 'paint', tone: 0.1, sky }));
   k.move(x - 0.38, 1.27, z + 0.45, () => k.lathe([[0.001, 0], [0.06, 0], [0.09, 0.05], [0.09, 0.12], [0.075, 0.13]], 12, { stuff: 'brass', tone: 0.5, sky }));
 
-  // The bed: four posts, a straw mattress, a pillow and a red blanket.
-  const [bx, bz] = [BED.x - 0.2, BED.z - 0.4];
-  for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(bx + a * 0.46, b < 0 ? 0.45 : 0.32, bz + b * 0.95 + 0.05, 0.08, b < 0 ? 0.9 : 0.64, 0.08, timber(0.45, sky));
-  k.box(bx, 0.3, bz + 0.05, 0.92, 0.12, 1.9, timber(0.6, sky));
-  k.box(bx, 0.68, bz - 0.9, 0.9, 0.34, 0.045, timber(0.6, sky));
-  const soft = (y: number, z0: number, z1: number, wide: number, high: number, tone: number): void => {
-    k.move(bx, y, 0, () => k.turn('x', Math.PI / 2, () => {
+  // The bed: four posts, a straw mattress, two pillows and a red blanket.
+  const [bx, bz] = [BED.x, BED.z];
+  const [hw, hd] = [BED.w, BED.d];
+  for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(bx + a * (hw - 0.02), b < 0 ? 0.45 : 0.32, bz + b * (hd - 0.04), 0.08, b < 0 ? 0.9 : 0.64, 0.08, timber(0.45, sky));
+  k.box(bx, 0.3, bz, hw * 2 - 0.04, 0.12, hd * 2 - 0.06, timber(0.6, sky));
+  k.box(bx, 0.68, bz - hd + 0.04, hw * 2 - 0.06, 0.34, 0.045, timber(0.6, sky));
+  const soft = (y: number, z0: number, z1: number, wide: number, high: number, tone: number, dx = 0): void => {
+    k.move(bx + dx, y, 0, () => k.turn('x', Math.PI / 2, () => {
       const half = wide / 2;
       const p: [number, number][] = [];
       for (let i = 0; i <= 8; i++) p.push([half * Math.cos((i / 8) * Math.PI), high * Math.sin((i / 8) * Math.PI) ** 0.45]);
@@ -137,9 +138,9 @@ function hearthAndBed(k: Kit, sky: number): void {
       }
     }));
   };
-  soft(0.35, bz - 0.86, bz + 0.98, 0.9, 0.17, 0.6);
-  soft(0.37, bz - 0.3, bz + 1.0, 0.97, 0.2, 0.05);
-  soft(0.48, bz - 0.82, bz - 0.46, 0.6, 0.13, 0.9);
+  soft(0.35, bz - hd + 0.06, bz + hd - 0.04, hw * 2 - 0.06, BED.tall - 0.35, 0.6);
+  soft(0.37, bz - 0.35, bz + hd - 0.01, hw * 2 + 0.02, 0.2, 0.05);
+  for (const side of [-1, 1]) soft(0.48, bz - hd + 0.1, bz - hd + 0.46, 0.58, 0.13, 0.9, side * 0.37);
   // A stool, a rug before the fire, and an oar over the bed, because this is an island.
   k.move(HOUSE.stool.x, 0, HOUSE.stool.z, () => {
     k.move(0, 0.42, 0, () => k.drum(0.19, 0, 0.05, 14, timber(0.75, sky)));

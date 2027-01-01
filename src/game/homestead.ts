@@ -364,7 +364,7 @@ export class Homestead {
     if (h.kind || !within(h, x, z, -0.1)) return;
     const night = this.hours % 24 > 17 || this.hours % 24 < 6;
     list.push({
-      id: 'bed', ...outward(h, HOUSE.bed.x, HOUSE.bed.z), y: h.y + 0.6, near: 2.4, aim: 0.82, label: night ? 'Sleep until morning' : 'Rest until the evening',
+      id: 'bed', ...outward(h, HOUSE.bed.x + 0.4, HOUSE.bed.z + 0.1), y: h.y + 0.6, near: 2.4, aim: 0.82, label: night ? 'Sleep until morning' : 'Rest until the evening',
       act: () => {
         const day = Math.floor(this.hours / 24) * 24;
         this.wake = night ? (this.hours % 24 > 17 ? day + 24 : day) + 6.5 : day + 18.5;
@@ -495,7 +495,7 @@ export class Homestead {
       list.push('You have an axe. Press B to peg out a house on level ground. Oaks, pines and birches give logs, and vines with yellow flowers twist into rope. The nearest trees stand in the little wood north-east of the bay.');
     } else {
       const none = this.offers.filter((k) => k !== 'house' && !floats(k) && this.many(k) === 0).map((k) => `a ${PLANS[k].name}`);
-      list.push(`Your house stands, and the bed in it lets you sleep through a night or a storm.${none.length ? ` Press B to peg out ${none.length > 1 ? `${none.slice(0, -1).join(', ')} or ${none.at(-1)}` : none[0]}.` : ''}`);
+      list.push(`Your house stands, and the bed in it has room for two, to sleep through a night or a storm.${none.length ? ` Press B to peg out ${none.length > 1 ? `${none.slice(0, -1).join(', ')} or ${none.at(-1)}` : none[0]}.` : ''}`);
     }
     if (!h && this.homes.length && !this.afloat('skiff') && !this.afloat('cutter')) list.push('A boat can be built too. Stand on a beach and look for a level spot. Press B to peg out a rowing boat or a cutter.');
     if (!this.angling.rods) list.push(`Two logs and a rope make a pair of fishing rods at any rope post.`);

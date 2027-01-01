@@ -12,7 +12,8 @@ export const HOUSE = {
   /** The flight in front of the door: its width, and how far it reaches out as it goes down. */
   steps: { half: 0.95, run: 0.32, rise: 0.21, count: 9 },
   hearth: { x: 2.45, z: -0.35 },
-  bed: { x: -2.35, z: -1.0 },
+  /** Wide enough for two: its middle, and half its width and length. Its head is at the back wall. */
+  bed: { x: -2.18, z: -1.14, w: 0.8, d: 1.06, tall: 0.52 },
   /** A stool by the fire. */
   stool: { x: 1.2, z: 0.75, tall: 0.47 },
   /** Outside, beside the door: where rope is twisted, and where wood is stacked. */
@@ -302,7 +303,7 @@ const BOXES: readonly Box[] = [
   { x0: HOUSE.door.x + GAP, x1: W, z0: D - T, z1: D, from: HAS.front, y0: 0, y1: HOUSE.tall },
   // Both reach far out behind the wall, so that nobody is pushed out through it.
   { x0: HOUSE.hearth.x - 0.42, x1: W + 4, z0: HOUSE.hearth.z - 0.8, z1: HOUSE.hearth.z + 0.8, from: HAS.inside, y0: 0, y1: HOUSE.tall, inner: true },
-  { x0: -W - 4, x1: HOUSE.bed.x + 0.34, z0: -D - 4, z1: HOUSE.bed.z + 0.7, from: HAS.inside, y0: 0, y1: HOUSE.tall, inner: true },
+  { x0: -W - 4, x1: HOUSE.bed.x + HOUSE.bed.w + 0.02, z0: -D - 4, z1: HOUSE.bed.z + HOUSE.bed.d + 0.02, from: HAS.inside, y0: 0, y1: HOUSE.tall, inner: true },
 ];
 
 /** Height of the steps in front of the door, or -Infinity beside them. */

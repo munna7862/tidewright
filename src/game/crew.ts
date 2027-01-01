@@ -831,6 +831,12 @@ export class Crew {
     this.forget();
   }
 
+  /** Whether the companion lies down too when you do: one who comes along, or who waits in that same house. */
+  retires(h: HomeState | null): boolean {
+    const { x, y, z } = this.mate.body;
+    return !!h && this.met && !this.sailing && (this.order === 'along' || (within(h, x, z) && Math.abs(y - h.y) < 1));
+  }
+
   /** After a night or a rest: the companion is up before you, by the fire. */
   wake(h: HomeState | null, morning = true): void {
     const { mate } = this;
