@@ -29,6 +29,7 @@ Then open the address it prints, normally http://localhost:5173.
 | Q | Change which wheel, seed or dish is in your hand |
 | B | Peg out something to build; B again changes what, Q turns it |
 | F | Take out the fishing rod, or put it away |
+| I | Names, small or hidden: the row of everything you have along the top |
 | V | Whistle for your cycle, or ring its bell |
 | C | Change between Tam and Juno |
 | Tab | Map and journal |

@@ -62,6 +62,7 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 23. A deep forest of nine kinds of trees, with ferns, taro, hibiscus and reeds below, and deer, rabbits and parrots in it.
 24. **A cycle for two.** An old bicycle at the bay with a seat behind. It follows slopes, slides past trunks, and comes when you whistle.
 25. **The wreck.** A ship broken on the sand, with four crates of supplies and three people shut in behind a fallen mast. Tori, Kira and Lyra camp there until you have a house, walk home with you, sleep in its loft, work round it by day, and lay something by every morning.
+26. **What you have.** A row along the top with a small picture, a name and a count for every thing you carry or have laid by.
 
 ### Growing it into a bigger open world
 
