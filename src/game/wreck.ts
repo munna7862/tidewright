@@ -139,7 +139,7 @@ export class Wreck {
     const east = s.site === 0 ? 'east' : 'west';
     if (!s.heard && played > 75 && far > 40) {
       s.heard = true;
-      this.tell.push({ text: `Smoke stands over the sands ${east} of Landing Bay. The gale last night left something there. Your map shows the place.  (Tab)`, keep: true });
+      this.tell.push({ text: `Smoke stands over the sands ${east} of Landing Bay. The sea has left something there. Your map shows the place.  (Tab)`, keep: true });
     }
     if (!s.seen && far < 24) {
       s.heard = s.seen = true;
@@ -163,12 +163,15 @@ export class Wreck {
     const { state: s, at } = this;
     if (Math.hypot(you.x - at.x, you.z - at.z) > 20) return [];
     const list: Deed[] = [];
+    // What is in the hold is reached from in there, or from the break.
+    const p0 = inward(at, you.x, you.z);
+    const aboard = this.inside(you.x, you.z) || (p0.x >= 0 && p0.x < 1.5 && Math.abs(p0.z) < HULL.half);
     CRATES.forEach((c, i) => {
-      if (s.crates[i]) return;
+      if (s.crates[i] || (c.x < 0 && !aboard)) return;
       const p = this.spot(c.x, c.z);
       list.push({ id: `crate-${i}`, x: p.x, y: p.y + 0.5, z: p.z, near: 2.2, aim: 0.6, label: i === 2 ? 'Open the sea chest' : 'Open the crate', act: () => this.open(i) });
     });
-    if (!this.free) {
+    if (!this.free && aboard) {
       const p = this.spot(HULL.wall + 0.4, HULL.door.z);
       list.push({
         id: 'spar', x: p.x, y: p.y + 1.1, z: p.z, near: 2.9, hold: true, label: helped ? `Hold to lift the mast off the door with ${helped}` : 'Hold to lift the mast off the door',
@@ -191,7 +194,7 @@ export class Wreck {
       stead.gain('rope', 3);
     } else if (i === 1) for (const [food, n] of [['potato', 6], ['flour', 3], ['egg', 4], ['fish', 2]] as const) stead.farm.gain(food, n);
     else if (i === 3) for (const [kind, n] of [['palm', 2], ['mango', 1], ['banana', 2], ['bamboo', 2]] as const) stead.grove.seedlings[kind] += n;
-    this.tell.push({ text: OPENED[i]!, good: true, keep: true });
+    this.tell.push({ text: OPENED[i]!, good: true, now: true });
   }
 
   /** What the journal says. */

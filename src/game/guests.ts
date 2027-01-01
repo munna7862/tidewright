@@ -6,6 +6,7 @@ import { insideMill } from './mill.ts';
 import { Player, type Footing } from './player.ts';
 import type { Deed, Told } from './story.ts';
 import type { Shape } from '../world/scatter.ts';
+import { LIGHT } from '../world/layout.ts';
 import { ROOM, Walker } from './walker.ts';
 import { CAMP, HULL, type Wreck } from './wreck.ts';
 
@@ -91,6 +92,8 @@ export class Guests {
   /** Where each of them works round the house. */
   posts: Post[] = [];
   private postsFor = '';
+  private postsAt: HomeState | null = null;
+  private laid = 0;
   private readonly legs: readonly Walker[];
   private readonly lost = [0, 0, 0];
   private readonly busy = [0, 0, 0];
@@ -113,6 +116,8 @@ export class Guests {
     this.people = GUESTS.map((who) => ({ who, body: new Player(world, at.x, at.z, 0), act: 'none', phase: 0, hidden: true, bed: null, rung: null }));
     this.legs = GUESTS.map(() => new Walker(world, () => stead.all, (a, b) => wreck.way(a, b)));
     if (wreck.free && state.how === 'shut') this.camp();
+    // Whoever was told to wait has been asked along before.
+    this.offered = state.how !== 'shut' && this.nearest(0, 0) !== null;
   }
 
   /** The house they live in, or null. Houses can change, so they go to the nearest one that is finished. */
@@ -220,7 +225,7 @@ export class Guests {
     this.camp();
     const say2 = (who: GuestName, text: string): void => void this.tell.push({ text: say(who, text), keep: true });
     say2('kira', 'Light! Mind the edge, it bites. I am Kira, the ship’s carpenter. I told them that mast was tired.');
-    say2('tori', 'Tori, navigator. I know exactly where we are now. A pity that I did not know it last night.');
+    say2('tori', 'Tori, navigator. I know exactly where we are now. A pity that I did not know it in the gale.');
     say2('lyra', 'And I am Lyra. I keep the plants and the songs. You have no idea how good your voices sound.');
     if (this.nearest(0, 0)) {
       say2('tori', 'You have a house? With a roof on it? Then lead the way. We will keep up.');
@@ -304,7 +309,7 @@ export class Guests {
   }
 
   private follow(dt: number, you: Player, mate: Player, away: boolean, leapt: boolean): void {
-    const apart = away || you.swimming || insideMill(you.x, you.z) || Math.abs(you.y - this.world.height(you.x, you.z, -1e6)) > 2.5;
+    const apart = away || you.swimming || insideMill(you.x, you.z) || Math.hypot(you.x - LIGHT.x, you.z - LIGHT.z) < 5.5 || Math.abs(you.y - this.world.height(you.x, you.z, -1e6)) > 2.5;
     const house = this.stead.homes.find((h) => this.finished(h) && within(h, you.x, you.z, 1));
     this.people.forEach((g, i) => {
       const b = g.body;
@@ -352,7 +357,9 @@ export class Guests {
 
   /** Spots round the house for work, clear of the door, the steps and every other plot. */
   private lay(h: HomeState): void {
-    const key = [h, ...this.stead.all].map((q) => `${q.x.toFixed(1)},${q.z.toFixed(1)},${q.built > 0}`).join(' ');
+    if (this.posts.length && this.clock - this.laid < 1 && this.postsAt === h) return;
+    [this.laid, this.postsAt] = [this.clock, h];
+    const key = this.stead.grove.trees.length + [h, ...this.stead.all].map((q) => `${q.x.toFixed(1)},${q.z.toFixed(1)},${q.built > 0}`).join(' ');
     if (key === this.postsFor) return;
     this.postsFor = key;
     this.laying = true;
@@ -372,7 +379,11 @@ export class Guests {
           if (!this.open(p.x, p.z, h.y - 0.8, 1.25) || this.stead.all.some((q) => within(q, p.x, p.z, 1.3))) continue;
           if (chosen.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 3.4)) continue;
           const yaw = wrapAngle(Math.atan2(-(p.x - h.x), -(p.z - h.z)) + (act === 'sit' ? 0.5 : 2.2));
-          found = { ...p, yaw, act, prop };
+          // Room to walk all round the thing itself, too.
+          const [tx, tz] = this.ahead({ ...p, yaw: yaw });
+          const q = this.world.push?.(tx, tz, this.world.height(tx, tz, h.y), 1.05) ?? [tx, tz];
+          if (Math.hypot(q[0] - tx, q[1] - tz) > 0.01 || Math.abs(this.world.height(tx, tz, h.y) - this.world.height(p.x, p.z, h.y)) > 0.35) continue;
+          found = { ...p, yaw: yaw, act, prop };
         }
         if (found) break;
       }
@@ -517,7 +528,8 @@ export class Guests {
       if (this.stead.homes.some((h) => h.built >= HAS.front && within(h, b.x, b.z) !== within(h, you.x, you.z))) continue;
       const name = GUEST_NAMES[g.who];
       const house = this.nearest(b.x, b.z);
-      const [label, act] = how === 'along' ? ['Ask them to wait here', () => this.ask(g, 'stay')]
+      // One of them speaks for all when they should wait; with the others you can chat on the way.
+      const [label, act] = how === 'along' && g.who === 'tori' ? ['Ask them to wait here', () => this.ask(g, 'stay')]
         : how === 'wait' && house ? ['Ask them to come along', () => this.ask(g, 'come')]
           : [`Talk to ${name}`, () => this.chat(g)];
       list.push({ id: `guest-${g.who}`, x: b.x, y: b.y + 1.3, z: b.z, near: 3.2, faint: true, aim: 0.93, label, act });

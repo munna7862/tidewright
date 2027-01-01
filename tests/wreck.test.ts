@@ -5,6 +5,7 @@ import { DAY_SECONDS, heavens } from '../src/game/clock.ts';
 import { GUESTS, Guests, newGuests, type GuestState } from '../src/game/guests.ts';
 import { DONE, HAS, inward, outward, survey, wanted, within, type HomeState } from '../src/game/homes.ts';
 import { Player, type Footing } from '../src/game/player.ts';
+import { pickDeed, type Deed } from '../src/game/story.ts';
 import { readSave } from '../src/game/save.ts';
 import { CRATES, HULL, newWreck, pickSite, Wreck, type WreckState } from '../src/game/wreck.ts';
 import { PATHS, WRECK_ROOM, WRECK_SITES } from '../src/world/layout.ts';
@@ -234,6 +235,14 @@ test('they wait ashore while you sail or ride, catch up afterwards, and are neve
   for (const g of s.guests.people) assert.ok(Math.hypot(g.body.x - s.you.x, g.body.z - s.you.z) < 30, `${g.who} was left behind`);
 });
 
+test('E is for whoever you look at, and the hold is opened from inside', () => {
+  const at = (id: string, x: number): Deed => ({ id, x, y: 1.6, z: -2, near: 3.4, faint: true, aim: 0.8, label: id, act: () => undefined });
+  const eye = { x: 0, y: 1.6, z: 0 };
+  for (const list of [[at('a', 0), at('b', 0.7)], [at('b', 0.7), at('a', 0)]]) assert.equal(pickDeed(list, eye, { x: 0, y: 0, z: -1 }, () => 0)?.id, 'a');
+  const s = new Shore();
+  for (const [x, z] of [[-3.7, 2.95], [-1.5, 2.95], [-2.9, -2.95]] as const) assert.deepEqual(s.wreck.deeds(s.wreck.spot(x, z), null).map((d) => d.id), ['crate-3']);
+});
+
 test('a save puts everybody where they belong, and a house that is gone makes them guests again', () => {
   const h = house(HOUSES[0]);
   const noon = new Shore({ homes: [h] }, { ...newWreck(), spar: 1 }, { how: 'home', x: h.x, z: h.z, day: 99 }, 80, 640);
@@ -247,6 +256,10 @@ test('a save puts everybody where they belong, and a house that is gone makes th
   night.wait(0.2);
   assert.ok(night.guests.people.every((g) => g.bed === null && !g.hidden));
   assert.equal(night.guests.state.how, 'along');
+  // Nobody is told twice about the same roof.
+  const waits = new Shore({ homes: [h] }, { ...newWreck(), spar: 1 }, { how: 'wait', x: 120, z: 650, day: 0 });
+  waits.wait(1);
+  assert.equal(waits.heard.length, 0);
   assert.equal(GUESTS.length, 3);
   assert.ok(HAS.inside === DONE);
 });

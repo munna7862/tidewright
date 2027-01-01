@@ -357,7 +357,11 @@ export class Game {
       this.wreck.step(dt, this.player, this.time - (this.fresh ? 240 : 0));
       if (this.wreck.opened) this.sound?.chime(false);
       if (!this.nap) this.guests.step(dt, { hours: this.hours, you: this.player, mate: this.crew.mate.body, away: boat.state.aboard || this.cycle.state.riding });
-      this.company.push(...this.wreck.tell.splice(0), ...this.guests.tell.splice(0));
+      // What was called through the door is old news once it is open.
+      if (this.wreck.opened) this.company.splice(0, Infinity, ...this.company.filter((t) => t.good));
+      const words = [...this.wreck.tell.splice(0), ...this.guests.tell.splice(0)];
+      if (words.some((t) => t.now)) this.company.splice(0, Infinity, ...this.company.filter((t) => !t.now));
+      this.company.push(...words);
       this.angle(dt);
       this.homestead.step(dt, this.hours, [this.player, this.crew.mate.body], { rain: this.mood.air.rain, night: G.uNight.value });
       for (const n of this.homestead.launched.splice(0)) {
@@ -702,8 +706,10 @@ export class Game {
     const told = [...story.tell.splice(0), ...this.homestead.tell.splice(0), ...this.homestead.angling.tell.splice(0)];
     this.reading -= dt;
     // A companion waits until other words have been read.
+    // Answers wait for nobody. Everything else is said one thing after another.
+    const answer = [this.crew.tell, this.company].flatMap((q) => q.flatMap((t, i) => (t.now ? [() => q.splice(i, 1)] : [])))[0];
     const next = this.company.length ? this.company : this.crew.tell;
-    for (const t of told.length ? told : this.reading > 0 && !next[0]?.now ? [] : next.splice(0, 1)) {
+    for (const t of told.length ? told : answer ? answer() : this.reading > 0 ? [] : next.splice(0, 1)) {
       this.reading = 2 + t.text.length * 0.05;
       this.watcher?.say(t.text, t.good);
       if (t.mended) this.sound?.chime(true);

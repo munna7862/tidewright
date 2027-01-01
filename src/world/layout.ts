@@ -183,4 +183,4 @@ export const BERTHS = [
 /** Where a broken ship can lie: on the sand east of Landing Bay, or west of it if something of yours is in the way. Her bow looks out to sea. */
 export const WRECK_SITES = [{ x: 326, z: 716, turn: -0.806 }, { x: -421, z: 637, turn: -1.52 }] as const;
 /** Ground round her on which nobody builds. */
-export const WRECK_ROOM = 17;
+export const WRECK_ROOM = 23;
