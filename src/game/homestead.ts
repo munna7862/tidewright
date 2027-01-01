@@ -3,8 +3,9 @@ import { Angling, newAngling, ROD, type AnglingState } from './angling.ts';
 import { counted, Farm, newFarm, type FarmState, type Task } from './farm.ts';
 import type { BuiltBoat } from './boat.ts';
 import { begin, BITS, canGrow, CUTS, edgeOf, Hall, MOST_HALLS, SORTS, type Aim, type Bit, type HallState, type Placed } from './halls.ts';
-import { comforts, fenceShape, floats, HAS, homeSolids, HOUSE, KINDS, outward, plan, PLANS, survey, TOIL, whole, within, type HomeState, livable, type Pegged, type Plot, type Site } from './homes.ts';
+import { comforts, fenceShape, floats, gated, roofed, HAS, homeSolids, HOUSE, KINDS, outward, plan, PLANS, survey, TOIL, whole, within, type HomeState, livable, type Pegged, type Plot, type Site } from './homes.ts';
 import type { Scatter, Solids } from '../world/scatter.ts';
+import { Lights, type LightsState, type Room } from './lights.ts';
 import type { Deed, Told } from './story.ts';
 import { Grove, newGrove, SHOOTS, type GroveState, type Planted } from './grove.ts';
 import { aTree, newWoods, seedlingOf, TIMBER, TREE_KINDS, TREES, VINES, Woods, type Pile, type Tree, type TreeKind, type WoodsState, isDeep } from './woods.ts';
@@ -24,6 +25,7 @@ export interface HomesteadState {
   works: HomeState[];
   /** Houses of your own drawing. */
   halls?: HallState[];
+  lights?: LightsState;
   farm: FarmState;
   angling?: AnglingState;
   /** Advice that has been given once. */
@@ -73,6 +75,7 @@ export class Homestead {
   /** You are drawing a house: what the next piece is, of which house (or of a new one), and where it would go. */
   drawing: { bit: Bit | 'take'; hall: Hall | null; aim: Aim | null; seen: Placed | null; fresh: Hall | null } | null = null;
   readonly farm: Farm;
+  readonly lights: Lights;
   readonly angling: Angling;
   /** You are looking for a place to build: what for, and which way it is turned from facing you. */
   pegging: { spin: number; kind: Pegged; /** What B showed first. */ first: Pegged } | null = null;
@@ -97,6 +100,8 @@ export class Homestead {
   private rested = 0;
   /** Work done on whatever is held, which is forgotten when you let go. */
   private work = { id: '', done: 0, fresh: false };
+  /** Changes to walls and trees since the lights were last looked over. */
+  private made = -1;
   private told: Set<string>;
   private readonly solids: Solids;
 
@@ -137,11 +142,15 @@ export class Homestead {
       houses: () => this.dwellings, works: this.works, labour: (id, dt, seconds, tool) => this.labour(id, dt, seconds, tool), say: (t, good) => this.say(t, good), once: (k, t) => this.once(k, t),
     }, state.farm);
     this.angling = new Angling(state.angling);
+    this.lights = new Lights(state.lights, {
+      stores: this.stores, gain: (what, n) => this.gain(what, n), labour: (id, dt, seconds) => this.labour(id, dt, seconds, 'hands'), say: (t) => this.say(t), once: (k, t) => this.once(k, t),
+      noise: (x, z) => void this.woods.noises.push({ noise: 'knock', x, z }),
+    });
     this.angling.take = (n) => this.farm.gain('fish', n);
   }
 
   get state(): HomesteadState {
-    return { axe: this.axe, stores: { ...this.stores }, woods: this.woods.state, grove: this.grove.state, homes: this.homes.map(({ cuts: _, ...h }) => ({ ...h })), works: this.works.map((h) => ({ ...h })), ...(this.halls.length > 0 && { halls: this.halls.map((h) => h.state) }), farm: this.farm.state, angling: this.angling.state, told: [...this.told] };
+    return { axe: this.axe, stores: { ...this.stores }, woods: this.woods.state, grove: this.grove.state, homes: this.homes.map(({ cuts: _, ...h }) => ({ ...h })), works: this.works.map((h) => ({ ...h })), ...(this.halls.length > 0 && { halls: this.halls.map((h) => h.state) }), farm: this.farm.state, angling: this.angling.state, lights: this.lights.state, told: [...this.told] };
   }
 
   /** Which streams run. A game that began before they came is told of them once. */
@@ -167,6 +176,7 @@ export class Homestead {
           if (this.woods.stands(t) && d < (t.kind === 'bamboo' ? 0.8 : 0.5) * t.size + room) tree = true;
         });
         if (tree) return 'A tree is in the way. It could be felled';
+        if (this.lights.blocks(x, z, room)) return 'A light stands in the way. With your lantern in hand you can take it down';
         if (this.grove.young(x, z, room + 0.6).some((t) => Math.hypot(t.x - x, t.z - z) < t.size * 0.5 + room)) return 'A young tree is in the way. It could be dug up';
         // Rocks and thorn trees come after the timber in the list of round things.
         if (Math.hypot(x - from.x, z - from.z) > 6) {
@@ -181,6 +191,27 @@ export class Homestead {
       h.plot = this.plot;
       h.changes++;
     }
+  }
+
+  /** Sets out the lights, once everything that they can stand on or hang from is there. */
+  kindle(): void {
+    const { plot } = this;
+    if (!plot) return;
+    this.lights.settle({
+      plot, solids: this.solids, room: (x, y, z) => this.room(x, y, z),
+      floor: (x, z, y) => Math.max(this.dug(x, z) ?? plot.height(x, z), this.solids.floor(x, z, y)), wet: (x, z) => this.wet(x, z),
+      kept: (x, z) => (this.all.some((h) => h.claims?.(x, z, 0.2) || (!h.claims && h.built > 0 && gated(h, x, z))) ? 'The way in has to stay free' : null),
+    });
+  }
+
+  /** How high water stands at a spot; set by whoever knows the tide. */
+  wet = (_x: number, _z: number): number => -Infinity;
+
+  /** The room of a house that a spot is in, or null out of doors. */
+  room(x: number, y: number, z: number): Room | null {
+    for (const h of this.halls) if (Math.abs(h.x - x) < 40 && Math.abs(h.z - z) < 40 && h.sheltered(x, y, z)) return h.room(x, y, z);
+    const h = this.homes.find((q) => roofed(q, x, y, z));
+    return h ? { x: h.x, z: h.z, turn: h.turn, w: HOUSE.w - 0.05, d: HOUSE.d - 0.05, y0: h.y - 0.1, y1: h.y + 4.4 } : null;
   }
 
   /** Everything that has been pegged out. */
@@ -735,6 +766,14 @@ export class Homestead {
       const boats = this.afloat('skiff') || this.afloat('cutter') ? '' : ', or a boat on a beach';
       this.once('next', `There is more to build now. Press B to peg out a garden, a hen yard, a field or a cow paddock near your house${boats}.${this.angling.rods ? '' : ' Two logs and a rope make fishing rods at a rope post.'}`);
     }
+    this.lights.step(dt, sky.night);
+    const made = this.halls.reduce((n, h) => n + h.changes, this.woods.changes + this.homes.length + this.halls.length * 7);
+    if (made !== this.made) {
+      this.made = made;
+      const { lights } = this;
+      lights.candles = this.halls.flatMap((h) => h.tables.map((t) => ({ ...t, lit: lights.candles.find((c) => c.x === t.x && c.z === t.z && c.y === t.y)?.lit ?? 0 })));
+      this.lights.check();
+    }
     if (!this.work.fresh) {
       this.work.id = '';
       this.busy = null;
@@ -861,7 +900,7 @@ export class Homestead {
       const post = outward(yard, yard.lot.post.x, yard.lot.post.z);
       this.ropePost(list, 'site', post.x, post.z);
     }
-    list.push(...this.farm.deeds(x, z, y));
+    list.push(...this.farm.deeds(x, z, y), ...(Number.isNaN(y) ? [] : this.lights.deeds(x, z, y)));
     const { woods, stores } = this;
     if (!this.axe) {
       list.push({

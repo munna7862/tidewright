@@ -4,7 +4,8 @@ import type { Quality } from '../game/quality.ts';
 import type { Ground } from '../world/terrain.ts';
 import { Atmosphere } from './atmosphere.ts';
 import { Clouds } from './clouds.ts';
-import { G } from './globals.ts';
+import type { Shine } from '../game/lights.ts';
+import { G, LIGHTS } from './globals.ts';
 import { undergrowth } from '../world/undergrowth.ts';
 import { scatter as scatterPlants, stampRocks, type Scatter } from '../world/scatter.ts';
 import { Forest } from './forest.ts';
@@ -115,6 +116,22 @@ export class Engine {
     G.uLampPos.value[i]!.set(x, y, z, reach);
     const k = strength * (0.8 / this.post.exposure) ** 0.8;
     G.uLampColor.value[i]!.setRGB(colour[0] * k, colour[1] * k, colour[2] * k);
+  }
+
+  /** Sets the lanterns and torches that light this picture. */
+  kindle(all: readonly Shine[]): void {
+    const k = (0.8 / this.post.exposure) ** 0.8;
+    G.uLights.value = Math.min(LIGHTS, all.length);
+    all.slice(0, LIGHTS).forEach((l, i) => {
+      // Flames are never quite still, and no two alike.
+      const t = G.uTime.value + l.x * 3.1 + l.z * 1.7;
+      const p = l.power * k * (0.93 + 0.07 * Math.sin(t * 9.1) * Math.sin(t * 5.3 + 1));
+      G.uLightPos.value[i]!.set(l.x, l.y, l.z, l.reach);
+      G.uLightColor.value[i]!.setRGB(p, 0.56 * p, 0.23 * p);
+      const r = l.room;
+      G.uLightAt.value[i]!.set(r?.x ?? 0, r?.z ?? 0, Math.cos(r?.turn ?? 0), Math.sin(r?.turn ?? 0));
+      G.uLightBox.value[i]!.set(r?.w ?? 0, r?.d ?? 0, r?.y0 ?? 0, r?.y1 ?? 0);
+    });
   }
 
   /** Points sun and moon and opens the eye for this hour, before anything asks how dark it is. */

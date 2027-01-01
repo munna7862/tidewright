@@ -64,15 +64,16 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 25. **The wreck.** A ship broken on the sand, with four crates of supplies and three people shut in behind a fallen mast. Tori, Kira and Lyra camp there until you have a house, walk home with you, sleep in its loft, work round it by day, and lay something by every morning.
 26. **What you have.** A row along the top with a small picture, a name and a count for every thing you carry or have laid by.
 27. **Houses of your own drawing.** Floors, walls, windows, doors, railings, stairs, roofs and furniture, one piece at a time, up to three storeys and in any shape, on open ground or on to a house that stands. Roofs shape themselves, floors dig into a slope, and a piece you cannot pay for is marked out for Juno and you to put up later. Any house with walls, a roof, a door and a bed is a home.
+28. **Lanterns and torches.** A lantern for your hand, and torches, hanging lanterns, lamp posts and fire bowls to set down. They come on by themselves at dusk, one after another. A light in a room stays in that room. The lamps of the mill and the causeway burn once their machines are mended.
 
 ### Next: ten things to add
 
-Chosen with the owner on 1 January 2027. He asked for number 2 first and then number 1; the others are ideas until he picks them. Each one keeps to the three rules above and to the steps below it: built, reviewed once, fixed, merged, played, and only then the next.
+Chosen with the owner on 1 January 2027. Number 2 comes first and then number 1; the others are ideas until they are picked. Each one keeps to the three rules above and to the steps below it: built, reviewed once, fixed, merged, played, and only then the next.
 
 | | What | What it means here | Stands |
 | --- | --- | --- | --- |
-| 2 | **Lanterns and torches** | A light for your hand, and lights to set down in rooms, on paths and by the water. They come on by themselves at dusk. Rooms without a fire stop being black at night | Being built |
-| 1 | **Friends with minds of their own** | Juno, Tori, Kira and Lyra remember what happened, want things, make plans for the day, help each other, and talk with you about all of it. Plain rules in the game, with nothing to pay for and nothing sent anywhere | After the lights |
+| 2 | **Lanterns and torches** | A light for your hand, and lights to set down in rooms, on paths and by the water. They come on by themselves at dusk. Rooms without a fire stop being black at night | Done |
+| 1 | **Friends with minds of their own** | Juno, Tori, Kira and Lyra remember what happened, want things, make plans for the day, help each other, and talk with you about all of it. Plain rules in the game, with nothing to pay for and nothing sent anywhere | Next |
 | 3 | **Underwater diving** | Coral, sunken treasure, and a cave that only low tide opens | Idea |
 | 4 | **A volcano island** | A large new island to sail to, with its own rock, weather and machine to mend | Idea |
 | 5 | **Seasons** | Autumn leaves, a little snow, and crops that follow the year | Idea |

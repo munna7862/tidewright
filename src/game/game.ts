@@ -16,12 +16,15 @@ import { CycleModel } from '../gfx/cycleModel.ts';
 import { GuestsModel } from '../gfx/guestsModel.ts';
 import { WreckModel } from '../gfx/wreckModel.ts';
 import { Guests, newGuests } from './guests.ts';
+import { choose, type Room } from './lights.ts';
+import { below, LampModel } from '../gfx/lampModel.ts';
+import { LIGHTS } from '../gfx/globals.ts';
 import { newWreck, Wreck } from './wreck.ts';
 import { DialModel } from '../gfx/dialModel.ts';
 import { LockModel } from '../gfx/lockModel.ts';
 import { LANTERN, MillModel } from '../gfx/millModel.ts';
 import { WoodsModel } from '../gfx/woodsModel.ts';
-import { LOCK, MILL, PASTURES, place, PLACES } from '../world/layout.ts';
+import { LOCK, LIGHT, MILL, PASTURES, place, PLACES } from '../world/layout.ts';
 import { Solids } from '../world/scatter.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
 import { freshWaterAt, toStream } from '../world/waterways.ts';
@@ -76,6 +79,7 @@ export class Game {
   readonly crewModel: CrewModel;
   readonly cycle: Cycle;
   private readonly cycleModel = new CycleModel();
+  private readonly lampModel = new LampModel();
   private sinceRide = 0;
   readonly wreck: Wreck;
   readonly guests: Guests;
@@ -197,7 +201,9 @@ export class Game {
     this.engine.builtShadows.add(this.rodModel.shadows);
     this.engine.built.add(this.homeModel.group, this.farmModel.group);
     this.engine.builtShadows.add(this.homeModel.shadows, this.farmModel.shadows);
-    this.engine.water.scene.add(this.life.sparks, this.homeModel.airs);
+    this.engine.water.scene.add(this.life.sparks, this.homeModel.airs, this.lampModel.airs);
+    this.engine.built.add(this.lampModel.group);
+    this.engine.builtShadows.add(this.lampModel.shadows);
     this.engine.post.beams = this.lightModel.beams;
 
     const start = place('landing');
@@ -220,6 +226,8 @@ export class Game {
     this.solids.shape(this.wreck.shape());
     this.guests = new Guests(world, this.homestead, this.wreck, save?.guests ?? newGuests());
     this.solids.shape(this.guests.shape());
+    this.homestead.wet = (x, z) => this.waterAt(x, z);
+    this.homestead.kindle();
     this.wreckModel = new WreckModel(this.wreck);
     this.engine.built.add(this.wreckModel.group, this.guestsModel.group);
     this.engine.builtShadows.add(this.wreckModel.shadows, this.guestsModel.shadows);
@@ -370,6 +378,7 @@ export class Game {
       if (words.some((t) => t.now)) this.company.splice(0, Infinity, ...this.company.filter((t) => !t.now));
       this.company.push(...words);
       this.angle(dt);
+      Object.assign(this.homestead.lights.mended, { mill: this.story.mill.state.mended, light: this.story.light.state.mended });
       this.homestead.step(dt, this.hours, [this.player, this.crew.mate.body], { rain: this.mood.air.rain, night: G.uNight.value });
       for (const n of this.homestead.launched.splice(0)) {
         this.story.launch(n.kind, n.x, n.z, n.turn);
@@ -397,6 +406,7 @@ export class Game {
     this.light();
     this.wreckModel.update(dt, this.engine);
     this.guestsModel.update(dt, this.guests, this.engine.camera.position, this.time > 20 && Math.hypot(this.player.x - this.wreck.at.x, this.player.z - this.wreck.at.z) < 260, (x, z) => this.ground.height(x, z));
+    this.lanterns(dt);
     this.input.endFrame();
     this.sinceSave += dt;
     if (this.sinceSave > 8) {
@@ -598,6 +608,7 @@ export class Game {
     if (this.homestead.drawing) return this.homestead.drawDeed;
     if (this.homestead.pegging) return this.homestead.pegDeed;
     if (this.homestead.planting) return this.homestead.seedDeed;
+    if (this.homestead.lights.placing) return this.homestead.lights.deed;
     const { x, z } = this.player;
     if (rod.busy) return rod.deed(this.angler, this.pools());
     const { mate } = this.crew;
@@ -678,6 +689,11 @@ export class Game {
       homestead.seed();
       this.sound?.knock();
     }
+    if (input.took('KeyL') && up) {
+      if (this.player.swimming) homestead.angling.tell.push({ text: 'Not while you swim. It would go out.' });
+      else homestead.lights.toggle();
+      this.sound?.knock();
+    }
     if (input.took('KeyC')) this.trade();
     if (input.took('KeyH') && !story.boat.state.aboard && !riding && !this.player.swimming && up) {
       homestead.draw();
@@ -695,15 +711,19 @@ export class Game {
     if (story.boat.state.aboard) homestead.pegging = null;
     if (story.boat.state.aboard || this.player.swimming || riding) homestead.drawing = null;
     if (story.boat.state.aboard || this.player.swimming) homestead.planting = null;
+    const { lights } = homestead;
+    if (homestead.drawing || homestead.pegging || homestead.planting || homestead.angling.out || riding || this.player.swimming || story.boat.state.aboard) lights.placing = lights.spot = null;
     if (input.took('KeyQ') && up) {
       if (homestead.drawing) homestead.leaf(1);
       else if (homestead.pegging) homestead.pegging.spin += Math.PI / 8;
       else if (this.turning) this.turning();
+      else if (this.choosing) lights.turn();
       else story.hand++;
     }
     homestead.aimPegs(this.player.x, this.player.z, this.player.yaw);
     homestead.aimDrawing({ x: this.player.x, y: this.player.eye, z: this.player.z }, this.player.y, this.player.yaw, this.player.pitch);
     homestead.aimSeedling(this.player.x, this.player.z, this.player.yaw);
+    lights.aim(this.player);
     this.sleep(dt);
     this.sinceWork += dt;
     if (!input.held('KeyE')) this.grip = this.press = null;
@@ -744,11 +764,22 @@ export class Game {
     }
   }
 
+  /** Dark enough to want a lantern. */
+  get dim(): boolean {
+    return G.uNight.value > 0.15 || this.chamber(this.player.x, this.player.y + 0.3, this.player.z) !== null;
+  }
+
+  /** Your lantern is in your hand, and Q chooses lights to set down. */
+  get choosing(): boolean {
+    const { homestead: h, story, player } = this;
+    return h.lights.held && !h.drawing && !h.pegging && !h.planting && !h.angling.out && !player.swimming && !this.cycle.state.riding && !story.boat.state.aboard && story.carried.length < 2;
+  }
+
   /** You become the other one. */
   private trade(): void {
     const { crew, player: p } = this;
     if (!crew.met || this.story.boat.state.aboard || this.cycle.state.riding || this.homestead.wake !== null) return;
-    this.homestead.pegging = this.homestead.planting = this.homestead.drawing = null;
+    this.homestead.pegging = this.homestead.planting = this.homestead.drawing = this.homestead.lights.placing = null;
     this.homestead.angling.away();
     this.flight = { x: p.x, y: p.eye, z: p.z, yaw: p.yaw, pitch: p.pitch, t: 0 };
     crew.swap();
@@ -838,6 +869,62 @@ export class Game {
       this.engine.lamp(0, at.x, bed.y + 1.7, at.z, 7, 2.2);
     }
   }
+
+  /** The room round a pair of eyes or a hand: a house, or one of the buildings that always stood here. */
+  private chamber(x: number, y: number, z: number): Room | null {
+    const own = this.homestead.room(x, y, z);
+    if (own) return own;
+    const whole = (at: { x: number; z: number }, w: number): Room => ({ x: at.x, z: at.z, turn: 0, w, d: w, y0: -99, y1: 999 });
+    if (insideMill(x, z)) return whole(MILL, MILL.outer);
+    if (insideTower(x, y, z)) return whole(LIGHT, 5);
+    if (this.wreck.inside(x, z)) return whole(this.wreck.at, 11);
+    return null;
+  }
+
+  /** Every lantern, torch and candle, in hands and where they stand. */
+  private lanterns(dt: number): void {
+    const { homestead, player: p, crew, engine, guests } = this;
+    const { lights } = homestead;
+    const eye = engine.camera.position;
+    const night = G.uNight.value;
+    const { riding } = this.cycle.state;
+    const asleep = this.nap !== null;
+    this.glow += (Number(lights.held && !p.swimming && !asleep) - this.glow) * Math.min(1, dt * 6);
+    const shine = lights.shining(eye.x, eye.z, 90);
+    if (this.glow > 0.02) {
+      const [fx, fz] = [-Math.sin(p.yaw), -Math.cos(p.yaw)];
+      const room = this.chamber(p.x, p.y + 0.3, p.z);
+      shine.push({ x: eye.x + fx * 0.35 + fz * 0.3, y: eye.y - 0.1, z: eye.z + fz * 0.35 - fx * 0.3, reach: 18, power: (room ? 11 : 20) * this.glow, room });
+    }
+    const hands: { at: THREE.Matrix4; lit: number }[] = [];
+    const dusk = smoothstep(0.3, 0.5, night);
+    if (dusk > 0 && !asleep) {
+      // Whoever walks with you brings a light, unless both hands are wanted.
+      const { mate } = crew;
+      const free = mate.act === 'none' || mate.act === 'wave' || mate.act === 'talk';
+      if (crew.met && crew.order === 'along' && !crew.riding && !crew.sailing && free && !mate.logs && !mate.body.swimming && Math.hypot(mate.body.x - eye.x, mate.body.z - eye.z) < 60) {
+        const at = below(this.crewModel.figures[mate.who].left, mate.body.yaw);
+        hands.push({ at, lit: dusk });
+        const e = at.elements;
+        shine.push({ x: e[12]!, y: e[13]!, z: e[14]!, reach: 13, power: 9 * dusk, room: this.chamber(mate.body.x, mate.body.y + 0.3, mate.body.z) });
+      }
+      const first = guests.state.how === 'along' ? guests.people[0]! : null;
+      const hand = first && first.act === 'none' && !first.body.swimming && Math.hypot(first.body.x - eye.x, first.body.z - eye.z) < 60 ? this.guestsModel.hand(first.who) : null;
+      if (first && hand) {
+        const at = below(hand, first.body.yaw);
+        hands.push({ at, lit: dusk });
+        const e = at.elements;
+        shine.push({ x: e[12]!, y: e[13]!, z: e[14]!, reach: 13, power: 9 * dusk, room: this.chamber(first.body.x, first.body.y + 0.3, first.body.z) });
+      }
+      if (riding) {
+        const at = this.cycle.out(0, -1.5);
+        shine.push({ x: at.x, y: this.cycle.y + 1.1, z: at.z, reach: 24, power: 30 * dusk, room: null });
+      }
+    }
+    this.lampModel.update(dt, lights, engine.camera, engine.post.exposure, hands, this.abed ? null : { lit: this.glow, away: !lights.held || p.swimming || homestead.busy !== null || homestead.angling.out || riding, stride: p.stride, speed: Math.hypot(p.vx, p.vz) });
+    engine.kindle(choose(shine, eye, LIGHTS));
+  }
+  private glow = 0;
 
   /** Which side of a bed has room to look at it from: 1 right, -1 left, 0 neither, and then the foot has to do. */
   private beside(bed: Berth): number {

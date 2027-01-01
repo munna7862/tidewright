@@ -108,6 +108,7 @@ kbd { font: inherit; font-size: 0.95em; color: var(--night); background: var(--i
 #t-rod { left: 14px; top: 186px; }
 #t-plant { left: 14px; top: 244px; }
 #t-cycle { right: 14px; top: 70px; }
+#t-light { right: 14px; top: 128px; }
 #thumb { position: absolute; width: 104px; height: 104px; margin: -52px; border-radius: 50%; border: 1px solid rgb(244 234 210 / 0.45); background: rgb(11 26 34 / 0.18); }
 #thumb i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: rgb(244 234 210 / 0.5); }
 .by-touch #hud #prompt.on { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 0.7em 1.2em; border-radius: 26px; background: rgb(11 26 34 / 0.6); border: 1px solid var(--brass); line-height: 1.3; }

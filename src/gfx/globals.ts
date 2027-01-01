@@ -4,6 +4,9 @@ import { NOISE } from './glsl/noise.ts';
 import { HOUSE } from '../game/homes.ts';
 import { HALF, WORLD_SIZE } from '../world/layout.ts';
 
+/** How many lanterns and torches light the picture at once. */
+export const LIGHTS = 8;
+
 const u = <T>(value: T): { value: T } => ({ value });
 
 /**
@@ -77,6 +80,12 @@ export const G = {
   /** Small warm lights: position and reach, then colour. */
   uLampPos: u([0, 1, 2, 3].map(() => new THREE.Vector4(0, -999, 0, 0.001))),
   uLampColor: u([0, 1, 2, 3].map(() => new THREE.Color(0, 0, 0))),
+  /** Lanterns and torches: how many there are, where with their reach, their colour, and the room that each one stays in: its middle and turn, then half its width and depth, floor and ceiling. A width of 0 is out of doors. */
+  uLights: u(0),
+  uLightPos: u(Array.from({ length: LIGHTS }, () => new THREE.Vector4(0, -999, 0, 0.001))),
+  uLightColor: u(Array.from({ length: LIGHTS }, () => new THREE.Color(0, 0, 0))),
+  uLightAt: u(Array.from({ length: LIGHTS }, () => new THREE.Vector4(0, 0, 1, 0))),
+  uLightBox: u(Array.from({ length: LIGHTS }, () => new THREE.Vector4())),
 };
 
 /** Declarations and shared lighting. Every surface in the game goes through `shade`. */
@@ -94,6 +103,7 @@ uniform sampler2DShadow uCsm0,uCsm1,uCsm2;
 uniform mat4 uCsmMatrix[3];
 uniform vec4 uHomes[6],uRoof,uRoom; uniform float uRoomFloor; uniform vec3 uRoomSize; uniform sampler2D uPlan; uniform vec2 uPlanAt;
 uniform vec4 uLampPos[4]; uniform vec3 uLampColor[4];
+uniform int uLights; uniform vec4 uLightPos[${LIGHTS}],uLightAt[${LIGHTS}],uLightBox[${LIGHTS}]; uniform vec3 uLightColor[${LIGHTS}];
 ${AIR}
 ${NOISE}
 /* Texture coordinates of a ground texture: sample centres sit on the world's edges. */
@@ -135,6 +145,8 @@ float gGloss=1.;
 float gIndoor=0.;
 /* Firelight stays between the inner faces of the walls, over the floor and under the roof. */
 bool inRoom(vec3 p){ vec2 q=p.xz-uRoom.xy; q=vec2(q.x*uRoom.z-q.y*uRoom.w,q.x*uRoom.w+q.y*uRoom.z); float y=p.y-uRoomFloor; if(uRoomSize.z>.5) return abs(q.x)<uRoomSize.x-.07&&abs(q.y)<uRoomSize.y-.07&&y>-.012&&y<2.47&&planned(p.xz).r>.3; return abs(q.x)<3.13&&abs(q.y)<(abs(q.x+1.2)<.58&&y<2.?2.375:2.33)&&y>-.012&&y<4.17-.708*abs(q.y); }
+/* A lantern in a room lights that room, and one outside does not light what is indoors. */
+bool falls(int i,vec3 p){ vec4 b=uLightBox[i]; if(b.x<=0.) return gIndoor<.5; vec2 q=p.xz-uLightAt[i].xy; q=vec2(q.x*uLightAt[i].z-q.y*uLightAt[i].w,q.x*uLightAt[i].w+q.y*uLightAt[i].z); return abs(q.x)<b.x&&abs(q.y)<b.y&&p.y>b.z&&p.y<b.w&&(gIndoor>.5||built(p.xz)); }
 struct Surface{ vec3 albedo; vec3 normal; float rough; float metal; float ao; float thin; vec3 glow; };
 float ggx(float nh,float a){ float a2=a*a,d=nh*nh*(a2-1.)+1.; return a2/(PI*d*d); }
 float smith(float nv,float nl,float a){ float k=a*a; return .5/(nl*sqrt(nv*nv*(1.-k)+k)+nv*sqrt(nl*nl*(1.-k)+k)+1e-5); }
@@ -157,6 +169,7 @@ vec3 shade(Surface s,vec3 p,vec3 v,float shadow){
   vec3 r=reflect(-v,s.normal); float occ=clamp(pow(nv+sky,exp2(-16.*s.rough-1.))-1.+sky,0.,1.);
   c+=amb/PI*1.+skyMirror(r,s.rough)*envBrdf(f0,s.rough,nv)*occ*gGloss*(1.-.7*gIndoor);
   for(int i=0;i<4;i++){ vec3 d=uLampPos[i].xyz-p; float l2=dot(d,d),w=uLampPos[i].w; if(l2<w*w&&(i<3||inRoom(p))){ float f=1.-l2/(w*w); c+=lobe(s,v,d/sqrt(l2),f0)*uLampColor[i]*f*f/(l2+.25); } }
+  for(int i=0;i<uLights;i++){ vec3 d=uLightPos[i].xyz-p; float l2=dot(d,d),w=uLightPos[i].w; if(l2<w*w&&falls(i,p)){ float f=1.-l2/(w*w); c+=lobe(s,v,d/sqrt(l2),f0)*uLightColor[i]*f*f/(l2*.35+1.4); } }
   return c+s.glow; }
 void soak(inout Surface s,float w){ float open=smoothstep(.0,.7,s.normal.y); w*=mix(.55,1.,open); s.albedo*=mix(1.,.55,w); s.rough=mix(s.rough,.22,w*.85); }
 `;

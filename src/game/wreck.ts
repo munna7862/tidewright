@@ -145,7 +145,14 @@ export class Wreck {
       s.heard = s.seen = true;
       this.tell.push({ text: 'A ship, broken in two. The smoke comes from her galley, so somebody in there still keeps a stove going.', keep: true });
     }
-    if (this.free || far > 26) return;
+    if (this.free) return;
+    // Once more, and plainer, for whoever had other things to do.
+    this.waited = far > 60 ? this.waited + dt : 0;
+    if (s.heard && this.waited > 420) {
+      this.waited = -600;
+      this.tell.push({ text: s.seen ? `Somebody is still shut in aboard the wreck ${east} of Landing Bay. Go in through the break in her side and hold E at the fallen mast.  (Tab shows the place)` : `The smoke still stands ${east} of Landing Bay, and now and then somebody knocks on wood. Walk along the beach and look for a broken ship.  (Tab shows the place)`, keep: true });
+    }
+    if (far > 26) return;
     this.sinceKnock += dt;
     if (this.sinceKnock > 4.5) {
       this.sinceKnock = 0;
@@ -157,6 +164,7 @@ export class Wreck {
     }
   }
   private called = false;
+  private waited = 0;
   private was: boolean;
 
   deeds(you: { x: number; z: number }, helped: string | null): Deed[] {
@@ -204,7 +212,7 @@ export class Wreck {
   get aim(): string | null {
     const { state: s } = this;
     const where = `on the sands ${s.site === 0 ? 'east' : 'west'} of Landing Bay`;
-    if (!this.free) return s.seen ? `Somebody is shut in behind the fallen mast, in the wreck ${where}.` : s.heard ? `Smoke stands over something ${where}. It is worth a look.` : null;
+    if (!this.free) return s.seen ? `Somebody is shut in behind the fallen mast, in the wreck ${where}. Go in through the break in her side and hold E at the mast.` : s.heard ? `Smoke stands over something ${where}. Walk along the beach and look: somebody may need help.` : null;
     const left = s.crates.filter((c) => !c).length;
     return left ? `${left === 1 ? 'One chest or crate has' : `${left} chests and crates have`} not been opened yet in the wreck ${where}.` : null;
   }

@@ -11,6 +11,7 @@ import { newGuests, type GuestState } from './guests.ts';
 import { CRATES, newWreck, pickSite, type WreckState } from './wreck.ts';
 import { FISH, FISH_KINDS, type AnglingState } from './angling.ts';
 import { CROP_KINDS, BEDS, DISHES, emptyLarder, WATERING, type Crop, type FarmState } from './farm.ts';
+import { LAMP_KINDS, MOST_LAMPS, type LightsState } from './lights.ts';
 import { KINDS, plan, PLANS, type HomeState } from './homes.ts';
 import { MOST_HOMES, type HomesteadState } from './homestead.ts';
 import { DAMP, MOST_PLANTED, type GroveState } from './grove.ts';
@@ -110,6 +111,16 @@ function readAngling(v: unknown): AnglingState {
   };
 }
 
+function readLights(v: unknown): LightsState {
+  const l = record(v);
+  return {
+    held: l.held === true,
+    list: array(l.list, MOST_LAMPS).map(record)
+      .map((p) => ({ kind: LAMP_KINDS.find((k) => k === p.kind)!, x: number(p.x, -HALF, HALF, NaN), y: number(p.y, -10, 500, NaN), z: number(p.z, -HALF, HALF, NaN), turn: number(p.turn, -100, 100, 0), hung: p.hung === true && p.kind === 'lantern' }))
+      .filter((p) => p.kind && !Number.isNaN(p.x + p.y + p.z)),
+  };
+}
+
 function readHomestead(v: unknown): HomesteadState {
   const h = record(v);
   const s = record(h.stores);
@@ -132,7 +143,7 @@ function readHomestead(v: unknown): HomesteadState {
     .map((p) => ({ x: number(p.x, -HALF, HALF, NaN), z: number(p.z, -HALF, HALF, NaN), y: number(p.y, 0, 500, NaN), turn: number(p.turn, -100, 100, 0), ...(p.on === true && { on: true }), bits: typeof p.bits === 'string' ? p.bits.slice(0, MOST_BITS * 9) : '' }))
     .filter((p) => !Number.isNaN(p.x + p.z + p.y) && p.bits);
   return {
-    homes, works, ...(halls.length > 0 && { halls }), farm: readFarm(h.farm), angling: readAngling(h.angling), told: array(h.told, 90).filter((t): t is string => typeof t === 'string' && t.length < 40), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope), cane: count(s.cane) },
+    homes, works, ...(halls.length > 0 && { halls }), farm: readFarm(h.farm), angling: readAngling(h.angling), ...(h.lights !== undefined && { lights: readLights(h.lights) }), told: array(h.told, 90).filter((t): t is string => typeof t === 'string' && t.length < 40), axe: h.axe === true, stores: { wood: count(s.wood), vine: count(s.vine), rope: count(s.rope), cane: count(s.cane) },
     woods: { felled: marks(w.felled), bare: marks(w.bare), piles, ...(Array.isArray(w.gone) && { gone: array(w.gone, 9000).filter((n): n is number => Number.isInteger(n)) }), ...(typeof w.deep === 'number' && { deep: number(w.deep, 0, 1, 0) }) }, grove: readGrove(h.grove),
   };
 }

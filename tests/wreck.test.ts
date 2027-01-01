@@ -263,3 +263,15 @@ test('a save puts everybody where they belong, and a house that is gone makes th
   assert.equal(GUESTS.length, 3);
   assert.ok(HAS.inside === DONE);
 });
+
+test('whoever forgets the wreck is told about it once more, and plainer', () => {
+  const said: string[] = [];
+  const s = new Shore({}, newWreck(), newGuests(), -300, 400);
+  for (let t = 0; t < 1400; t += 1) {
+    s.wreck.step(1, { x: -300, z: 400 }, 200);
+    said.push(...s.wreck.tell.splice(0).map((q) => q.text));
+  }
+  assert.equal(said.length, 2);
+  assert.match(said[1]!, /broken ship/);
+  assert.match(s.wreck.aim!, /help/);
+});
