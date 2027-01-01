@@ -24,7 +24,7 @@ void main(){ vec2 cell; vec2 xz=spotAt(gl_InstanceID,cell); vec3 h=hash32(mod(ce
   vec2 luck=hash22(mod(cell,4096.)+71.); float nearFade=uRing.z>0.?step(luck.x,smoothstep(uRing.z*.5,uRing.z,d)):1.; float farFade=step(luck.y,smoothstep(uRing.w,uRing.w*.6,d))*smoothstep(uRing.w,uRing.w*.85,d);
   gl_Position=vec4(2.,2.,2.,1.); vPos=vec3(0.); vNormal=vec3(0.,1.,0.); vColour=vec3(0.); vLight=0.; vUp=0.; if(nearFade*farFade<=.01||max(abs(xz.x),abs(xz.y))>HALFW-4.||built(xz)) return;
   vec2 uv=groundUv(xz); float y=textureLod(uHeightMap,uv,0.).r; if(y<1.2) return; vec4 c0=viewMatrix*vec4(xz.x,y+.2,xz.y,1.); if(c0.z>1.||(c0.z<-3.&&abs(c0.x)*projectionMatrix[0][0]>-c0.z*1.12+1.)) return;
-  vec2 grad=textureLod(uNormalMap,uv,0.).rg; vec4 mask=textureLod(uMaskMap,uv,0.); if(mask.b>.45) return; float moor; float grow=growth(xz,y,mask,length(grad),moor); if(grow<.05+h.y*.6) return;
+  vec2 grad=textureLod(uNormalMap,uv,0.).rg; vec4 mask=textureLod(uMaskMap,uv,0.); if(mask.b>.45) return; /* Under a closed canopy grass stands thinner. */ if(fract(luck.x*7.+luck.y*3.)<.55*smoothstep(.35,.8,mask.g)) return; float moor; float grow=growth(xz,y,mask,length(grad),moor); if(grow<.05+h.y*.6) return;
   float clump=vfbm(xz*.42+7.),patchy=vfbm(xz*.075+2.); float tall=uTall*(.45+.75*h.x)*(.42+1.15*clump*clump+.55*smoothstep(.5,.75,patchy))*mix(1.,.72,moor)*smoothstep(.05,.7,grow)*nearFade*farFade; float t=position.y;
   float a=h.z*6.2831853+floor(clump*5.)*.9; vec2 face=vec2(cos(a),sin(a)); vec3 w=windAt(xz); float flick=sin(uTime*(4.5+3.*h.x)+h.y*20.+xz.x*.6)*.10*(.4+w.z);
   vec2 lean=face*(.16+.5*h.y)*tall+(w.xy*(.95+.35*h.x)+vec2(-face.y,face.x)*flick)*tall*1.25; float push=length(lean); lean*=min(1.,tall*.92/max(push,1e-4)); push=min(push,tall*.92);

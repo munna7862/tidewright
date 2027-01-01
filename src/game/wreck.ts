@@ -35,7 +35,7 @@ export function pickSite(taken: readonly { x: number; z: number; r: number }[]):
 const OPENED = [
   'Planks and spars, still dry, and three coils of good rope. Ten logs’ worth of timber goes on your pile.',
   'The galley’s own stores: potatoes, flour, eggs packed in straw and two smoked mackerel.',
-  'Blankets, a brass lamp and a tin of carpenter’s nails. Somebody will be glad of these.',
+  'Blankets, and under them six bamboo poles for an awning and four lengths of strong vine.',
   'Young trees in wet sacking: coconut, mango, banana and bamboo. Press T on open ground to plant them.',
 ] as const;
 
@@ -193,7 +193,10 @@ export class Wreck {
       stead.gain('wood', 10);
       stead.gain('rope', 3);
     } else if (i === 1) for (const [food, n] of [['potato', 6], ['flour', 3], ['egg', 4], ['fish', 2]] as const) stead.farm.gain(food, n);
-    else if (i === 3) for (const [kind, n] of [['palm', 2], ['mango', 1], ['banana', 2], ['bamboo', 2]] as const) stead.grove.seedlings[kind] += n;
+    else if (i === 2) {
+      stead.gain('cane', 6);
+      stead.gain('vine', 4);
+    } else if (i === 3) for (const [kind, n] of [['palm', 2], ['mango', 1], ['banana', 2], ['bamboo', 2]] as const) stead.grove.seedlings[kind] += n;
     this.tell.push({ text: OPENED[i]!, good: true, now: true });
   }
 
