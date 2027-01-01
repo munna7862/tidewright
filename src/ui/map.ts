@@ -70,7 +70,7 @@ export class Chart {
 
   /** Draws the chart with the places you know and an arrow where you stand. */
   draw(x: number, z: number, yaw: number, known: ReadonlySet<string>, boats: readonly { x: number; z: number; aboard: boolean }[],
-    homes: readonly { x: number; z: number; built: number; kind?: string; turn?: number }[] = [], mate: { x: number; z: number; name: string } | null = null, cycle: { x: number; z: number } | null = null, wreck: { x: number; z: number } | null = null, guests: { x: number; z: number } | null = null): void {
+    homes: readonly { x: number; z: number; built: number; kind?: string; turn?: number }[] = [], mate: { x: number; z: number; name: string } | null = null, cycle: { x: number; z: number } | null = null, wreck: { x: number; z: number } | null = null, guests: { x: number; z: number } | null = null, fest: { x: number; z: number } | null = null): void {
     this.chart ??= drawChart(this.ground);
     const c = this.canvas.getContext('2d')!;
     c.drawImage(this.chart, 0, 0);
@@ -193,6 +193,24 @@ export class Chart {
       c.strokeStyle = 'rgba(232,218,180,0.85)';
       c.strokeText('The wreck', wx, wz + 21);
       c.fillText('The wreck', wx, wz + 21);
+    }
+    if (fest) {
+      const [fx, fz] = [at(fest.x), at(fest.z)];
+      c.fillStyle = '#d9772b';
+      c.strokeStyle = '#f4ead2';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(fx, fz - 9);
+      c.quadraticCurveTo(fx + 8, fz + 1, fx + 1, fz + 6);
+      c.quadraticCurveTo(fx - 8, fz + 3, fx - 4, fz - 2);
+      c.quadraticCurveTo(fx - 1, fz - 2, fx, fz - 9);
+      c.stroke();
+      c.fill();
+      c.lineWidth = 4;
+      c.strokeStyle = 'rgba(232,218,180,0.85)';
+      c.fillStyle = '#4a2d1c';
+      c.strokeText('Festival', fx + 40, fz - 2);
+      c.fillText('Festival', fx + 40, fz - 2);
     }
     if (guests) {
       c.fillStyle = '#7a5aa8';

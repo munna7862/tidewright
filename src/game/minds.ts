@@ -5,7 +5,7 @@ import { NAMES, type Who } from './crew.ts';
 import { DISHES, type Food } from './farm.ts';
 import { GUEST_NAMES, GUESTS, type GuestName } from './guests.ts';
 import type { Told } from './story.ts';
-import { AGAIN, BOND, CHATTER, DO, FEEL, GREET, HEARD, HOW, OPINION, RECALL, type Scrap, WEATHER } from './voices.ts';
+import { AGAIN, BOND, CHATTER, DANCED, DO, FEEL, GREET, HEARD, HOW, OPINION, RECALL, type Scrap, WEATHER } from './voices.ts';
 
 /**
  * What goes on in the heads of Juno, Tam, Tori, Kira and Lyra. Each of them remembers what happened and who
@@ -157,7 +157,7 @@ export class Minds {
   get state(): MindsState | null {
     if (this.strange) return null;
     const kept = new Set(this.memories.map((m) => m.key));
-    return { memories: this.memories.map((m) => ({ ...m, saw: [...m.saw] })), lost: [...this.keys].filter((k) => !kept.has(k) && !/^(both|walk|storm|out):/.test(k)).slice(-400), friends: Object.fromEntries(FRIENDS.map((f) => [f, { ...this.friends[f], granted: [...this.friends[f].granted], said: [...this.friends[f].said] }])) };
+    return { memories: this.memories.map((m) => ({ ...m, saw: [...m.saw] })), lost: [...this.keys].filter((k) => !kept.has(k) && !/^(both|walk|storm|out|dance):/.test(k)).slice(-400), friends: Object.fromEntries(FRIENDS.map((f) => [f, { ...this.friends[f], granted: [...this.friends[f].granted], said: [...this.friends[f].said] }])) };
   }
 
   // --- What they remember ---
@@ -199,6 +199,19 @@ export class Minds {
       if ('go' in wish && mind.told && along.includes(f) && here.includes(wish.go)) this.grant(f, wish, true);
       else if ('see' in wish && this.keys.has(wish.see) && mind.told) this.grant(f, wish, true);
     }
+  }
+
+  /** You have danced with somebody. What is said about it, and the first dance of an evening brings you closer. */
+  danced(f: Friend, score: number, evening: number): string {
+    const key = `dance:${f}.${evening}`;
+    const before = this.friends[f].bond;
+    const how = score >= 0.8 ? 2 : score >= 0.45 ? 1 : 0;
+    if (!this.keys.has(key)) {
+      this.friends[f].bond += 1 + how;
+      this.remember(key, [f]);
+      this.friends[f].said.push(key);
+    }
+    return `${nameOf(f)}: “${DANCED[f][how]}”${this.risen(f, before)}`;
   }
 
   // --- What they want ---
@@ -353,7 +366,7 @@ export class Minds {
     const [kind, what = ''] = m.key.split(':') as [string, string?];
     // They know the house only once they live in it.
     if (kind === 'house' && isGuest(f) && !this.keys.has('home')) return false;
-    return !!this.words(f, m) && this.knows(f, m) && ((kind !== 'wish' && kind !== 'walk') || what.startsWith(`${f}.`));
+    return !!this.words(f, m) && this.knows(f, m) && ((kind !== 'wish' && kind !== 'walk' && kind !== 'dance') || what.startsWith(`${f}.`));
   }
 
   /** Memories worth talking about, the best first: big ones, fresh ones, and those that both of you were there for. */
@@ -543,6 +556,7 @@ function detail(key: string): string {
   const named = (id = ''): string => PLACES.find((p) => p.id === id)?.name ?? 'the far shore';
   if (kind === 'place') return named(what);
   if (kind === 'walk') return named(what.split('.')[1]);
+  if (kind === 'fest') return ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'][Number(what) - 1] ?? 'last';
   if (kind === 'fish') return `a ${FISH[what as keyof typeof FISH]?.name ?? 'fish'}`;
   if (kind === 'dish') return DISHES.find((d) => d.id === what)?.name ?? what;
   return what;

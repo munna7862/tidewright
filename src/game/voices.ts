@@ -120,6 +120,24 @@ export const OPINION: Record<Friend, Partial<Record<Friend, string>>> = {
   },
 };
 
+/** What they say after a dance: when it went wrong, when it went well enough, and when you were in step all the way. */
+export const DANCED: Record<Friend, readonly [string, string, string]> = {
+  juno: ['We were out by half a beat, on average. I enjoyed every half.', 'Eleven good turns and one surprise. I liked the surprise.', 'Not one step out. I counted. Then I forgot to count, and that has never happened to me.'],
+  tam: ['Sorry about your foot. And the other one.', 'That was all right, that was. Again?', 'Did not know I could do that. Did you know I could do that?'],
+  tori: ['We went north where the tune went south. I have been on worse courses.', 'A fair wind and only one collision. Thank you.', 'You steer with two fingers. I would follow that anywhere on a floor.'],
+  kira: ['Ha! We nearly went in the pot! Again, again!', 'You jump well for somebody with boots on.', 'That was a dovetail! That was two people cut from one board!'],
+  lyra: ['The tune forgives everything. So do I.', 'You listen with your feet. Not many do.', 'For a moment there I could not tell which of us was the music.'],
+};
+
+/** What they say when you talk to them at the festival. */
+export const FEAST: Record<Friend, readonly string[]> = {
+  juno: ['The bunting is not level. I have decided that tonight it need not be.', 'I worked out how many sparks there are. Then the fire laughed at me.'],
+  tam: ['Good fire. Good people. I have no more words, I used them up dancing.', 'I had two bowls. Then I had Juno’s.'],
+  tori: ['From the sea this must look like a small star that has come ashore.', 'On the ship we danced in socks, so as not to wake the cook. This is better.'],
+  kira: ['Look at that fire! I stacked half of it, and it is burning in the right order!', 'My drum has a crack in it. That is why it sounds so friendly.'],
+  lyra: ['There is a tune that I only play when the fire is low and everybody has stopped pretending not to be tired.', 'Listen, the waves are a little behind the beat. I am waiting for them.'],
+};
+
 export const GREET = {
   there: ['That was {when}, was it not?', 'I still see it before me.', 'And we were there!'],
   heard: ['That was {when}, they tell me.', 'I heard all about it.', 'Everybody talked of it.'],
@@ -168,6 +186,16 @@ export const RECALL: Record<string, Lines> = {
   lights: { juno: ['Four lights. I have not walked into anything for days.'], tori: ['From the shore your lamps look like a small town. Population: us.'], all: ['It is a different place in the evening, with your lights. I stay out longer.'] },
   fish: { tori: ['You caught {what}? From the rocks or from the boat? No, do not tell me. I want to work it out.'], all: ['You landed {what}! I saw it with my own eyes, and next year it will be twice as long.'] },
   dish: { kira: ['I smelled {what} from the bench and cut a board too short.'], tam: ['You made {what}. I had some. Then I had some more.'], all: ['You cooked {what}! I had the corner that sticks to the pan. That is the best bit.'] },
+  fest: {
+    juno: ['The {what} festival. I still find sand in my rule.', 'I have the {what} festival down as a success. There is no column for how much.'], tam: ['That festival. My feet still talk about it.'],
+    tori: ['I could see our lanterns until they were lower than the stars. I should like to know who finds them.'], kira: ['The festival! I have drummed on everything since. Ask Tori. Ask the door.'],
+    lyra: ['I have written down the tune from that night. It will not stay still on the paper.'],
+  },
+  dance: {
+    juno: ['We danced. I have thought about it in numbers and it does not come out even, and I do not mind.'], tam: ['You danced with me. In front of people. That was good of you.'],
+    tori: ['I have been humming what we danced to. Kira says I am flat. I am not flat, I am happy.'], kira: ['You and me round that fire! I told the bench all about it.'],
+    lyra: ['I played for everybody that night, and danced with you. That is the right way round.'],
+  },
   storm: { tori: ['That storm. I lay awake and told myself: this is a house, it does not sail.'], lyra: ['We sang all through that storm. Kira took the thunder’s part.'], all: ['What a storm that was. And in the morning everything was still standing.'] },
   place: { all: ['{what}! I am glad that we went.', 'We saw {what} together. I would go again tomorrow.'] },
   wish: { all: ['You remembered what I had asked for. People say that they will. You did.'] },
@@ -178,6 +206,8 @@ export const RECALL: Record<string, Lines> = {
 export const HEARD: Record<string, Lines> = {
   rescue: { juno: ['You got those three out of the wreck. I have set out three more cups, in order of height.'], tam: ['You lifted that mast. Heard it from the beach.'] },
   storm: { all: [] },
+  fest: { all: [] },
+  dance: { all: [] },
   place: { all: ['You have been to {what}. I want to hear everything.', '{what}! Did you see it in good light?'] },
   fish: { all: ['They say you landed {what}. I was told how long it was three times, and it grew.'] },
   dish: { all: ['You cooked {what}, and I could smell it from outside. That was unkind, and wonderful.'] },
@@ -204,6 +234,8 @@ export const CHATTER: readonly Scrap[] = [
   { a: 'juno', b: 'kira', lines: ['You did not measure that.', 'I did. With my heart.', 'How long is it?', 'Exactly.'] },
   { a: 'juno', b: 'tori', lines: ['I make it forty-one paces to the shore.', 'Forty-one and a half.', 'You have short legs.', 'You have rude legs.'] },
   { a: 'juno', b: 'lyra', lines: ['You hum when you count.', 'I do not.', 'Seven, eight, hm-hm, nine.'] },
+  { a: 'tori', b: 'kira', about: 'fest', lines: ['You drummed until long past midnight.', 'And you danced until long past midnight.', 'Somebody had to use up the drumming.'] },
+  { a: 'kira', b: 'lyra', about: 'fest', lines: ['What was the slow one called?', '“High Water at the Turn of the Night”.', 'I cried into the stew. Do not write that down.'] },
   { a: 'tam', b: 'kira', lines: ['Want that moved?', 'Want me moved as well? I like the ride.'] },
   { a: 'tam', b: 'tori', lines: ['Which way is home?', 'You are standing in the doorway, Tam.', 'Just checking.'] },
   { a: 'tam', b: 'lyra', lines: ['Hm, hm, hm.', 'You were singing!', 'I was clearing my throat.', 'In tune!'] },

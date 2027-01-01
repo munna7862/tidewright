@@ -9,6 +9,7 @@ import { insideMill } from './mill.ts';
 import { Player, type Footing } from './player.ts';
 import type { Deed, Told } from './story.ts';
 import { BEAT, TREE_KINDS, TREES, type Pile, type Tree } from './woods.ts';
+import { type Part, perform } from './fest.ts';
 import { Walker } from './walker.ts';
 
 /** The two who live on Skerrow. Change a name here and it changes everywhere. */
@@ -16,7 +17,7 @@ export type Who = 'juno' | 'tam';
 export const NAMES: Record<Who, string> = { juno: 'Juno', tam: 'Tam' };
 export const other = (who: Who): Who => (who === 'juno' ? 'tam' : 'juno');
 
-export type Act = 'none' | 'chop' | 'hammer' | 'pull' | 'lift' | 'twist' | 'measure' | 'sit' | 'wave' | 'talk' | 'sow' | 'water' | 'milk' | 'fish' | 'ride';
+export type Act = 'none' | 'chop' | 'hammer' | 'pull' | 'lift' | 'twist' | 'measure' | 'sit' | 'wave' | 'talk' | 'sow' | 'water' | 'milk' | 'fish' | 'ride' | 'dance' | 'clap' | 'fiddle' | 'drum' | 'pipe';
 
 export interface CrewState {
   /** Whose eyes you look through. */
@@ -537,6 +538,8 @@ export class Crew {
       return;
     }
     if (!this.met) return this.wait(dt);
+    const part = this.revel?.(mate.who) ?? null;
+    if (part && !this.talking) return this.feast(part, dt);
     if (this.talking) {
       this.still(dt);
       if (mate.act !== 'sit') {
@@ -567,6 +570,29 @@ export class Crew {
     if (this.bother > 6 && this.rescue()) return;
     if (this.job) this.work(this.job, dt, around.hours);
     else this.follow(dt);
+  }
+
+  /** What there is to do at a festival, while there is one. */
+  revel: ((who: Who) => Part | null) | null = null;
+  /** Where somebody can come from who was far off. */
+  arrive: ((you: Player) => { x: number; y: number; z: number } | null) | null = null;
+
+  /** Off to the festival, with the work left lying. */
+  private feast(part: Part, dt: number): void {
+    const { you, mate } = this;
+    this.forget();
+    if (mate.logs) this.stead.gain('wood', mate.logs);
+    mate.logs = 0;
+    this.order = 'along';
+    const b = mate.body;
+    if (Math.hypot(b.x - part.x, b.z - part.z) > 45 || (this.legs.way.tries > 5 && !this.seen(b.x, b.z))) {
+      const p = this.arrive?.(you.body);
+      if (p) {
+        b.put(p.x, p.y, p.z);
+        this.legs.reset();
+      }
+    }
+    Object.assign(mate, perform(b, this.legs, part, this.world, [], you.body, this.clock, dt));
   }
 
   /** Out of the water, or out of a corner: back to the house, or to you. Best while you look elsewhere. */

@@ -150,6 +150,12 @@ export class GuestsModel {
     };
   }
 
+  /** One of them as she is drawn, or null before that. */
+  figure(who: GuestName): Figure | null {
+    const f = this.figures.get(who);
+    return f?.mesh.visible ? f : null;
+  }
+
   /** Where the free hand of one of them is, or null before she has been drawn. */
   hand(who: GuestName): THREE.Matrix4 | null {
     const f = this.figures.get(who);

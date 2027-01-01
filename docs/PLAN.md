@@ -66,6 +66,7 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 27. **Houses of your own drawing.** Floors, walls, windows, doors, railings, stairs, roofs and furniture, one piece at a time, up to three storeys and in any shape, on open ground or on to a house that stands. Roofs shape themselves, floors dig into a slope, and a piece you cannot pay for is marked out for Juno and you to put up later. Any house with walls, a roof, a door and a bed is a home.
 28. **Lanterns and torches.** A lantern for your hand, and torches, hanging lanterns, lamp posts and fire bowls to set down. They come on by themselves at dusk, one after another. A light in a room stays in that room. The lamps of the mill and the causeway burn once their machines are mended.
 29. **Friends with minds of their own.** Juno, Tam, Tori, Kira and Lyra remember what happens and who saw it, have wishes that you can grant, grow fond of you, plan their days, help and visit each other, walk off alone and come back with something, and talk with you about all of it. Rules and written lines only.
+30. **A festival on the beach.** A ring of stones by the landing stage becomes a festival ground for 12 logs and 2 ropes. Light the fire in the evening and everybody comes: Lyra fiddles, Kira drums, and the others dance. You can dance with each of them by stepping on the beat, fill a pot with three kinds of food or more, and let paper lanterns go. Three tunes were written for it. If you have built on the place, the festival moves along the beach.
 
 ### Next: ten things to add
 
@@ -78,20 +79,30 @@ Chosen with the owner on 1 January 2027. Number 2 comes first and then number 1;
 | 3 | **Underwater diving** | Coral, sunken treasure, and a cave that only low tide opens | Idea |
 | 4 | **A volcano island** | A large new island to sail to, with its own rock, weather and machine to mend | Idea |
 | 5 | **Seasons** | Autumn leaves, a little snow, and crops that follow the year | Idea |
-| 6 | **Festivals** | Music, dancing and cooking round a fire on the beach | Idea |
+| 6 | **Festivals** | Music, dancing and cooking round a fire on the beach | Done |
 | 7 | **A dog** | It follows you, digs up buried things and rides in the boat | Idea |
 | 8 | **A mystery** | Who lived on Skerrow before, told by letters that you find | Idea |
 | 9 | **Dolphins and whales** | They swim beside your boat on calm days | Idea |
 | 10 | **Play together** | A friend joins your island online. It needs a server, so it comes last | Idea |
+| 11 | **Closer relationships** | Added by the owner the same day. Friendship can grow into courtship with one of the four women, through talks, gifts, shared days and dances. All of them are grown women with minds of their own: each can say yes or no | Next |
 
 How they lean on each other: lights make festivals and the cave worth seeing; minds come before festivals, so that the friends have a reason to dance; the mystery can lead to the volcano island. Agents that live their own lives, the older idea below, begin with number 1: the rules already run without graphics, so the same minds could one day be stepped by a server.
+
+### Later: a village that grows
+
+Planned with the owner on 1 January 2027, and not to be built before it is asked for.
+
+- **Who lives here.** For now four women, Juno, Tori, Kira and Lyra, and one man, Tam. Nobody new arrives by boat or any other way.
+- **Couples marry.** A courtship that both want can lead to a wedding on the beach, with the festival's fire, music and bunting.
+- **Families.** Some time later a family may have a child, if both wish for one. The game tells it as news one morning and shows nothing else. Children grow up slowly, play, learn from everybody and help a little. They are only ever children, with no part in any romance.
+- **Room for them.** A family wants a house with a bed for each of its people, food in the larder, and light in the evening. That gives the free house building, the farm and the lanterns something to be for.
+- **Never a number.** Nobody is there to make the village bigger. There is no target and no counter, and someone who would rather not marry or have children is just as happy and as useful.
 
 ### Further off
 
 - **More machines and islands.** The ground is made from a seed and a layout, so a second large island is a second layout that loads when you sail near it: a tidal mill, a rope railway, an orrery, a foghorn, a salt works.
 - **More life.** Gulls that land and nest, and seals.
-- **People who come back.** Mending a machine brings someone home: a miller, a keeper, a lock-keeper, each with a daily round.
-- **Agents.** Those people are the doorway to Munna's idea of AI characters living in an open world, each deciding what to do every few seconds. Simple learning agents come first, so it costs nothing to run.
+- **Agents.** The friends are the doorway to Munna's idea of AI characters living in an open world, each deciding what to do every few seconds. Simple learning agents come first, so it costs nothing to run.
 
 ### Not decided here
 

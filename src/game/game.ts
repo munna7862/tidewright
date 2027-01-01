@@ -17,10 +17,14 @@ import { GuestsModel } from '../gfx/guestsModel.ts';
 import { WreckModel } from '../gfx/wreckModel.ts';
 import { GUESTS, Guests, newGuests, reachOf } from './guests.ts';
 import { choose, type Room } from './lights.ts';
-import { type Friend, isGuest, Minds, type World } from './minds.ts';
+import { type Friend, isGuest, Minds, nameOf, type World } from './minds.ts';
 import type { Food } from './farm.ts';
 import { below, LampModel } from '../gfx/lampModel.ts';
 import { LIGHTS } from '../gfx/globals.ts';
+import { DIRS, Fest, newFest, type Reveller } from './fest.ts';
+import { beatsOf, noteAt, TUNES, under } from './tunes.ts';
+import { FEAST } from './voices.ts';
+import { FestModel } from '../gfx/festModel.ts';
 import { newWreck, Wreck } from './wreck.ts';
 import { DialModel } from '../gfx/dialModel.ts';
 import { LockModel } from '../gfx/lockModel.ts';
@@ -86,6 +90,10 @@ export class Game {
   readonly wreck: Wreck;
   readonly guests: Guests;
   readonly minds: Minds;
+  readonly fest: Fest;
+  readonly festModel = new FestModel();
+  /** Called after every step, for whatever on the page moves with the picture. */
+  drawn: () => void = () => {};
   readonly wreckModel: WreckModel;
   readonly guestsModel = new GuestsModel();
   /** A game begun just now: news waits until you have looked about. */
@@ -231,6 +239,13 @@ export class Game {
     this.solids.shape(this.wreck.shape());
     this.guests = new Guests(world, this.homestead, this.wreck, save?.guests ?? newGuests());
     this.solids.shape(this.guests.shape());
+    this.fest = new Fest(save?.fest ?? newFest(), (x, z) => this.ground.height(x, z), this.homestead);
+    this.solids.shape(this.fest.shape());
+    this.engine.built.add(this.festModel.group);
+    this.engine.builtShadows.add(this.festModel.shadows);
+    this.engine.water.scene.add(this.festModel.airs);
+    this.guests.revel = (who) => this.fest.part(who);
+    this.guests.arriving = (i, you) => this.fest.arrival(i, you, world);
     this.homestead.wet = (x, z) => this.waterAt(x, z);
     this.homestead.chamber = (x, y, z) => this.chamber(x, y, z);
     this.homestead.solid = (a, b) => insideMill(a.x, a.z) !== insideMill(b.x, b.z) || insideTower(a.x, a.y, a.z) !== insideTower(b.x, b.y, b.z);
@@ -242,6 +257,8 @@ export class Game {
     this.engine.water.scene.add(this.wreckModel.airs);
     this.crew = new Crew(world, this.homestead, { x: save?.x ?? start.x, z: save?.z ?? start.z, yaw: save?.yaw ?? 0.62, ...(save?.y ? { y: save.y } : {}) }, save?.crew ?? newCrew());
     this.crew.round = (a, b) => this.wreck.way(a, b);
+    this.crew.revel = (who) => this.fest.part(who);
+    this.crew.arrive = (you) => this.fest.arrival(3, you, world);
     this.minds = new Minds(this.mindful(), save ? save.minds : { memories: [], lost: [], friends: {} });
     this.minds.needs = (who) => this.guests.needs(who);
     this.guests.runs = (id) => this.story.runs(id);
@@ -309,7 +326,7 @@ export class Game {
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
       found: this.story.found, bag: this.story.bag, light: this.story.light.state,
       lock: this.story.lock.state, boat: this.story.boats[0]!.state, fleet: this.story.fleet, dial: this.story.dial.state, beam: this.story.beam,
-      homestead: this.homestead.state, crew: this.crew.state, kept: this.kept, cycle: this.cycle.kept, wreck: this.wreck.state, guests: this.guests.state, ...(this.minds.state ? { minds: this.minds.state } : {}),
+      homestead: this.homestead.state, crew: this.crew.state, kept: this.kept, cycle: this.cycle.kept, wreck: this.wreck.state, guests: this.guests.state, fest: this.fest.state, ...(this.minds.state ? { minds: this.minds.state } : {}),
     };
   }
 
@@ -346,7 +363,8 @@ export class Game {
       if (this.story.boat.state.aboard) this.sail(dt);
       else if (this.cycle.state.riding) this.ride(dt);
       this.drift(dt);
-      if (!this.story.boat.state.aboard && !this.cycle.state.riding && !this.nap) {
+      if (this.fest.dance) this.fest.lead(this.player, dt);
+      else if (!this.story.boat.state.aboard && !this.cycle.state.riding && !this.nap) {
         this.player.pace = this.hours < this.homestead.farm.fed ? 1.18 : 1;
         this.player.step(dt, this.input.steer());
       }
@@ -381,6 +399,7 @@ export class Game {
       }
       this.meddle(dt);
       const { boat } = this.story;
+      this.revels(dt);
       if (!this.nap) this.crew.step(dt, { hours: this.hours, water: (x, z) => this.waterAt(x, z), seat: boat.state.aboard ? boat.bench() : this.cycle.state.riding ? this.cycle.perch() : null, cycle: this.cycle.state.riding ? this.cycle.state.yaw : null, waters: this.casting });
       this.wreck.step(dt, this.player, this.time - (this.fresh ? 240 : 0));
       if (this.wreck.opened) this.sound?.chime(false);
@@ -388,7 +407,7 @@ export class Game {
       // What was called through the door is old news once it is open.
       if (this.wreck.opened) this.company.splice(0, Infinity, ...this.company.filter((t) => t.good));
       this.think(dt);
-      const words = [...this.wreck.tell.splice(0), ...this.guests.tell.splice(0), ...this.minds.tell.filter((t) => t.at === undefined)];
+      const words = [...this.wreck.tell.splice(0), ...this.guests.tell.splice(0), ...this.fest.tell.splice(0), ...this.minds.tell.filter((t) => t.at === undefined)];
       this.minds.tell.splice(0, Infinity, ...this.minds.tell.filter((t) => t.at !== undefined));
       if (words.some((t) => t.now)) this.company.splice(0, Infinity, ...this.company.filter((t) => !t.now));
       this.company.push(...words);
@@ -421,7 +440,9 @@ export class Game {
     this.light();
     this.wreckModel.update(dt, this.engine);
     this.guestsModel.update(dt, this.guests, this.engine.camera.position, this.time > 20 && Math.hypot(this.player.x - this.wreck.at.x, this.player.z - this.wreck.at.z) < 260, (x, z) => this.ground.height(x, z));
+    this.festModel.update(dt, this.fest, this.engine, (who) => (isGuest(who) ? this.guestsModel.figure(who) : this.crewModel.figures[who]));
     this.lanterns(dt);
+    this.drawn();
     this.input.endFrame();
     this.sinceSave += dt;
     if (this.sinceSave > 8) {
@@ -604,6 +625,7 @@ export class Game {
   private reach(): Deed | null {
     const { boat } = this.story;
     const { angling: rod } = this.homestead;
+    if (this.fest.dance) return { id: 'fest-stop', x: 0, y: 0, z: 0, near: 0, label: 'Stop dancing', act: () => this.fest.stop() };
     if (boat.state.aboard && rod.busy) return rod.deed(this.angler, this.pools());
     if (boat.state.aboard && rod.out && Math.abs(boat.speed) < 1.2) {
       // The shore you look at comes before the water beside it.
@@ -630,7 +652,7 @@ export class Game {
     const two = this.crew.met && this.crew.order === 'along' && Math.hypot(mate.body.x - x, mate.body.z - z) < 8;
     // Faint, so that whoever or whatever you look at beside it comes first.
     const saddle: Deed = { id: 'cycle', x: cycle.state.x, y: cycle.y + 0.8, z: cycle.state.z, near: 2.4, aim: 0.7, faint: true, label: two ? `Ride the cycle with ${NAMES[mate.who]}` : 'Ride the cycle', act: () => this.mount(true) };
-    const here = pickDeed([...(this.player.swimming || Math.hypot(cycle.state.x - x, cycle.state.z - z) > 2.5 || !(cycle.shut || cycle.open(this.player, cycle.state, this.player.y)) ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z, this.player.y), ...this.wreck.deeds(this.player, this.helper()), ...(this.sinceWork < 1.2 ? [] : [...this.crew.deeds(), ...this.guests.deeds(this.player)])], eye, look, (x, z) => this.ground.height(x, z), this.grip);
+    const here = pickDeed([...(this.player.swimming || Math.hypot(cycle.state.x - x, cycle.state.z - z) > 2.5 || !(cycle.shut || cycle.open(this.player, cycle.state, this.player.y)) ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z, this.player.y), ...this.wreck.deeds(this.player, this.helper()), ...this.fest.deeds(this.player, this.helper(), nameOf, (who) => this.whereabouts(who), (who) => this.minds.open(who)), ...(this.sinceWork < 1.2 || this.fest.on ? [] : [...this.crew.deeds(), ...this.guests.deeds(this.player)])], eye, look, (x, z) => this.ground.height(x, z), this.grip);
     // A rod in the hands wants water, unless you look straight at something to do.
     if (!rod.out || this.player.swimming || this.crew.home()) return here;
     if (here && !here.last && here.id !== this.grip) {
@@ -689,6 +711,7 @@ export class Game {
     // Keys wait while you sleep.
     const up = homestead.wake === null;
     if (this.minds.talk) this.converse();
+    if (this.fest.dance) this.tread();
     const riding = this.cycle.state.riding;
     this.sinceRide = riding ? this.sinceRide + dt : 0;
     if (input.took('KeyV') && up) this.whistle();
@@ -784,6 +807,68 @@ export class Game {
     }
   }
 
+  /** Where somebody stands who can be asked for a dance. */
+  private whereabouts(who: Reveller): { x: number; y: number; z: number } | null {
+    if (!isGuest(who)) return who === this.crew.mate.who ? this.crew.mate.body : null;
+    const g = this.guests.people.find((p) => p.who === who)!;
+    return g.hidden ? null : g.body;
+  }
+
+  /** Steps by keys, while you dance. */
+  private tread(): void {
+    const { input, fest } = this;
+    const keys = { up: ['KeyW', 'ArrowUp'], right: ['KeyD', 'ArrowRight'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'] } as const;
+    for (const d of DIRS) {
+      const hit = keys[d].map((k) => input.took(k)).some(Boolean);
+      if (!hit) continue;
+      const good = fest.tread(d);
+      if (good !== null) this.sound?.tread(good);
+    }
+    // Everything else can wait for the end of the tune.
+    for (const k of ['KeyB', 'KeyT', 'KeyH', 'KeyC', 'KeyF', 'KeyV', 'KeyL', 'KeyQ']) input.took(k);
+  }
+
+  /** The festival: who is there, and what comes of it. */
+  private revels(dt: number): void {
+    const { fest, crew, guests, minds, homestead } = this;
+    fest.party = [...(crew.met ? [crew.mate.who] : []), ...(guests.out ? GUESTS : [])];
+    const soon = guests.state.how === 'home' ? 60 : homestead.dwellings.length && crew.met && !guests.out ? 420 : Infinity;
+    const wind = G.uWind.value;
+    if (fest.dance && (minds.talk || this.nap)) fest.stop();
+    fest.step(dt, { hours: this.hours, rain: this.mood.air.rain, wind: { x: wind.x, z: wind.y, force: wind.z }, you: this.player, soon, asleep: this.nap !== null && this.nap.shut });
+    if (fest.danced) {
+      const { with: who, score } = fest.danced;
+      minds.tell.push({ text: minds.danced(who, score, fest.state.held + 1), now: true });
+      if (score >= 0.8) this.sound?.chime(false);
+    }
+    if (fest.over) minds.remember(`fest:${fest.state.held}`, fest.party);
+  }
+
+  /** The notes of the next moment, a little before they are due, so that the picture cannot make them stumble. */
+  private music(): void {
+    const { fest, sound, player: p } = this;
+    if (!sound || !fest.on) return;
+    const { at, tune, beat } = fest;
+    const t = TUNES[tune]!;
+    const far = Math.hypot(at.x - p.x, at.z - p.z);
+    const loud = far > 170 ? 0 : 1 / (1 + (far / 16) ** 1.7);
+    const side = ((at.x - p.x) * Math.cos(p.yaw) - (at.z - p.z) * Math.sin(p.yaw)) / (far + 4) * 0.7;
+    const perBeat = 60 / t.bpm;
+    if (tune !== this.played.tune || beat < this.played.beat - 0.01) this.played.next = Math.ceil(beat * t.split);
+    Object.assign(this.played, { tune, beat });
+    const { band } = fest;
+    while (this.played.next / t.split < beat + 0.14 / perBeat) {
+      const n = this.played.next++;
+      const wait = (n / t.split - beat) * perBeat;
+      if (wait < -0.05 || n / t.split >= beatsOf(tune) * 2) continue;
+      // With nobody left to play, somebody claps and everybody sings.
+      const by = band.tune === 'lyra' ? 'fiddle' : band.tune ? 'pipe' : 'voice';
+      sound.dance(wait, { note: noteAt(tune, n), under: under(tune, n), beat: n % t.split === 0, bar: n % (t.split * t.bar) === 0, step: perBeat / t.split }, by, band.drum !== null || !band.tune, loud, side);
+    }
+    if (Math.random() < 0.2) sound.crackle(1 / (1 + (far / 6) ** 1.5), side);
+  }
+  private readonly played = { tune: -1, beat: 0, next: 0 };
+
   /** Dark enough to want a lantern. */
   get dim(): boolean {
     return G.uNight.value > 0.15 || this.chamber(this.player.x, this.player.y + 0.3, this.player.z) !== null;
@@ -825,11 +910,11 @@ export class Game {
         ...this.guests.people.filter((g) => !g.hidden && g.bed === null && near(g.body, 45) && (this.guests.state.how === 'along' || this.guests.state.out === g.who)).map((g) => g.who),
       ],
       runs: (id) => story.runs(id),
-      line: (f) => (isGuest(f) ? this.guests.line(f) : null),
+      line: (f) => (this.fest.on ? FEAST[f][Math.floor(this.time / 7) % FEAST[f].length]! : isGuest(f) ? this.guests.line(f) : null),
       advice: () => story.next,
       here: () => PLACES.filter((p) => near(p, reachOf(p.id))).map((p) => p.id),
-      requests: (f) => (isGuest(f) ? this.guests.requests(f) : [{ label: this.crew.order === 'along' ? (this.crew.site ? 'Stay here and work' : 'Wait here') : 'Come along', act: () => (this.crew.ask(), null) }]),
-      work: (f) => (isGuest(f) ? this.guests.doing(f) : this.crew.doing),
+      requests: (f) => (this.fest.part(f) ? [{ label: 'Shall we dance?', act: () => (this.fest.ask(f), this.minds.close(), null) }] : isGuest(f) ? this.guests.requests(f) : [{ label: this.crew.order === 'along' ? (this.crew.site ? 'Stay here and work' : 'Wait here') : 'Come along', act: () => (this.crew.ask(), null) }]),
+      work: (f) => (this.fest.part(f) ? 'Tonight? Nothing at all, and as much of it as I can. There is a festival on.' : isGuest(f) ? this.guests.doing(f) : this.crew.doing),
     };
   }
 
@@ -957,6 +1042,7 @@ export class Game {
       else if (LINE_NOISES.has(n.noise)) sound.line(n.noise as Plash, loud, side);
       else sound.farm(n.noise as Cry, loud, side);
     }
+    this.music();
     if (mood.thunder !== null) sound.thunder(mood.thunder);
   }
 
@@ -992,6 +1078,12 @@ export class Game {
     const asleep = this.nap !== null;
     this.glow += (Number(lights.held && !p.swimming && !asleep) - this.glow) * Math.min(1, dt * 6);
     const shine = lights.shining(eye.x, eye.z, 90);
+    const blaze = this.festModel.glow;
+    if (blaze > 0.02) {
+      const { at } = this.fest;
+      const flicker = 0.88 + 0.08 * Math.sin(this.time * 8.3) * Math.sin(this.time * 5.1 + 1) + 0.04 * Math.sin(this.time * 17);
+      shine.push({ x: at.x, y: at.y + 1.9, z: at.z, reach: 34, power: 95 * blaze * flicker, room: null });
+    }
     if (this.glow > 0.02) {
       const [fx, fz] = [-Math.sin(p.yaw), -Math.cos(p.yaw)];
       const room = this.chamber(p.x, p.y + 0.3, p.z);
