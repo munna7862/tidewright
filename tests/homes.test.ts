@@ -290,3 +290,23 @@ test('the bed is wide enough for two, and whoever slept beside the old one still
   const at = inward(home, p.x, p.z);
   assert.ok(Math.hypot(at.x - 1.2, at.z + 0.3) < 0.6);
 });
+
+test('from either side of the bed a look at pillow or blanket offers sleep, and a look at the fire does not', () => {
+  const solids = new Solids(plants.solids);
+  const site = survey(open, 70, 622, 0.35, []);
+  const h = { x: 70, z: 622, y: site.y, turn: 0.35, built: DONE };
+  const home = new Homestead(plants, solids, { ...newHomestead(), axe: true, homes: [h] });
+  const { bed, hearth } = HOUSE;
+  const at = (from: readonly [number, number], to: readonly [number, number, number]): string | undefined => {
+    const [f, t] = [outward(h, ...from), outward(h, to[0], to[2])];
+    const eye = { ...f, y: h.y + 1.68 };
+    const d = [t.x - eye.x, h.y + to[1] - eye.y, t.z - eye.z] as const;
+    const n = Math.hypot(...d);
+    return pickDeed(home.deeds(f.x, f.z), eye, { x: d[0] / n, y: d[1] / n, z: d[2] / n }, height)?.id;
+  };
+  const beside = bed.x + bed.w + 0.36;
+  for (const from of [[beside, -1.9], [beside + 0.4, -1.5], [beside, -0.8], [beside + 0.2, -0.2], [bed.x + 0.3, bed.z + bed.d + 0.36]] as const) {
+    for (const dz of [-0.75, 0, 0.6]) assert.equal(at(from, [bed.x + 0.35, 0.6, bed.z + dz]), 'bed', `from ${from}, at ${dz}`);
+    assert.notEqual(at(from, [hearth.x, 0.7, hearth.z]), 'bed', `the fire from ${from}`);
+  }
+});

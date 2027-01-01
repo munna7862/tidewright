@@ -364,7 +364,7 @@ export class Homestead {
     if (h.kind || !within(h, x, z, -0.1)) return;
     const night = this.hours % 24 > 17 || this.hours % 24 < 6;
     list.push({
-      id: 'bed', ...outward(h, HOUSE.bed.x + 0.4, HOUSE.bed.z + 0.4), y: h.y + 0.6, near: 2.4, aim: 0.82, label: night ? 'Sleep until morning' : 'Rest until the evening',
+      id: 'bed', ...outward(h, HOUSE.bed.x + 0.4, HOUSE.bed.z + 0.1), y: h.y + 0.6, near: 2.4, aim: 0.82, label: night ? 'Sleep until morning' : 'Rest until the evening',
       act: () => {
         const day = Math.floor(this.hours / 24) * 24;
         this.wake = night ? (this.hours % 24 > 17 ? day + 24 : day) + 6.5 : day + 18.5;

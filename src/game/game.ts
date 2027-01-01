@@ -517,15 +517,17 @@ export class Game {
     if (this.flight && (this.flight.t += dt / 0.8) >= 1) this.flight = null;
     const { story, input } = this;
     const { homestead } = this;
-    if (input.took('KeyB') && !story.boat.state.aboard) homestead.peg();
-    if (input.took('KeyF') && !homestead.pegging && !this.nap) {
+    // Keys wait while you sleep.
+    const up = homestead.wake === null;
+    if (input.took('KeyB') && !story.boat.state.aboard && up) homestead.peg();
+    if (input.took('KeyF') && !homestead.pegging && up) {
       if (this.player.swimming) homestead.angling.tell.push({ text: 'Not while you swim. Find somewhere to stand.' });
       else homestead.angling.toggle();
       this.sound?.knock();
     }
     if (input.took('KeyC')) this.trade();
     if (story.boat.state.aboard) homestead.pegging = null;
-    if (input.took('KeyQ')) {
+    if (input.took('KeyQ') && up) {
       if (homestead.pegging) homestead.pegging.spin += Math.PI / 8;
       else if (this.turning) this.turning();
       else story.hand++;
@@ -571,7 +573,7 @@ export class Game {
   /** You become the other one. */
   private trade(): void {
     const { crew, player: p } = this;
-    if (!crew.met || this.story.boat.state.aboard || this.nap) return;
+    if (!crew.met || this.story.boat.state.aboard || this.homestead.wake !== null) return;
     this.homestead.pegging = null;
     this.homestead.angling.away();
     this.flight = { x: p.x, y: p.eye, z: p.z, yaw: p.yaw, pitch: p.pitch, t: 0 };
@@ -590,6 +592,8 @@ export class Game {
     if (!this.nap) {
       this.nap = new Nap();
       homestead.angling.away();
+      const p = this.player;
+      p.put(p.x, this.solids.floor(p.x, p.z, p.y + 0.1), p.z);
     }
     const { nap } = this;
     if (this.input.took('KeyE') || this.input.took('Space')) nap.hurry();
