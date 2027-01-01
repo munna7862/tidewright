@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /** What a surface is made of. The craft shader knows how each one looks. */
 export const STUFF = {
-  limewash: 0, wood: 1, iron: 2, cloth: 3, stone: 4, shingle: 5, glass: 6, flour: 7, brass: 8, paint: 9, rope: 10, lens: 11, earth: 12,
+  limewash: 0, wood: 1, iron: 2, cloth: 3, stone: 4, shingle: 5, glass: 6, flour: 7, brass: 8, paint: 9, rope: 10, lens: 11, earth: 12, cane: 13,
 } as const;
 export type Stuff = keyof typeof STUFF;
 

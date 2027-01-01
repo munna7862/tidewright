@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { makeRng } from '../core/noise.ts';
 
-/** Which corner of the leaf picture each plant uses. */
-export const LEAF_TILE = { pine: [0, 0], oak: [1, 0], birch: [0, 1], gorse: [1, 1] } as const;
+/** Which square of the leaf picture each plant uses. */
+export const LEAF_TILE = { pine: [0, 0], oak: [1, 0], birch: [0, 1], gorse: [1, 1], palm: [2, 0], banana: [3, 0], bamboo: [2, 1], mango: [3, 1] } as const;
+/** How many squares lie side by side, and how many below each other. */
+export const TILES = [4, 2] as const;
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -43,11 +45,11 @@ function lobed(c: Ctx, length: number, width: number, colour: string, vein: stri
 }
 
 /** Draws sprigs of leaves and needles, so no picture files are needed. */
-export function makeLeafTexture(size: number): THREE.DataTexture {
+export function makeLeafTexture(half: number): THREE.DataTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
+  const [width, height] = [half * TILES[0], half * TILES[1]];
+  Object.assign(canvas, { width, height });
   const c = canvas.getContext('2d')!;
-  const half = size / 2;
   const u = half / 256;
   const rng = makeRng(311);
   const grey = (lo: number, hi: number, tint: [number, number, number]): string => {
@@ -158,14 +160,108 @@ export function makeLeafTexture(size: number): THREE.DataTexture {
     });
   });
 
+  // One whole frond: its rib runs along the middle, and the leaflets hang off it on both sides.
+  tile('palm', () => {
+    for (let pass = 0; pass < 2; pass++) {
+      for (let x = 2; x < 254; x += 4.6) {
+        const t = x / 256;
+        const reach = 122 * Math.min(1, 0.45 + t * 2.4) * Math.sqrt(Math.max(0.05, 1 - t ** 3)) * (0.86 + rng() * 0.16);
+        for (const side of [-1, 1]) {
+          const v = (pass ? 0.62 : 0.4) + 0.3 * rng();
+          const along = 16 + 34 * t + rng() * 8;
+          c.fillStyle = grey(v * 0.85, v * 1.1, [0.84, 1, 0.5]);
+          c.beginPath();
+          c.moveTo(x - 2.6, 128);
+          c.quadraticCurveTo(x + along * 0.35, 128 + side * reach * 0.55, x + along, 128 + side * reach);
+          c.quadraticCurveTo(x + along * 0.5 + 4, 128 + side * reach * 0.5, x + 2.6, 128);
+          c.fill();
+        }
+      }
+    }
+    c.fillStyle = 'rgb(196,188,112)';
+    c.fillRect(0, 125, 250, 6);
+  });
+  // One blade, with its veins, and torn by the wind here and there.
+  tile('banana', () => {
+    const wide = (t: number): number => 118 * Math.min(1, t * 6) ** 0.6 * Math.sqrt(Math.max(0, 1 - t ** 5));
+    for (const side of [-1, 1]) {
+      c.fillStyle = 'rgb(118,158,66)';
+      c.beginPath();
+      c.moveTo(0, 128);
+      for (let x = 0; x <= 256; x += 4) c.lineTo(x, 128 + side * wide(x / 256));
+      c.lineTo(256, 128);
+      c.fill();
+      for (let x = 2; x < 250; x += 3.4) {
+        const v = 0.5 + 0.34 * rng();
+        c.strokeStyle = grey(v * 0.9, v * 1.15, [0.78, 1, 0.42]);
+        c.lineWidth = 1.8;
+        c.beginPath();
+        c.moveTo(x, 128);
+        c.lineTo(x + 20, 128 + side * wide((x + 20) / 256));
+        c.stroke();
+      }
+      c.globalCompositeOperation = 'destination-out';
+      for (let k = 0; k < 9; k++) {
+        const x = 40 + rng() * 190;
+        const deep = 0.25 + rng() * 0.6;
+        c.beginPath();
+        c.moveTo(x + 20 * (1 - deep), 128 + side * 118 * (1 - deep));
+        c.lineTo(x + 18, 128 + side * 126);
+        c.lineTo(x + 24 + rng() * 7, 128 + side * 126);
+        c.fill();
+      }
+      c.globalCompositeOperation = 'source-over';
+    }
+    c.fillStyle = 'rgb(206,214,138)';
+    c.fillRect(0, 124, 246, 8);
+  });
+  tile('bamboo', () => {
+    c.strokeStyle = 'rgb(120,128,60)';
+    c.lineWidth = 2.4;
+    for (let k = 0; k < 6; k++) {
+      c.beginPath();
+      c.moveTo(128, 20);
+      c.quadraticCurveTo(128 + (k - 2.5) * 30, 90, 128 + (k - 2.5) * 44, 220);
+      c.stroke();
+    }
+    for (let k = 0; k < 120; k++) {
+      const d = k / 120;
+      const v = 0.42 + 0.5 * d;
+      const l = 40 + rng() * 26;
+      c.save();
+      c.translate(30 + rng() * 196, 14 + rng() * 180);
+      c.rotate(1.57 + (rng() - 0.5) * 1.5);
+      leaf(c, l, l * 0.13, grey(v * 0.8, v * 1.12, [0.9, 1, 0.42]), grey(v, v * 1.2, [1, 1, 0.6]));
+      c.restore();
+    }
+  });
+  tile('mango', () => {
+    c.strokeStyle = 'rgb(72,62,48)';
+    c.lineWidth = 3;
+    for (let k = 0; k < 6; k++) {
+      const a = k * 1.05 + rng() * 0.5;
+      c.beginPath();
+      c.moveTo(128, 128);
+      c.lineTo(128 + Math.cos(a) * 80, 128 + Math.sin(a) * 80);
+      c.stroke();
+    }
+    cluster(84, 96, (d) => {
+      const v = 0.3 + 0.55 * d;
+      const l = 44 + rng() * 20;
+      // Young leaves are bronze before they turn green.
+      const tint: [number, number, number] = rng() < 0.1 ? [1, 0.78, 0.46] : [0.72, 1, 0.5];
+      leaf(c, l, l * 0.17, grey(v * 0.8, v * 1.1, tint), grey(v, v * 1.25, [0.95, 1, 0.6]));
+    });
+  });
+
   // Spread colour into the clear parts, or edges pick up a dark rim when the picture shrinks.
-  const image = c.getImageData(0, 0, size, size);
+  const image = c.getImageData(0, 0, width, height);
   const d = image.data;
-  const sums = [0, 1, 2, 3].map((q) => {
+  const sums = Array.from({ length: TILES[0] * TILES[1] }, (_, q) => {
     const s = [0, 0, 0, 0];
     for (let y = 0; y < half; y++) {
       for (let x = 0; x < half; x++) {
-        const k = ((y + (q >> 1) * half) * size + x + (q & 1) * half) * 4;
+        const k = ((y + Math.floor(q / TILES[0]) * half) * width + x + (q % TILES[0]) * half) * 4;
         if (d[k + 3]! > 200) {
           for (let e = 0; e < 3; e++) s[e] = s[e]! + d[k + e]!;
           s[3] = s[3]! + 1;
@@ -174,17 +270,17 @@ export function makeLeafTexture(size: number): THREE.DataTexture {
     }
     return s.map((v) => v / Math.max(1, s[3]!));
   });
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const k = (y * size + x) * 4;
-      const q = sums[(y >= half ? 2 : 0) + (x >= half ? 1 : 0)]!;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const k = (y * width + x) * 4;
+      const q = sums[Math.floor(y / half) * TILES[0] + Math.floor(x / half)]!;
       const a = d[k + 3]! / 255;
       for (let e = 0; e < 3; e++) d[k + e] = d[k + e]! * a + q[e]! * (1 - a);
       // A picture of clear pixels loses its colour in some browsers, so none is quite clear.
       d[k + 3] = Math.max(3, d[k + 3]!);
     }
   }
-  const data = new THREE.DataTexture(new Uint8Array(d.buffer.slice(0)), size, size, THREE.RGBAFormat);
+  const data = new THREE.DataTexture(new Uint8Array(d.buffer.slice(0)), width, height, THREE.RGBAFormat);
   data.generateMipmaps = true;
   data.minFilter = THREE.LinearMipmapLinearFilter;
   data.magFilter = THREE.LinearFilter;

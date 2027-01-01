@@ -1,22 +1,20 @@
 import { BLOCK } from '../world/layout.ts';
 import { Angling, newAngling, ROD, type AnglingState } from './angling.ts';
-import { Farm, newFarm, type FarmState, type Task } from './farm.ts';
+import { counted, Farm, newFarm, type FarmState, type Task } from './farm.ts';
 import type { BuiltBoat } from './boat.ts';
 import { DONE, fenceShape, floats, HAS, homeSolids, HOUSE, KINDS, outward, plan, PLANS, survey, TOIL, whole, within, type HomeState, type Kind, type Plot, type Site } from './homes.ts';
 import type { Scatter, Solids } from '../world/scatter.ts';
 import type { Deed, Told } from './story.ts';
 import { Grove, newGrove, SHOOTS, type GroveState, type Planted } from './grove.ts';
-import { newWoods, TIMBER, TREE_KINDS, VINES, Woods, type Tree, type TreeKind, type WoodsState } from './woods.ts';
-
-const an = (kind: TreeKind): string => `${kind === 'oak' ? 'an' : 'a'} ${kind}`;
+import { aTree, newWoods, seedlingOf, TIMBER, TREE_KINDS, TREES, VINES, Woods, type Pile, type Tree, type TreeKind, type WoodsState } from './woods.ts';
 
 /** What has been gathered. */
-export interface Stores { wood: number; vine: number; rope: number }
+export interface Stores { wood: number; vine: number; rope: number; /** Lengths of bamboo. */ cane: number }
 
 export interface HomesteadState {
   /** You have taken the axe out of its block. */
   axe: boolean;
-  stores: Stores;
+  stores: Omit<Stores, 'cane'> & Partial<Stores>;
   woods: WoodsState;
   /** Trees you have planted, and seedlings. */
   grove?: GroveState;
@@ -29,7 +27,7 @@ export interface HomesteadState {
   told?: readonly string[];
 }
 
-export const newHomestead = (): HomesteadState => ({ axe: false, stores: { wood: 0, vine: 0, rope: 0 }, woods: newWoods(), grove: newGrove(), homes: [], works: [], farm: newFarm(), angling: newAngling(), told: [] });
+export const newHomestead = (): HomesteadState => ({ axe: false, stores: { wood: 0, vine: 0, rope: 0, cane: 0 }, woods: newWoods(), grove: newGrove(), homes: [], works: [], farm: newFarm(), angling: newAngling(), told: [] });
 
 /** How many houses one island can carry. */
 export const MOST_HOMES = PLANS.house.most;
@@ -100,16 +98,23 @@ export class Homestead {
     this.solids = solids;
     this.axe = state.axe;
     this.told = new Set(state.told);
-    this.stores = { ...state.stores };
+    this.stores = { cane: 0, ...state.stores };
     this.woods = new Woods(plants, solids, state.woods);
     this.grove = new Grove(this.woods, solids, state.grove);
     this.woods.found = (kind) => {
       this.grove.seedlings[kind] += SHOOTS;
-      this.once('shoots', `Two ${kind} seedlings stood at its foot. Press T to take them out, and plant them wherever there is room for a tree.`);
+      this.once('shoots', `Two ${seedlingOf(kind)} seedlings stood at its foot. Press T to take them out, and plant them wherever there is room for a tree.`);
     };
     this.woods.taken = (x, z) => this.all.some((h) => within(h, x, z, 3.2)) || this.grove.holds(x, z);
     this.woods.covered = (x, z) => this.all.some((h) => h.built > 0 && within(h, x, z, 0.35));
     for (const h of [...state.homes, ...state.works]) this.found({ ...h });
+    if (!state.woods.gone) {
+      // A game from before these trees came: whatever was built or planted keeps its ground, and its way in.
+      for (const t of [...this.woods.trees.values()]) {
+        if (TREES[t.kind].late && !t.planted && (this.woods.taken(t.x, t.z) || this.all.some((h) => within(h, t.x, t.z, 4)) || state.woods.piles.some((p) => Math.hypot(p.x - t.x, p.z - t.z) < 2))) this.woods.vanish(t);
+      }
+      if (state.axe) this.once('late', 'New trees grow on Skerrow. Coconut palms lean over the beaches, and bamboo, bananas and mangoes stand a short walk east of Landing Bay.');
+    }
     this.farm = new Farm({
       homes: this.homes, works: this.works, labour: (id, dt, seconds, tool) => this.labour(id, dt, seconds, tool), say: (t, good) => this.say(t, good), once: (k, t) => this.once(k, t),
     }, state.farm);
@@ -134,7 +139,7 @@ export class Homestead {
       blocked: (x, z, room) => {
         let tree = false;
         this.woods.near(x, z, 1.2 + room, (t, d) => {
-          if (this.woods.stands(t) && d < 0.5 * t.size + room) tree = true;
+          if (this.woods.stands(t) && d < (t.kind === 'bamboo' ? 0.8 : 0.5) * t.size + room) tree = true;
         });
         if (tree) return 'A tree is in the way. It could be felled';
         if (this.grove.young(x, z, room + 0.6).some((t) => Math.hypot(t.x - x, t.z - z) < t.size * 0.5 + room)) return 'A young tree is in the way. It could be dug up';
@@ -242,7 +247,7 @@ export class Homestead {
     const { planting: p, plot } = this;
     if (!p || !plot) return;
     [p.x, p.z] = [x - Math.sin(yaw) * 2.3, z - Math.cos(yaw) * 2.3];
-    p.why = this.grove.refuses(p.x, p.z, plot, this.all);
+    p.why = this.grove.refuses(p.x, p.z, plot, this.all, p.kind);
   }
 
   /** Puts a seedling in the ground. True if there was one. */
@@ -273,7 +278,7 @@ export class Homestead {
       const d = Math.hypot(x - you.x, z - you.z);
       // Not where you stand, nor where you are about to plant.
       if (d < 2 || d > 18 || Math.hypot(x - this.planting.x, z - this.planting.z) < 2.8) continue;
-      if (!this.grove.refuses(x, z, plot, this.all)) return { x, z };
+      if (!this.grove.refuses(x, z, plot, this.all, this.planting.kind)) return { x, z };
     }
     return null;
   }
@@ -284,10 +289,10 @@ export class Homestead {
     if (!p) return null;
     const kinds = TREE_KINDS.filter((k) => grove.seedlings[k] > 0);
     const next = kinds[(kinds.indexOf(p.kind) + 1) % kinds.length]!;
-    const keys = `(${next === p.kind ? '' : `Q: ${next}, `}T puts ${grove.count > 1 ? 'them' : 'it'} away)`;
+    const keys = `(${next === p.kind ? '' : `Q: ${TREES[next].name}, `}T puts ${grove.count > 1 ? 'them' : 'it'} away)`;
     return {
       id: `plant-${this.set}`, x: p.x, y: NaN, z: p.z, near: 9, mute: p.why !== null, hold: p.why === null,
-      label: p.why !== null ? `No tree here. ${p.why}  ${keys}` : `Hold to plant ${an(p.kind)}, ${grove.seedlings[p.kind]} left  ${keys}`,
+      label: p.why !== null ? `No tree here. ${p.why}  ${keys}` : `Hold to plant ${aTree(p.kind)}, ${grove.seedlings[p.kind]} left  ${keys}`,
       ...(next !== p.kind && { turn: () => void (p.kind = next) }),
       act: (dt) => {
         if (p.why !== null || !this.labour(`plant-${this.set}`, dt, 0.9, 'hands')) return;
@@ -295,7 +300,7 @@ export class Homestead {
         this.sincePlant = 0;
         this.yours++;
         this.set++;
-        this.once('planted', 'Well set. Water it once a day and it is a tall tree after a day and a half. Left dry it takes twice as long, and rain does the work for you.');
+        this.once('planted', 'Well set. Water it once a day and it grows up in a day or two. Left dry it takes twice as long, and rain does the work for you.');
       },
     };
   }
@@ -304,7 +309,7 @@ export class Homestead {
     const base = { id: `young-${t.id}-${t.wet > 0}`, x: t.x, y: t.y + 0.5, z: t.z, near: 2.5, hold: true };
     if (t.wet <= 0) {
       return {
-        ...base, label: `Hold to water the young ${t.kind}`,
+        ...base, label: `Hold to water the young ${TREES[t.kind].name}`,
         act: (dt) => {
           if (!this.labour(base.id, dt, 0.8, 'can')) return;
           this.grove.water(t);
@@ -313,7 +318,7 @@ export class Homestead {
       };
     }
     return {
-      ...base, faint: true, aim: 0.9, label: `Hold to dig up the young ${t.kind}  (tall in about ${Math.max(1, Math.round(Grove.left(t)))} hours)`,
+      ...base, faint: true, aim: 0.9, label: `Hold to dig up the young ${TREES[t.kind].name}  (tall in about ${Math.max(1, Math.round(Grove.left(t)))} hours)`,
       act: (dt) => {
         if (!this.labour(base.id, dt, 1.4, 'hands')) return;
         this.grove.lift(t);
@@ -362,10 +367,23 @@ export class Homestead {
   lacks(h: HomeState): string | null {
     const p = plan(h).pieces[h.built];
     if (!p) return null;
-    const { wood, rope } = this.stores;
+    const { rope } = this.stores;
+    const wood = this.timber(p);
     if (wood >= p.wood && rope >= p.rope) return null;
-    const list = [wood < p.wood && `${p.wood} wood`, rope < p.rope && `${p.rope} rope`].filter(Boolean).join(' and ');
+    const list = [wood < p.wood && `${p.wood} wood${p.light ? ' or bamboo' : ''}`, rope < p.rope && `${p.rope} rope`].filter(Boolean).join(' and ');
     return `${p.name[0]!.toUpperCase()}${p.name.slice(1)}: ${list} needed, you have ${wood < p.wood ? wood : ''}${wood < p.wood && rope < p.rope ? ' and ' : ''}${rope < p.rope ? rope : ''}`;
+  }
+
+  /** What there is for a piece: wood, and bamboo where that will do. */
+  private timber(p: { light?: boolean }): number {
+    return this.stores.wood + (p.light ? this.stores.cane : 0);
+  }
+
+  /** Uses bamboo first, where it will do. */
+  private spend(n: number, light: boolean | undefined): void {
+    const cane = light ? Math.min(this.stores.cane, n) : 0;
+    this.stores.cane -= cane;
+    this.stores.wood -= n - cane;
   }
 
   /** Works on a house for a while. True when a piece goes up. */
@@ -379,7 +397,7 @@ export class Homestead {
     if (Math.floor(now / 0.43) > Math.floor(before / 0.43)) this.woods.noises.push({ noise: 'knock', ...spot });
     if (now < TOIL) return false;
     this.toil.set(h, 0);
-    this.stores.wood -= piece.wood;
+    this.spend(piece.wood, piece.light);
     this.stores.rope -= piece.rope;
     this.quiet = 0;
     h.built++;
@@ -427,6 +445,7 @@ export class Homestead {
     this.farm.step(dt, hours, sky.rain, sky.night, who);
     this.grove.step(hours, sky.rain);
     this.sincePlant += dt;
+    this.sincePicked += dt;
     this.quiet += dt;
     // Somebody who comes back to a finished house hears what can come next.
     if (!this.works.length && !this.current && this.homes.length && (this.rested += dt) > 14) {
@@ -474,7 +493,7 @@ export class Homestead {
         this.woods.changes++;
         this.woods.noises.push({ noise: 'knock', x: h.x, z: h.z });
         const first = plan(h).pieces[0]!;
-        this.say(`Pegged out. The ${first.name} come${/s$| and /.test(first.name) ? '' : 's'} first${this.stores.wood >= first.wood ? '' : `, and take${/s$| and /.test(first.name) ? '' : 's'} ${first.wood} logs`}. Rope can be twisted at the post here.`);
+        this.say(`Pegged out. The ${first.name} come${/s$| and /.test(first.name) ? '' : 's'} first${this.timber(first) >= first.wood ? '' : `, and take${/s$| and /.test(first.name) ? '' : 's'} ${first.wood} logs`}. Rope can be twisted at the post here.`);
       },
     };
   }
@@ -484,12 +503,12 @@ export class Homestead {
       const { w: W, d: D, pieces, post: place } = plan(h);
       const piece = pieces[h.built]!;
       const lack = this.lacks(h);
-      const cost = [piece.wood && `${piece.wood} wood`, piece.rope && `${piece.rope} rope`].filter(Boolean).join(', ');
+      const cost = [piece.wood && `${piece.wood} wood${piece.light ? ' or bamboo' : ''}`, piece.rope && `${piece.rope} rope`].filter(Boolean).join(', ');
       const work = {
         id: 'build', near: 6.4, tall: 6, hold: !lack,
         label: lack ?? `Hold to ${piece.id === 'soil' ? 'dig the soil over' : `put up the ${piece.name}  (${cost})`}`,
         act: (dt: number) => {
-          if (lack) return this.say(piece.wood > this.stores.wood ? 'More logs are needed. Fell a tree, and pick up what it leaves.' : 'The frame is lashed with rope. Pull down flowering vines, and twist them at the post.');
+          if (lack) return this.say(piece.wood > this.timber(piece) ? `More logs are needed. Fell a tree, and pick up what it leaves.${piece.light ? ' Bamboo does as well here.' : ''}` : 'The frame is lashed with rope. Pull down flowering vines, and twist them at the post.');
           this.build(h, dt);
           this.busy = { with: 'hammer', phase: ((this.toil.get(h) ?? 0) / 0.43) % 1 };
           this.work.fresh = true;
@@ -534,8 +553,8 @@ export class Homestead {
     for (const p of woods.piles) {
       if (Math.hypot(p.x - x, p.z - z) > 4.2) continue;
       list.push({
-        id: `logs-${p.x.toFixed(1)},${p.z.toFixed(1)}`, x: p.x, y: NaN, z: p.z, near: 4, tall: 5, label: `Pick up ${p.logs} logs${p.shoots ? ` and ${SHOOTS} ${p.shoots} seedlings` : ''}`,
-        act: () => this.gain('wood', woods.take(p)),
+        id: `logs-${p.x.toFixed(1)},${p.z.toFixed(1)}`, x: p.x, y: NaN, z: p.z, near: 4, tall: 5, label: `Pick up ${p.logs} ${p.of === 'cane' ? 'bamboo canes' : p.of === 'vine' ? 'lengths of fibre' : 'logs'}${p.shoots ? ` and ${SHOOTS} ${seedlingOf(p.shoots)} seedlings` : ''}`,
+        act: () => this.lift(p),
       });
     }
     for (const t of this.grove.young(x, z, 3)) list.push(this.youngDeed(t));
@@ -544,9 +563,58 @@ export class Homestead {
     return list;
   }
 
+  /** Picks up what a felled tree left. */
+  lift(p: Pile): number {
+    const n = this.woods.take(p);
+    if (!n) return 0;
+    this.gain(p.of ?? 'wood', n);
+    if (p.of === 'cane') this.once('cane', 'Bamboo, light and strong. It does as well as wood for fences, rafters, roofs and fishing rods, and it grows back in half a day.');
+    if (p.of === 'vine') this.once('fibre', `The stem of a banana plant is all long fibre, and twists into rope like vine does. ${ROPE_WORDS.slice(ROPE_WORDS.indexOf('Two of them'))}`);
+    return n;
+  }
+
+  /** Takes the fruit off a tree. The first of it is eaten on the spot. */
+  gather(t: Tree, yours: boolean): boolean {
+    const f = this.woods.fruit(t);
+    if (!f) return false;
+    this.farm.gain(f.what, this.woods.pick(t, this.hours));
+    if (f.what === 'coconut') {
+      this.stores.vine = Math.min(9999, this.stores.vine + 1);
+      if (yours) this.once('coconut', 'Three coconuts, and a length of fibre out of their husks that twists into rope like vine does. You drink one on the spot, and feel quick on your feet.');
+    } else if (yours) this.once(f.what, f.what === 'banana' ? 'Bananas, warm from the sun. You eat one on the spot, and feel quick on your feet. There is more fruit tomorrow.' : 'Mangoes, heavy and sweet. You eat one on the spot, and feel quick on your feet. There is more fruit tomorrow.');
+    if (yours) {
+      this.farm.snack();
+      this.sincePicked = 0;
+    }
+    return true;
+  }
+
+  private sincePicked = 1e6;
+
+  /** Fruit for a companion to pick while you do: near you, but not beside you. */
+  ripe(you: { x: number; z: number }): Task[] {
+    const list: Task[] = [];
+    if (this.sincePicked < 30) this.woods.near(you.x, you.z, 14, (t, d) => {
+      if (d > 3.5 && this.woods.fruit(t)) list.push({ id: `fruit-${t.id}`, x: t.x, z: t.z, how: 'lift', seconds: 1.5, says: 'pick', do: () => this.gather(t, false) });
+    });
+    return list;
+  }
+
   private treeDeeds(list: Deed[], t: Tree, x: number, z: number): void {
     const { woods } = this;
     if (!woods.stands(t)) return;
+    const { name, gives } = TREES[t.kind];
+    const fruit = woods.fruit(t);
+    if (fruit) {
+      // Like the vines: at eye level the fruit, and below it the trunk.
+      list.push({
+        id: `fruit-${t.id}`, x: t.x, y: t.y + 2.1, z: t.z, near: 2.7, tall: 5, hold: true,
+        label: `Hold to ${t.kind === 'palm' ? 'knock down' : 'pick'} ${counted(fruit.what, fruit.n)}`,
+        act: (dt) => {
+          if (this.labour(`fruit-${t.id}`, dt, STRIP, 'hands')) this.gather(t, true);
+        },
+      });
+    }
     if (woods.hangs(t)) {
       // The vine is offered at eye level and the trunk below it, so a glance down swings the axe.
       list.push({
@@ -559,25 +627,29 @@ export class Homestead {
       });
     }
     if (!this.axe) {
+      if (fruit) return;
       list.push({
         id: `trunk-${t.id}`, x: t.x, y: t.y + 1.1, z: t.z, near: 1.7, tall: 5, label: 'Look at the tree',
-        act: () => this.say('Good timber, but it wants an axe. One was left in a chopping block on the beach at Landing Bay.'),
+        act: () => this.say(`${gives === 'cane' ? 'Strong, light canes, but they want' : gives === 'vine' ? 'A stem full of long fibre, but it wants' : 'Good timber, but it wants'} an axe. One was left in a chopping block on the beach at Landing Bay.`),
       });
       return;
     }
     list.push({
-      id: `fell-${t.id}`, x: t.x, y: t.y + (woods.hangs(t) ? 0.7 : 1.3), z: t.z, near: 2.5, tall: 5, hold: true, label: `Hold to fell the ${t.kind}`,
+      id: `fell-${t.id}`, x: t.x, y: t.y + (woods.hangs(t) || fruit ? 0.7 : 1.3), z: t.z, near: 2.5, tall: 5, hold: true, label: `Hold to ${gives === 'wood' ? 'fell' : 'cut down'} the ${name}`,
       act: (dt) => {
         const { strokes } = TIMBER[t.kind];
         this.labour(`fell-${t.id}`, dt, 1e9, 'axe');
         const vine = woods.hangs(t);
+        const had = woods.fruit(t);
         const down = woods.chop(t, dt, { x, z }, this.hours);
         this.busy = { with: 'axe', phase: (woods.cutThrough(t) * strokes) % 1 };
         if (!down) return;
+        // Its fruit is not lost.
+        if (had) this.farm.gain(had.what, had.n);
         if (vine) {
           this.gain('vine', VINES);
           this.once('vine', `The vine comes down with it. ${ROPE_WORDS}`);
-        } else this.once('fell', 'It creaks, leans and goes. The logs are yours to pick up.');
+        } else if (gives === 'wood') this.once('fell', 'It creaks, leans and goes. The logs are yours to pick up.');
       },
     });
   }
@@ -591,14 +663,14 @@ export class Homestead {
     const { stores } = this;
     const enough = stores.vine >= VINES_A_ROPE;
     const { angling } = this;
-    const rods = !angling.rods && stores.wood >= ROD.wood && stores.rope >= ROD.rope;
+    const rods = !angling.rods && this.timber({ light: true }) >= ROD.wood && stores.rope >= ROD.rope;
     const turn = rods && enough ? { turn: () => void (this.rodsNext = !this.rodsNext) } : {};
     if (rods && (this.rodsNext || !enough)) {
       list.push({
-        id: `rods-${id}`, x, y, z, near: 3, hold: true, ...turn, label: `Hold to make two fishing rods  (${ROD.wood} wood, ${ROD.rope} rope)${enough ? '  (Q: twist rope)' : ''}`,
+        id: `rods-${id}`, x, y, z, near: 3, hold: true, ...turn, label: `Hold to make two fishing rods  (${ROD.wood} wood or bamboo, ${ROD.rope} rope)${enough ? '  (Q: twist rope)' : ''}`,
         act: (dt) => {
           if (!this.labour(`rods-${id}`, dt, TWIST * 1.6, 'hands')) return;
-          this.stores.wood -= ROD.wood;
+          this.spend(ROD.wood, true);
           this.gain('rope', -ROD.rope);
           angling.rods = true;
           this.woods.noises.push({ noise: 'twist', x, z });
@@ -633,16 +705,17 @@ export class Homestead {
       const { pieces, name } = plan(h);
       const p = pieces[h.built]!;
       const left = pieces.slice(h.built).reduce((sum, q) => ({ wood: sum.wood + q.wood, rope: sum.rope + q.rope }), { wood: 0, rope: 0 });
-      list.push(`Your ${name}: the ${p.name} come${/s$| and /.test(p.name) ? '' : 's'} next. All that is left to build takes ${left.wood} wood${left.rope ? ` and ${left.rope} rope` : ''}.`);
+      list.push(`Your ${name}: the ${p.name} come${/s$| and /.test(p.name) ? '' : 's'} next. All that is left to build takes ${left.wood} wood${left.rope ? ` and ${left.rope} rope` : ''}.${pieces.slice(h.built).some((q) => q.light) ? ' Bamboo does as well for posts, rails and roofs.' : ''}`);
       if (left.rope > rope && vine < VINES_A_ROPE) list.push('Vines with yellow flowers climb many of the oaks and some of the pines. Two lengths twist into a rope at the post by the pegs or by the chopping block.');
     } else if (this.homes.length === 0) {
-      list.push('You have an axe. Press B to peg out a house on level ground. Oaks, pines and birches give logs, and vines with yellow flowers twist into rope. The nearest trees stand in the little wood north-east of the bay.');
+      list.push('You have an axe. Press B to peg out a house on level ground. Most trees give logs, and vines with yellow flowers twist into rope. The nearest trees stand in the little wood north-east of the bay.');
     } else {
       const none = this.offers.filter((k) => k !== 'house' && !floats(k) && this.many(k) === 0).map((k) => `a ${PLANS[k].name}`);
       list.push(`Your house stands, and the bed in it has room for two, to sleep through a night or a storm.${none.length ? ` Press B to peg out ${none.length > 1 ? `${none.slice(0, -1).join(', ')} or ${none.at(-1)}` : none[0]}.` : ''}`);
     }
     if (!h && this.homes.length && !this.afloat('skiff') && !this.afloat('cutter')) list.push('A boat can be built too. Stand on a beach and look for a level spot. Press B to peg out a rowing boat or a cutter.');
-    if (!this.angling.rods) list.push(`Two logs and a rope make a pair of fishing rods at any rope post.`);
+    if (!(['coconut', 'banana', 'mango'] as const).some((f) => this.told.has(f))) list.push('Coconut palms lean over the beaches. Bamboo, bananas and mangoes stand a short walk east of Landing Bay.');
+    if (!this.angling.rods) list.push(`Two logs or canes and a rope make a pair of fishing rods at any rope post.`);
     const { grove } = this;
     const young = grove.trees.filter((t) => t.grown < 1);
     if (grove.count) list.push(`You carry ${grove.count === 1 ? 'a seedling' : `${grove.count} seedlings`}. Press T on open ground to plant ${grove.count === 1 ? 'it' : 'them'}.`);
@@ -656,8 +729,8 @@ export class Homestead {
 
   /** The stores in a few words, or nothing. */
   get tally(): string {
-    const { wood, vine, rope } = this.stores;
-    const list = ([['Wood', wood], ['Vine', vine], ['Rope', rope], ['Seedlings', this.grove.count]] as const).filter(([, n]) => n > 0).map(([name, n]) => `${name} ${n}`).join('   ');
+    const { wood, vine, rope, cane } = this.stores;
+    const list = ([['Wood', wood], ['Bamboo', cane], ['Vine', vine], ['Rope', rope], ['Seedlings', this.grove.count]] as const).filter(([, n]) => n > 0).map(([name, n]) => `${name} ${n}`).join('   ');
     // What you gathered last is what you want to see.
     return this.farm.quiet < this.quiet ? this.farm.tally : list;
   }

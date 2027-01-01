@@ -7,7 +7,7 @@ import { VINES_A_ROPE, type Homestead } from './homestead.ts';
 import { insideMill } from './mill.ts';
 import { Player, type Footing } from './player.ts';
 import type { Deed, Told } from './story.ts';
-import { BEAT, TREE_KINDS, type Pile, type Tree } from './woods.ts';
+import { BEAT, TREE_KINDS, TREES, type Pile, type Tree } from './woods.ts';
 import { nextSpot, type Spot } from './ways.ts';
 
 /** The two who live on Skerrow. Change a name here and it changes everywhere. */
@@ -313,9 +313,9 @@ export class Crew {
   /** What the rest of a house still takes, less what there is. */
   private wants(h: HomeState): { wood: number; rope: number } {
     const { stores, woods } = this.stead;
-    const all = plan(h).pieces.slice(h.built).reduce((s, p) => ({ wood: s.wood + p.wood, rope: s.rope + p.rope }), { wood: 0, rope: 0 });
-    const lying = woods.piles.reduce((s, p) => s + (Math.hypot(p.x - h.x, p.z - h.z) < FIND ? p.logs : 0), 0) + woods.falling.length * 4;
-    return { wood: all.wood - stores.wood - this.mate.logs - lying, rope: all.rope - stores.rope };
+    const all = plan(h).pieces.slice(h.built).reduce((s, p) => ({ wood: s.wood + p.wood, rope: s.rope + p.rope, light: s.light + (p.light ? p.wood : 0) }), { wood: 0, rope: 0, light: 0 });
+    const lying = woods.piles.reduce((s, p) => s + (!p.of && Math.hypot(p.x - h.x, p.z - h.z) < FIND ? p.logs : 0), 0) + woods.falling.length * 4;
+    return { wood: all.wood - Math.min(stores.cane, all.light) - stores.wood - this.mate.logs - lying, rope: all.rope - stores.rope };
   }
 
   private plan(): Job | null {
@@ -366,12 +366,17 @@ export class Crew {
       const t = tree((q) => woods.hangs(q));
       return t && { kind: 'vine', tree: t };
     };
+    const plain = (q: Tree): boolean => woods.stands(q) && !TREES[q.kind].late;
     const timber = (): Job | null => {
       const pile = woods.piles.filter((p) => Math.hypot(p.x - h.x, p.z - h.z) < FAR_FIND && !this.wet(p.x, p.z) && (this.shunned.get(p) ?? 0) < this.clock)
         .sort((a, b) => Math.hypot(a.x - mate.body.x, a.z - mate.body.z) - Math.hypot(b.x - mate.body.x, b.z - mate.body.z))[0];
       if (pile) return { kind: 'haul', pile };
       if (wants.wood <= 0) return null;
-      const t = tree((q) => woods.stands(q) && !woods.hangs(q)) ?? tree((q) => woods.stands(q));
+      // Fruit trees are left standing, and bamboo is cut where it will do.
+      const cane = next.light && stores.wood + stores.cane < next.wood ? tree((q) => q.kind === 'bamboo' && woods.stands(q), FIND - 1) : null;
+      const wood = tree((q) => plain(q) && !woods.hangs(q)) ?? tree(plain);
+      const far = (q: Tree): number => Math.hypot(q.x - mate.body.x, q.z - mate.body.z);
+      const t = cane && (!wood || far(cane) < far(wood)) ? cane : wood;
       return t && { kind: 'fell', tree: t };
     };
     const short = stores.rope < next.rope && wants.rope > 0;
@@ -415,7 +420,7 @@ export class Crew {
     // She comes in to sit with you, unless she was asked to stay.
     if (order === 'along' && this.home()) return null;
     const at = order === 'along' ? you.body : mate.body;
-    const all = [...this.stead.farm.tasks(at, you.body), ...this.stead.thirsty(at, you.body)];
+    const all = [...this.stead.farm.tasks(at, you.body), ...this.stead.thirsty(at, you.body), ...(order === 'along' ? this.stead.ripe(you.body) : [])];
     const task = all.find((t) => (this.put.get(t.id) ?? 0) < this.clock && Math.hypot(t.x - at.x, t.z - at.z) < 45);
     return task ? { kind: 'tend', task } : null;
   }
@@ -437,7 +442,7 @@ export class Crew {
     if (job.kind === 'tend') return false;
     if (job.kind === 'plant') {
       const { planting: p, grove, plot, all } = this.stead;
-      return !p || this.order !== 'along' || grove.count < 2 || Math.hypot(p.x - job.x, p.z - job.z) < 2 || grove.refuses(job.x, job.z, plot!, all) !== null;
+      return !p || this.order !== 'along' || grove.count < 2 || Math.hypot(p.x - job.x, p.z - job.z) < 2 || grove.refuses(job.x, job.z, plot!, all, p.kind) !== null;
     }
     if (job.kind === 'fish') return !this.waters || this.order !== 'along' || !!this.site?.built || Math.hypot(job.x - this.you.body.x, job.z - this.you.body.z) > 8;
     if (!this.stead.all.includes(job.home)) return true;
@@ -785,7 +790,9 @@ export class Crew {
       if (!this.go(`logs ${job.pile.x}`, job.pile.x, job.pile.z, 1.15, dt, true)) return;
       this.face(job.pile.x, job.pile.z, dt);
       if (!start('lift', 1.2)) return;
-      mate.logs = woods.take(job.pile);
+      // Canes and fibre go under the arm, and only logs are a load.
+      if (job.pile.of) stead.lift(job.pile);
+      else mate.logs = woods.take(job.pile);
       this.say('haul');
       return this.forget();
     }
@@ -813,7 +820,7 @@ export class Crew {
       if (!start('sow', 1.6)) return;
       const { grove, planting } = stead;
       // The kind you hold, if that leaves you one.
-      const kind = [planting!.kind, ...TREE_KINDS].find((k) => grove.seedlings[k] > (k === planting!.kind ? 1 : 0));
+      const kind = [planting!.kind, ...TREE_KINDS].find((k) => grove.seedlings[k] > (k === planting!.kind ? 1 : 0) && !grove.refuses(job.x, job.z, stead.plot!, stead.all, k));
       if (kind) stead.plant(kind, job.x, job.z);
       this.say('plant');
       return this.forget();

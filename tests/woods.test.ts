@@ -112,7 +112,7 @@ test('two lengths of vine make a rope, and holding on makes as many as there is 
     if (!deed!.hold) break;
     work(home, deed!, 0.05);
   }
-  assert.deepEqual(home.stores, { wood: 0, vine: 5 % VINES_A_ROPE, rope: 2 });
+  assert.deepEqual(home.stores, { wood: 0, vine: 5 % VINES_A_ROPE, rope: 2, cane: 0 });
 });
 
 test('trees and vines grow back when nobody is near, and not where something stands', () => {
@@ -144,17 +144,18 @@ test('the woods are as you left them after a save, also in the middle of a fall'
   const again = start(readSave(text)!.homestead);
   assert.ok(!again.home.woods.stands(tree));
   assert.equal(again.home.woods.piles.length, 1);
-  assert.deepEqual(again.home.stores, { wood: 3, vine: 2, rope: 1 });
+  assert.deepEqual(again.home.stores, { wood: 3, vine: 2, rope: 1, cane: 0 });
   assert.ok(again.home.axe);
   assert.deepEqual(again.solids.push(tree.x + 0.1, tree.z, tree.y + 0.12, 0.3), [tree.x + 0.1, tree.z]);
 });
 
 test('older saves and rubbish give an untouched wood', () => {
-  assert.deepEqual(readSave('{"version":1}')!.homestead, newHomestead());
+  const { gone: _, ...woods } = newHomestead().woods;
+  assert.deepEqual(readSave('{"version":1}')!.homestead, { ...newHomestead(), woods });
   const odd = readSave(JSON.stringify({ version: 1, homestead: {
     axe: 'yes', stores: { wood: -4, vine: 1e99, rope: 'x' }, woods: { felled: [[1, null], 'a', [2.5, 3]], bare: 7, piles: [{ x: 'a' }, null, { x: 1, z: 1, logs: 4 }] },
   } }))!.homestead;
-  assert.deepEqual(odd.stores, { wood: 0, vine: 0, rope: 0 });
+  assert.deepEqual(odd.stores, { wood: 0, vine: 0, rope: 0, cane: 0 });
   assert.deepEqual(odd.woods, { felled: [], bare: [], piles: [{ x: 1, z: 1, turn: 0, logs: 4 }] });
   assert.ok(new Woods(plants, new Solids(plants.solids), { felled: [[123456789, 1]], bare: [[-1, 1]], piles: [] }).felled.size === 0);
 });

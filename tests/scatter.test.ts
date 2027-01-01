@@ -16,7 +16,7 @@ test('the island is planted, richly but not absurdly, and quickly', (t) => {
   const counts = Object.fromEntries(SPECIES.map((s) => [s, all.plants[s].length / STRIDE]));
   const rocks = all.rocks.reduce((n, r) => n + r.length / STRIDE, 0);
   t.diagnostic(`${JSON.stringify(counts)} rocks ${rocks}, ${took.toFixed(0)} ms`);
-  for (const s of SPECIES) assert.ok(counts[s]! > 100, `${s}: ${counts[s]}`);
+  for (const s of SPECIES) assert.ok(counts[s]! > (s === 'banana' ? 50 : 90), `${s}: ${counts[s]}`);
   const trees = counts.pine! + counts.oak! + counts.birch!;
   assert.ok(trees > 4000 && trees < 16000, `${trees} trees`);
   assert.ok(rocks > 1500 && rocks < 9000, `${rocks} rocks`);

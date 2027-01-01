@@ -7,7 +7,7 @@ import { SPINDLE } from './mill.ts';
 import type { Deed } from './story.ts';
 
 /** Things to eat, and to cook with. */
-export const FOODS = ['carrot', 'cabbage', 'strawberry', 'sunflower', 'wheat', 'potato', 'pumpkin', 'egg', 'milk', 'flour', 'fish'] as const;
+export const FOODS = ['carrot', 'cabbage', 'strawberry', 'sunflower', 'wheat', 'potato', 'pumpkin', 'egg', 'milk', 'flour', 'fish', 'coconut', 'banana', 'mango'] as const;
 export type Food = (typeof FOODS)[number];
 export type Larder = Record<Food, number>;
 /** One of it, and many. */
@@ -15,9 +15,10 @@ export const FOOD_NAMES: Record<Food, readonly [string, string]> = {
   carrot: ['carrot', 'carrots'], cabbage: ['cabbage', 'cabbages'], strawberry: ['strawberry', 'strawberries'], sunflower: ['sunflower', 'sunflowers'],
   wheat: ['sheaf of wheat', 'sheaves of wheat'], potato: ['potato', 'potatoes'], pumpkin: ['pumpkin', 'pumpkins'],
   egg: ['egg', 'eggs'], milk: ['jug of milk', 'jugs of milk'], flour: ['bag of flour', 'bags of flour'], fish: ['helping of fish', 'helpings of fish'],
+  coconut: ['coconut', 'coconuts'], banana: ['banana', 'bananas'], mango: ['mango', 'mangoes'],
 };
 const SHORT: Record<Food, string> = {
-  carrot: 'Carrots', cabbage: 'Cabbages', strawberry: 'Strawberries', sunflower: 'Sunflowers', wheat: 'Wheat', potato: 'Potatoes', pumpkin: 'Pumpkins', egg: 'Eggs', milk: 'Milk', flour: 'Flour', fish: 'Fish',
+  carrot: 'Carrots', cabbage: 'Cabbages', strawberry: 'Strawberries', sunflower: 'Sunflowers', wheat: 'Wheat', potato: 'Potatoes', pumpkin: 'Pumpkins', egg: 'Eggs', milk: 'Milk', flour: 'Flour', fish: 'Fish', coconut: 'Coconuts', banana: 'Bananas', mango: 'Mangoes',
 };
 export const emptyLarder = (): Larder => Object.fromEntries(FOODS.map((f) => [f, 0])) as Larder;
 
@@ -80,9 +81,16 @@ export const DISHES: readonly Dish[] = [
   { id: 'chowder', name: 'chowder', takes: { fish: 2, potato: 2, milk: 1 }, says: 'Chowder. You could sail a small boat across it.' },
   { id: 'fishpie', name: 'a fish pie', takes: { fish: 3, flour: 1, egg: 1 }, says: 'Fish pie. The cat has suddenly remembered that you are friends.' },
   { id: 'cream', name: 'strawberries and cream', takes: { strawberry: 4, milk: 1 }, says: 'Strawberries and cream, and nobody speaks until the bowls are empty.' },
+  { id: 'baked', name: 'baked bananas', takes: { banana: 3 }, says: 'Bananas baked in their skins, soft as honey.' },
+  { id: 'salad', name: 'a fruit bowl', takes: { mango: 2, banana: 1, coconut: 1 }, says: 'Mango, banana and coconut in half a shell. It tastes of a much warmer island.' },
+  { id: 'curry', name: 'coconut fish curry', takes: { fish: 2, coconut: 1 }, says: 'Fish simmered in coconut milk. You scrape the pot, and then each other’s bowls.' },
+  { id: 'bananabread', name: 'banana bread', takes: { banana: 2, flour: 1, egg: 1 }, says: 'Banana bread. It is gone before it is cold.' },
+  { id: 'chutney', name: 'potatoes with mango chutney', takes: { potato: 2, mango: 1 }, says: 'Hot potatoes, sharp and sweet with mango.' },
 ];
 /** Hours that a good meal keeps you quick on your feet. */
 export const FED = 9;
+/** And a piece of fresh fruit. */
+const SNACK = 3;
 
 export interface FarmState {
   larder: Larder;
@@ -247,6 +255,11 @@ export class Farm {
     this.last = [f, ...(this.quiet < 14 ? this.last.filter((q) => q !== f) : [])].slice(0, 5);
     this.larder[f] = Math.min(999, this.larder[f] + n);
     this.quiet = 0;
+  }
+
+  /** Something fresh, eaten standing up. */
+  snack(): void {
+    this.fed = Math.max(this.fed, this.hours + SNACK);
   }
 
   /** You have slept here. A cat notices such things, and she likes the first house best. */

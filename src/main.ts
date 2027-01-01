@@ -196,10 +196,11 @@ async function main(): Promise<void> {
       ...(story.bag.includes('windlass') ? ['an iron windlass'] : []),
       ...(story.bag.includes('panel') ? ['a glass lens panel'] : []),
     ];
-    const { wood, vine, rope } = game.homestead.stores;
+    const { wood, vine, rope, cane } = game.homestead.stores;
     if (game.homestead.axe) load.push('an axe');
     if (wood) load.push(`${wood} log${wood > 1 ? 's' : ''}`);
     if (vine) load.push(vine > 1 ? `${vine} lengths of vine` : 'a length of vine');
+    if (cane) load.push(`${cane} bamboo cane${cane > 1 ? 's' : ''}`);
     if (rope) load.push(`${rope} rope${rope > 1 ? 's' : ''}`);
     const shelf = game.homestead.farm.shelf;
     $('larder').textContent = shelf ? `In the larder: ${shelf}.` : '';

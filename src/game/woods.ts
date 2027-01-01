@@ -3,22 +3,56 @@ import { hash2 } from '../core/noise.ts';
 import { HALF } from '../world/layout.ts';
 import { SPACING, STRIDE, type Scatter, type Solids } from '../world/scatter.ts';
 
-export type TreeKind = 'pine' | 'oak' | 'birch';
-export const TREE_KINDS = ['pine', 'oak', 'birch'] as const;
+export const TREE_KINDS = ['pine', 'oak', 'birch', 'palm', 'bamboo', 'banana', 'mango'] as const;
+export type TreeKind = (typeof TREE_KINDS)[number];
+/** What bears fruit, which hangs there again some island hours after it is picked. */
+export type Fruit = 'coconut' | 'banana' | 'mango';
+/** What comes out of a felled tree. Bamboo gives canes, and the stem of a banana plant is all fibre. */
+export type Yield = 'wood' | 'cane' | 'vine';
+
+export interface TreeRule {
+  /** As in "a coconut palm". */
+  name: string;
+  /** Island hours from seedling to full size while it is watered, and until a wild one that was cut stands again. */
+  hours: number;
+  back: number;
+  /** Nobody may be this near when it does. */
+  shy: number;
+  gives: Yield;
+  fruit?: { what: Fruit; n: number; hours: number };
+  /** It goes down at the first strokes, without a fall. */
+  light?: boolean;
+  /** Came to the island later than the saves of some players. */
+  late?: boolean;
+}
+export const TREES: Record<TreeKind, TreeRule> = {
+  pine: { name: 'pine', hours: 36, back: 48, shy: 90, gives: 'wood' },
+  oak: { name: 'oak', hours: 36, back: 48, shy: 90, gives: 'wood' },
+  birch: { name: 'birch', hours: 36, back: 48, shy: 90, gives: 'wood' },
+  palm: { name: 'coconut palm', hours: 36, back: 48, shy: 90, gives: 'wood', fruit: { what: 'coconut', n: 3, hours: 20 }, late: true },
+  bamboo: { name: 'bamboo', hours: 16, back: 14, shy: 25, gives: 'cane', light: true, late: true },
+  banana: { name: 'banana plant', hours: 18, back: 24, shy: 40, gives: 'vine', fruit: { what: 'banana', n: 5, hours: 18 }, late: true },
+  mango: { name: 'mango tree', hours: 44, back: 60, shy: 90, gives: 'wood', fruit: { what: 'mango', n: 5, hours: 24 }, late: true },
+};
+/** As in "2 mango seedlings". */
+export const seedlingOf = (kind: TreeKind): string => TREES[kind].name.replace(/ (plant|tree)$/, '');
+/** "an oak", "a mango tree", and plain "bamboo". */
+export const aTree = (kind: TreeKind): string => (kind === 'bamboo' ? 'bamboo' : `${kind === 'oak' ? 'an' : 'a'} ${TREES[kind].name}`);
 
 /** How many strokes each kind takes, and the logs it gives. */
 export const TIMBER: Record<TreeKind, { strokes: number; logs: number }> = {
   pine: { strokes: 5, logs: 4 }, oak: { strokes: 6, logs: 5 }, birch: { strokes: 4, logs: 3 },
+  palm: { strokes: 5, logs: 3 }, bamboo: { strokes: 2, logs: 5 }, banana: { strokes: 2, logs: 3 }, mango: { strokes: 7, logs: 6 },
 };
 /** Seconds from one stroke of the axe to the next. */
 export const BEAT = 0.62;
 /** Seconds a tree takes to come down, and how long it lies there before it is cut up. */
 export const FALL = 1.9;
 const LIE = 1.1;
-/** Island hours until a felled tree stands again, and until a vine has grown back. */
-export const REGROW = 48;
+/** Island hours until most felled trees stand again, and until a vine has grown back. */
+export const REGROW = TREES.oak.back;
 export const VINE_REGROW = 30;
-/** Nothing grows back while somebody is this near, unless they are asleep. */
+/** No vine grows back while somebody is this near, unless they are asleep. */
 const SHY = 90;
 export const VINES = 3;
 
@@ -46,6 +80,8 @@ export interface Pile {
   logs: number;
   /** Seedlings of this kind stood at the foot of the tree. */
   shoots?: TreeKind;
+  /** What lies here, if it is not wood. */
+  of?: Exclude<Yield, 'wood'>;
 }
 
 /** What the woods remember: when each tree was felled and each vine cut. */
@@ -53,9 +89,11 @@ export interface WoodsState {
   felled: [number, number][];
   bare: [number, number][];
   piles: Pile[];
+  /** Late trees that never came up, because somebody had already built or planted there. Older saves do not say. */
+  gone?: number[];
 }
 
-export const newWoods = (): WoodsState => ({ felled: [], bare: [], piles: [] });
+export const newWoods = (): WoodsState => ({ felled: [], bare: [], piles: [], gone: [] });
 
 export interface Falling {
   tree: Tree;
@@ -68,6 +106,8 @@ export interface Falling {
 export type Noise = 'chop' | 'creak' | 'crash' | 'rip' | 'twist' | 'knock';
 export interface Heard { noise: Noise; x: number; z: number }
 
+/** Late trees have numbers of their own, above those of the first ones. */
+const LATE = 1_000_000;
 export const treeId = (x: number, z: number): number =>
   Math.floor((z + HALF) / SPACING) * 1000 + Math.floor((x + HALF) / SPACING);
 
@@ -78,6 +118,8 @@ export class Woods {
   readonly felled: Map<number, number>;
   readonly bare: Map<number, number>;
   readonly piles: Pile[];
+  /** Trees that never came up. */
+  readonly gone: Tree[] = [];
   /** Seconds of chopping each wounded tree has had. */
   readonly wear = new Map<number, number>();
   readonly falling: Falling[] = [];
@@ -103,10 +145,10 @@ export class Woods {
       const list = plants.plants[kind];
       for (let i = 0; i < list.length; i += STRIDE) {
         const [x, y, z, size] = [list[i]!, list[i + 1]!, list[i + 2]!, list[i + 3]!];
-        const id = treeId(x, z);
+        const id = treeId(x, z) + (TREES[kind].late ? LATE : 0);
         const tree: Tree = {
           id, kind, x, y, z, size, solid: at.get(`${x},${z}`) ?? -1,
-          vine: kind !== 'birch' && hash2(id % 1000, Math.floor(id / 1000), 5077) < (kind === 'oak' ? 0.6 : 0.36),
+          vine: (kind === 'oak' || kind === 'pine') && hash2(id % 1000, Math.floor(id / 1000), 5077) < (kind === 'oak' ? 0.6 : 0.36),
         };
         this.join(tree);
       }
@@ -116,15 +158,28 @@ export class Woods {
     for (let i = 0; i < plants.solids.length; i += 4) if (!timber.has(i / 4)) rest.push(plants.solids[i]!, plants.solids[i + 1]!, plants.solids[i + 2]!);
     this.rocks = new Float32Array(rest);
     this.felled = new Map(state.felled.filter(([id]) => this.trees.has(id)));
-    this.bare = new Map(state.bare.filter(([id]) => this.trees.get(id)?.vine));
+    this.bare = new Map(state.bare.filter(([id]) => {
+      const t = this.trees.get(id);
+      return t && (t.vine || TREES[t.kind].fruit);
+    }));
     this.piles = state.piles.map((p) => ({ ...p }));
     for (const id of this.felled.keys()) this.stump(this.trees.get(id)!);
+    for (const id of state.gone ?? []) this.vanish(this.trees.get(id));
+  }
+
+  /** A late tree makes way for what was there before it. */
+  vanish(tree: Tree | undefined): void {
+    if (!tree || !TREES[tree.kind].late || tree.planted) return;
+    this.forget(tree);
+    if (tree.solid >= 0) this.solids.cut(tree.solid, -Infinity);
+    this.gone.push(tree);
+    this.changes++;
   }
 
   get state(): WoodsState {
     // A tree that is just coming down counts as down, with its logs beside it.
     const down = this.falling.map((f) => this.pileOf(f));
-    return { felled: [...this.felled].filter(([id]) => !this.trees.get(id)!.planted), bare: [...this.bare], piles: [...this.piles, ...down].map((p) => ({ ...p })) };
+    return { felled: [...this.felled].filter(([id]) => !this.trees.get(id)!.planted), bare: [...this.bare].filter(([id]) => this.trees.has(id) && !this.trees.get(id)!.planted), gone: this.gone.map((t) => t.id), piles: [...this.piles, ...down].map((p) => ({ ...p })) };
   }
 
   /** One more tree that can be cut. */
@@ -139,6 +194,7 @@ export class Woods {
   private forget(tree: Tree): void {
     this.trees.delete(tree.id);
     this.felled.delete(tree.id);
+    this.bare.delete(tree.id);
     const cell = this.cells.get(this.cell(tree.x, tree.z))!;
     cell.splice(cell.indexOf(tree), 1);
   }
@@ -169,8 +225,24 @@ export class Woods {
     return tree.vine && !this.felled.has(tree.id) && !this.bare.has(tree.id);
   }
 
+  /** Fruit that can be picked here now, or nothing. */
+  fruit(tree: Tree): { what: Fruit; n: number } | null {
+    const { fruit } = TREES[tree.kind];
+    return fruit && !this.felled.has(tree.id) && !this.bare.has(tree.id) ? fruit : null;
+  }
+
+  /** Takes the fruit, and says how many. */
+  pick(tree: Tree, hours: number): number {
+    const f = this.fruit(tree);
+    if (!f) return 0;
+    this.bare.set(tree.id, hours);
+    this.sound('rip', tree.x, tree.z);
+    this.changes++;
+    return f.n;
+  }
+
   private stump(tree: Tree): void {
-    if (tree.solid >= 0) this.solids.cut(tree.solid, tree.y + 0.5);
+    if (tree.solid >= 0) this.solids.cut(tree.solid, TREES[tree.kind].light ? -Infinity : tree.y + 0.5);
   }
 
   /** Takes away the stumps that a house stands on. */
@@ -198,6 +270,13 @@ export class Woods {
     this.felled.set(tree.id, hours);
     this.stump(tree);
     const angle = Math.atan2(tree.z - from.z, tree.x - from.x);
+    if (TREES[tree.kind].light) {
+      this.piles.push(this.pileOf({ tree, angle: angle + Math.PI, t: 0, rest: 0 }));
+      this.sound('crash', tree.x, tree.z);
+      if (tree.planted) this.cut(tree);
+      this.changes++;
+      return true;
+    }
     // Uphill it meets the ground sooner.
     const rise = this.ground(tree.x + Math.cos(angle) * 7, tree.z + Math.sin(angle) * 7) - this.ground(tree.x, tree.z);
     this.falling.push({ tree, angle, t: 0, rest: Math.min(1.5, 1.5 - Math.atan2(rise, 7)) });
@@ -220,9 +299,17 @@ export class Woods {
     return VINES;
   }
 
+  /** Called when planted bamboo is cut, which comes up again from its roots. */
+  cut: (tree: Tree) => void = (tree) => this.forget(tree);
+  /** Takes a tree out of the list, for whoever planted it. */
+  leave(tree: Tree): void {
+    this.forget(tree);
+  }
+
   private pileOf({ tree, angle }: Falling): Pile {
-    const out = 2.6;
-    return { x: tree.x + Math.cos(angle) * out, z: tree.z + Math.sin(angle) * out, turn: -angle, logs: TIMBER[tree.kind].logs, shoots: tree.kind };
+    const { gives, light } = TREES[tree.kind];
+    const out = light ? 1.25 : 2.6;
+    return { x: tree.x + Math.cos(angle) * out, z: tree.z + Math.sin(angle) * out, turn: -angle, logs: TIMBER[tree.kind].logs, shoots: tree.kind, ...(gives !== 'wood' && { of: gives }) };
   }
 
   /** Called when seedlings are picked up with the logs. */
@@ -267,19 +354,22 @@ export class Woods {
     this.sinceGrown += dt;
     if (this.sinceGrown < 3 && !slept) return;
     this.sinceGrown = 0;
-    const free = (id: number): boolean => {
+    const free = (id: number, shy: number): boolean => {
       const t = this.trees.get(id)!;
-      return slept || who.every((w) => Math.hypot(w.x - t.x, w.z - t.z) > SHY);
+      return slept || who.every((w) => Math.hypot(w.x - t.x, w.z - t.z) > shy);
     };
     for (const [id, when] of this.felled) {
       const tree = this.trees.get(id)!;
-      if (hours - when < REGROW || !free(id) || this.taken(tree.x, tree.z)) continue;
+      const { back, shy } = TREES[tree.kind];
+      if (hours - when < back || !free(id, shy) || this.taken(tree.x, tree.z)) continue;
       this.felled.delete(id);
       this.solids.cut(tree.solid, tree.y + 6);
       this.changes++;
     }
     for (const [id, when] of this.bare) {
-      if (hours - when < VINE_REGROW || !free(id)) continue;
+      const { fruit } = TREES[this.trees.get(id)!.kind];
+      // Fruit ripens while you look on; a vine does not climb under your eyes.
+      if (hours - when < (fruit?.hours ?? VINE_REGROW) || (!fruit && !free(id, SHY))) continue;
       this.bare.delete(id);
       this.changes++;
     }
