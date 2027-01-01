@@ -372,10 +372,10 @@ export class HomeModel {
       else v.set(1e6, 1e6, 1, 0);
     };
     const floors = near.filter((h) => h.built > 0);
-    const lots = stead.homes.filter((h) => h.built > 0).map((h) => `${h.x},${h.z}`).join(' ');
+    const lots = stead.all.filter((h) => h.built > 0).map((h) => `${h.x},${h.z}`).join(' ');
     if (lots !== this.cleared) {
       this.cleared = lots;
-      engine.forest.clear((x, z) => stead.homes.some((h) => h.built > 0 && within(h, x, z, 0.5)));
+      engine.forest.clear((x, z) => stead.all.some((h) => h.built > 0 && within(h, x, z, 0.5)));
     }
     G.uHomes.value.forEach((v, i) => four(v, floors[i]));
     four(G.uRoof.value, near.find((h) => h.built >= HAS.roof));

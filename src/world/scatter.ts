@@ -124,7 +124,7 @@ function warm(ground: Ground, plants: Record<Species, number[]>, rocks: readonly
 export const DEEP = 5;
 /** Ground where no forest closes in: to build on, to graze, and to see what matters. */
 const GLADES: readonly (readonly [number, number, number])[] = [
-  [58, 642, 60], [MILL.x, MILL.z, 72], [520, 466, 58], [LIGHT.x, LIGHT.z, 60], [STONES.x, STONES.z, 40], [-6, -356, 46],
+  [58, 642, 60], [MILL.x, MILL.z, 72], [520, 466, 58], [LIGHT.x, LIGHT.z, 60], [STONES.x, STONES.z, 40], [-6, -356, 46], [MERROW.x, MERROW.z, 90],
   ...PASTURES.map((p) => [p.x, p.z, 40] as const), [-122, 498, 14], [184, -180, 20], [-250, 470, 34], [330, 420, 42], [60, 150, 38], [330, -20, 30],
 ];
 /** How close together each kind stands, and how thick its trunk is. */
@@ -159,7 +159,7 @@ function deep(ground: Ground, plants: Record<Species, number[]>, rocks: readonly
       const y = ground.height(x, z);
       if (y < 3.4 || y > 240) continue;
       const wants = shelter(ground, x, z, y);
-      if (h(3) > wants * 0.86 || h(10) > share) continue;
+      if (h(3) > wants * 0.86) continue;
       if (ground.slope(x, z, 2) > 0.72) continue;
       const brook = toStream(ground, x, z);
       const water = Math.min(nearRiver(x, z) - 9.5, brook - 1.6);
@@ -182,10 +182,12 @@ function deep(ground: Ground, plants: Record<Species, number[]>, rocks: readonly
       const kind = (weights.find(([, w]) => (pick -= w) <= 0) ?? weights[0]!)[0];
       const { room, trunk } = GROWS[kind];
       if ((kind !== 'banana' && kind !== 'treefern' && inTheWay(x, z)) || kept(ground, x, z, 2.1) || !free(x, z, room)) continue;
+      // A tree that is left out still keeps its place, so that a thinner forest has no tree of its own.
+      take(x, z, 0);
+      if (h(10) > share) continue;
       const size = 0.78 + 0.4 * h(5);
       plants[kind].push(x, y - 0.1, z, size, h(6) * Math.PI * 2, h(7), (h(8) - 0.5) * 0.07, (h(9) - 0.5) * 0.07);
       solids.push(x, z, trunk * size, y + 6);
-      take(x, z, 0);
     }
   }
 }

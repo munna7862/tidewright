@@ -130,6 +130,7 @@ export class Woods {
   readonly gone: Tree[] = [];
   /** The same, for trees that this picture quality leaves out. */
   private readonly lost: number[] = [];
+  private readonly away: Pick<WoodsState, 'felled' | 'bare'>;
   deep: number;
   /** Seconds of chopping each wounded tree has had. */
   readonly wear = new Map<number, number>();
@@ -169,6 +170,7 @@ export class Woods {
     const rest: number[] = [];
     for (let i = 0; i < plants.solids.length; i += 4) if (!timber.has(i / 4)) rest.push(plants.solids[i]!, plants.solids[i + 1]!, plants.solids[i + 2]!);
     this.rocks = new Float32Array(rest);
+    this.away = { felled: state.felled.filter(([id]) => isDeep({ id }) && !this.trees.has(id)), bare: state.bare.filter(([id]) => isDeep({ id }) && !this.trees.has(id)) };
     this.felled = new Map(state.felled.filter(([id]) => this.trees.has(id)));
     this.bare = new Map(state.bare.filter(([id]) => {
       const t = this.trees.get(id);
@@ -196,7 +198,7 @@ export class Woods {
   get state(): WoodsState {
     // A tree that is just coming down counts as down, with its logs beside it.
     const down = this.falling.map((f) => this.pileOf(f));
-    return { felled: [...this.felled].filter(([id]) => !this.trees.get(id)!.planted), bare: [...this.bare].filter(([id]) => this.trees.has(id) && !this.trees.get(id)!.planted), gone: [...this.lost, ...this.gone.map((t) => t.id)], deep: this.deep, piles: [...this.piles, ...down].map((p) => ({ ...p })) };
+    return { felled: [...[...this.felled].filter(([id]) => !this.trees.get(id)!.planted), ...this.away.felled], bare: [...[...this.bare].filter(([id]) => this.trees.has(id) && !this.trees.get(id)!.planted), ...this.away.bare], gone: [...this.lost, ...this.gone.map((t) => t.id)], deep: this.deep, piles: [...this.piles, ...down].map((p) => ({ ...p })) };
   }
 
   /** One more tree that can be cut. */

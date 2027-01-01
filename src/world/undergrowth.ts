@@ -3,7 +3,7 @@ import { hash2, noise2 } from '../core/noise.ts';
 import { HALF, LOCK, QUAY, TARN } from './layout.ts';
 import { shelter, STRIDE, type Scatter } from './scatter.ts';
 import type { Ground } from './terrain.ts';
-import { toStream } from './waterways.ts';
+import { freshWaterAt, toStream } from './waterways.ts';
 
 /** Low plants that fill the forest floor and the banks. Nobody bumps into them. */
 export const UNDER = ['fern', 'taro', 'hibiscus', 'reed'] as const;
@@ -37,9 +37,10 @@ export function undergrowth(ground: Ground, trees: Scatter, share = 1): Record<U
       const moist = ground.mask(x, z, 1);
       // Only the banks reach past this, so most of the island needs no measuring.
       const bank = moist > 0.55 ? wet(x, z) : 99;
-      if (bank < 0 || (Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius + 24 && y < TARN.level + 0.15)) continue;
+      if (bank < 0 || (Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius + 40 && y < TARN.level + 0.15)) continue;
       const dark = clamp((shade.get(square(x, z)) ?? 0) / 2);
       const wants = Math.max(dark * 0.75, shelter(ground, x, z, y)) * (0.5 + 0.5 * dark);
+      if (bank < 9 && freshWaterAt(ground, x, z, 0) > y + 0.05) continue;
       const edge = smoothstep(7, 1, bank);
       const chance = 0.85 * wants + 0.5 * edge;
       if (h(3) > chance || ground.slope(x, z, 1.5) > 0.85) continue;

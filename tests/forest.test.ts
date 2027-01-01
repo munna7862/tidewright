@@ -28,6 +28,8 @@ test('the forest is deep, and leaves the first trees where they stood', () => {
 test('a slower picture has fewer trees, all of them in the same places', () => {
   const extra = (s: typeof full): number => count(s) - SPECIES.reduce((n, k) => n + s.first[k], 0);
   assert.ok(extra(thin) < extra(full) * 0.6, `${extra(thin)} of ${extra(full)}`);
+  const spots = new Set(SPECIES.flatMap((k) => Array.from({ length: full.plants[k].length / STRIDE }, (_, i) => `${k} ${full.plants[k][i * STRIDE]},${full.plants[k][i * STRIDE + 2]}`)));
+  for (const k of SPECIES) for (let i = 0; i < thin.plants[k].length; i += STRIDE) assert.ok(spots.has(`${k} ${thin.plants[k][i]},${thin.plants[k][i + 2]}`), `a ${k} that only a slow picture has`);
   const low = Object.values(undergrowth(ground, thin, 0.4)).reduce((n, l) => n + l.length, 0);
   const all = Object.values(undergrowth(ground, full)).reduce((n, l) => n + l.length, 0);
   assert.ok(low < all * 0.5);
@@ -81,8 +83,13 @@ test('what was built before the forest came keeps its clearing, and the forest d
 
 test('going to a slower picture and back loses nothing that was built', () => {
   const at = (plants: typeof full, share: number, state: unknown): Homestead => new Homestead(plants, new Solids(plants.solids), readSave(JSON.stringify({ version: 1, homestead: state }))!.homestead, share);
+  const fell = at(full, 1, newHomestead());
   const slow = at(thin, 0.4, { ...newHomestead(), axe: true, woods: { ...newHomestead().woods, deep: 1 } });
   assert.equal(slow.woods.state.deep, 0.4);
+  const gone = [...fell.woods.trees.values()].filter(isDeep).slice(0, 300);
+  for (const t of gone) fell.woods.felled.set(t.id, 9);
+  const back = at(full, 1, at(thin, 0.4, fell.state).state);
+  assert.equal(back.woods.felled.size, 300, 'felled trees stood up again');
   const fast = at(full, 1, { ...slow.state, homes: older.homes });
   assert.ok(![...fast.woods.trees.values()].some((t) => isDeep(t) && within(fast.homes[0]!, t.x, t.z, 2)), 'a tree in the house');
 });

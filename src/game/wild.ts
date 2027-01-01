@@ -20,7 +20,7 @@ export interface Land {
   free(x: number, z: number): boolean;
 }
 
-interface Wildling { beast: Beast; home: (typeof HAUNTS)[number]; flee: { x: number; z: number; near: number } | null; calm: number; range: Range }
+interface Wildling { beast: Beast; home: (typeof HAUNTS)[number]; flee: { x: number; z: number; near: number } | null; calm: number; /** How long something has been in its way, and how far it turns aside for that. */ held: number; veer: number; start: { x: number; z: number }; range: Range }
 
 /** Deer and rabbits. They keep to themselves, and run when people come close. */
 export class Wild {
@@ -42,7 +42,7 @@ export class Wild {
         }
         const beast = newBeast(home.kind, id++, x, z, land.height(x, z));
         const w: Wildling = {
-          beast, home, flee: null, calm: 0,
+          beast, home, flee: null, calm: 0, held: 0, veer: 0, start: { x, z },
           range: {
             allows: (a, b) => land.free(a, b), height: (a, b) => land.height(a, b), push: land.push, sleepy: false, goal: null,
             spot: (a, b) => ({ x: home.x + Math.cos(a * 6.283) * Math.sqrt(b) * roam, z: home.z + Math.sin(a * 6.283) * Math.sqrt(b) * roam }),
@@ -64,28 +64,43 @@ export class Wild {
         const d = Math.hypot(p.x - b.x, p.z - b.z);
         if (d < near) [near, from] = [d, p];
       }
+      // One that was driven off finds its way home while nobody looks.
+      if (near > 110 && Math.hypot(b.x - w.home.x, b.z - w.home.z) > 60 && who.every((p) => Math.hypot(p.x - w.start.x, p.z - w.start.z) > 110)) {
+        Object.assign(b, { x: w.start.x, z: w.start.z, y: land.height(w.start.x, w.start.z), speed: 0 });
+        w.flee = null;
+      }
       if (near > AWAKE) continue;
       w.calm -= dt;
       if (near < shy && !w.flee) {
         // Straight away from you if the way is free, or else to one side.
-        const away = Math.atan2(b.z - from.z, b.x - from.x);
-        for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5]) {
-          const a = away + turn;
-          const to = { x: b.x + Math.cos(a) * far, z: b.z + Math.sin(a) * far, near: 3 };
-          if (![0.25, 0.5, 0.75, 1].every((t) => land.free(b.x + Math.cos(a) * far * t, b.z + Math.sin(a) * far * t))) continue;
-          w.flee = to;
-          break;
+        const away = Math.atan2(b.z - from.z, b.x - from.x) + w.veer;
+        search: for (const part of [1, 0.45, 0.2]) {
+          for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5]) {
+            const [ax, az] = [Math.cos(away + turn) * far * part, Math.sin(away + turn) * far * part];
+            if (![0.25, 0.5, 0.75, 1].every((t) => land.free(b.x + ax * t, b.z + az * t))) continue;
+            w.flee = { x: b.x + ax, z: b.z + az, near: 1 };
+            break search;
+          }
         }
         w.calm = 7;
       }
       // It gives up on a way that leads nowhere.
-      if (w.flee && (w.calm <= 0 || Math.hypot(w.flee.x - b.x, w.flee.z - b.z) < 3)) {
+      if (w.flee && (w.calm <= 0 || Math.hypot(w.flee.x - b.x, w.flee.z - b.z) < 1.2)) {
         w.flee = null;
         b.wait = 0;
       }
       w.range.goal = w.flee;
       w.range.sleepy = night > 0.6 && near > shy * 1.6;
+      const was = { x: b.x, z: b.z };
       live(b, dt, w.range, []);
+      // A trunk in the way: it swerves.
+      w.held = w.flee && Math.hypot(b.x - was.x, b.z - was.z) < dt * 0.8 ? w.held + dt : 0;
+      if (w.held > 0.4) {
+        w.veer = w.veer > 0 ? -w.veer : 0.9 - w.veer;
+        if (Math.abs(w.veer) > 2.5) w.veer = 0;
+        w.flee = null;
+        w.held = 0;
+      } else if (!w.flee) w.veer = 0;
     }
   }
 }

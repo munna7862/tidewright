@@ -584,7 +584,7 @@ export class Homestead {
     if (!n) return 0;
     this.gain(p.of ?? 'wood', n);
     if (p.of === 'cane') this.once('cane', 'Bamboo, light and strong. It does as well as wood for fences, rafters, roofs and fishing rods, and it grows back in half a day.');
-    if (p.of === 'vine') this.once('fibre', `The stem of a banana plant is all long fibre, and twists into rope like vine does. ${ROPE_WORDS.slice(ROPE_WORDS.indexOf('Two of them'))}`);
+    if (p.of === 'vine') this.once('fibre', `This stem is all long fibre, and twists into rope like vine does. ${ROPE_WORDS.slice(ROPE_WORDS.indexOf('Two of them'))}`);
     return n;
   }
 
