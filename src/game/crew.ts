@@ -477,7 +477,7 @@ export class Crew {
     if (around.seat) {
       // A boat waits for a companion, and onto a cycle you climb from right beside it.
       const reach = around.cycle == null ? 30 : Math.hypot(you.body.vx, you.body.vz) < 2.5 ? 6.5 : 0;
-      if (!this.sailing && this.order === 'along' && this.met && Math.hypot(mate.body.x - you.body.x, mate.body.z - you.body.z) < reach) {
+      if (!this.sailing && this.order === 'along' && this.met && Math.hypot(mate.body.x - you.body.x, mate.body.z - you.body.z) < reach && (around.cycle == null || (!this.walled(mate.body.x, mate.body.z) && Math.abs(mate.body.y - you.body.y) < 2.5))) {
         this.sailing = true;
         this.riding = around.cycle != null;
         this.forget();

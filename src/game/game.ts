@@ -477,7 +477,7 @@ export class Game {
     const say = (text: string): void => void this.story.tell.push({ text });
     if (cycle.state.riding) return this.sound?.bell();
     if (!cycle.state.known) return say('Nothing comes to your whistle yet. There is an old cycle beside the path at Landing Bay.');
-    if (Math.hypot(cycle.state.x - p.x, cycle.state.z - p.z) < 7) return say('The cycle is right here.');
+    if (Math.hypot(cycle.state.x - p.x, cycle.state.z - p.z) < 3 && !cycle.shut) return say('The cycle is right here.');
     if (this.story.boat.state.aboard || p.swimming || !p.grounded) return say('Not out here. Whistle for the cycle on dry land.');
     if (!cycle.fetch({ x: p.x, y: p.y, z: p.z, yaw: p.yaw })) return say('There is no room for the cycle here. Try somewhere more open.');
     this.sound?.bell();
@@ -553,8 +553,11 @@ export class Game {
     if (this.homestead.planting) return this.homestead.seedDeed;
     const { x, z } = this.player;
     if (rod.busy) return rod.deed(this.angler, this.pools());
-    const saddle: Deed = { id: 'cycle', x: cycle.state.x, y: cycle.y + 0.8, z: cycle.state.z, near: 2.4, aim: 0.7, label: this.crew.met && this.crew.order === 'along' ? `Ride the cycle with ${NAMES[this.crew.mate.who]}` : 'Ride the cycle', act: () => this.mount(true) };
-    const here = pickDeed([...(this.player.swimming ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z), ...(this.sinceWork < 1.2 ? [] : this.crew.deeds())], eye, look, (x, z) => this.ground.height(x, z), this.grip);
+    const { mate } = this.crew;
+    const two = this.crew.met && this.crew.order === 'along' && Math.hypot(mate.body.x - x, mate.body.z - z) < 8;
+    // Faint, so that whoever or whatever you look at beside it comes first.
+    const saddle: Deed = { id: 'cycle', x: cycle.state.x, y: cycle.y + 0.8, z: cycle.state.z, near: 2.4, aim: 0.7, faint: true, label: two ? `Ride the cycle with ${NAMES[mate.who]}` : 'Ride the cycle', act: () => this.mount(true) };
+    const here = pickDeed([...(this.player.swimming || Math.hypot(cycle.state.x - x, cycle.state.z - z) > 2.5 || !(cycle.shut || cycle.open(this.player, cycle.state, this.player.y)) ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z), ...(this.sinceWork < 1.2 ? [] : this.crew.deeds())], eye, look, (x, z) => this.ground.height(x, z), this.grip);
     // A rod in the hands wants water, unless you look straight at something to do.
     if (!rod.out || this.player.swimming || this.crew.home()) return here;
     if (here && !here.last && here.id !== this.grip) {

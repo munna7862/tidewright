@@ -4,7 +4,7 @@ import { wrapAngle } from '../src/core/math.ts';
 import { resample, type Pt } from '../src/core/spline.ts';
 import { Cycle, CYCLE_HOME, newCycle, type Road } from '../src/game/cycle.ts';
 import { Crew, newCrew } from '../src/game/crew.ts';
-import { within } from '../src/game/homes.ts';
+import { fenceShape, homeShape, plan, within } from '../src/game/homes.ts';
 import { blockSolids, Homestead, newHomestead } from '../src/game/homestead.ts';
 import { insideTower, lightSolids } from '../src/game/light.ts';
 import { aboard, canalWater, Lock, lockSolids } from '../src/game/lock.ts';
@@ -47,7 +47,7 @@ const road: Road = {
 
 interface Trip { time: number; stalls: number; fast: number; deep: number; shut: number }
 /** Somebody who steers at the next spot, and backs off for a moment when it does not go on. */
-function drive(c: Cycle, spots: readonly Pt[], near = 2.4, most = 900): Trip {
+function drive(c: Cycle, spots: readonly Pt[], near = 2.4, most = 900, DT = 1 / 30): Trip {
   const t: Trip = { time: 0, stalls: 0, fast: 0, deep: 0, shut: 0 };
   let [back, side, slow] = [0, 1, 0];
   for (const [x, z] of spots) {
@@ -99,20 +99,56 @@ test('every footpath of the island can be ridden both ways, faster than anybody 
   }
 });
 
-test('a rider gets through the deep forest in any direction', () => {
-  let [all, stalls, time] = [0, 0, 0];
-  for (let i = 0; i < 40; i++) {
-    const a = i * 2.39996;
-    const from: Pt = [230 + Math.cos(a) * 60, 560 + Math.sin(a) * 45];
-    const to: Pt = [230 - Math.cos(a) * 60, 560 - Math.sin(a) * 45];
-    const c = at(...from, to);
-    const t = drive(c, [to], 4, 120);
-    all++;
-    stalls += t.stalls;
-    time += t.time;
+test('a rider gets through the deep forest in any direction, on slow screens and fast ones', () => {
+  for (const dt of [1 / 30, 1 / 144]) {
+    let [all, stalls, time] = [0, 0, 0];
+    for (let i = 0; i < 40; i++) {
+      const a = i * 2.39996;
+      const from: Pt = [230 + Math.cos(a) * 60, 560 + Math.sin(a) * 45];
+      const to: Pt = [230 - Math.cos(a) * 60, 560 - Math.sin(a) * 45];
+      const t = drive(at(...from, to), [to], 4, 120, dt);
+      all++;
+      stalls += t.stalls;
+      time += t.time;
+    }
+    assert.ok(stalls / all < 1.8, `${stalls} stalls in ${all} rides at ${dt}`);
+    assert.ok(time / all < 32, `${(time / all).toFixed(0)} s a ride at ${dt}`);
   }
-  assert.ok(stalls / all < 1.5, `${stalls} stalls in ${all} rides`);
-  assert.ok(time / all < 45, `${(time / all).toFixed(0)} s a ride`);
+});
+
+test('nobody gets off through a fence or a wall, and a whistle never brings it through one', () => {
+  const yard = { x: 60, z: 600, y: 0, turn: 0, built: 4, kind: 'garden' as const };
+  const rails = fenceShape(yard);
+  const walls = homeShape({ x: 100, z: 600, y: 0, turn: 0, built: 14 });
+  const flat: Road = {
+    height: (x, z, y) => Math.max(0, walls.floor(x, z, y)), water: () => -Infinity,
+    push: (x, z, y, r) => walls.push(...rails.push(x, z, y, r), y, r),
+  };
+  let offs = 0;
+  for (let i = 0; i < 3000; i++) {
+    const h = i % 2 ? yard : { ...yard, x: 100, kind: undefined };
+    const [x, z] = [h.x + Math.sin(i * 1.7) * 6, 600 + Math.sin(i * 2.3) * 6];
+    const [px, pz] = flat.push!(x, z, 0.1, 0.34);
+    if (Math.hypot(px - x, pz - z) > 0.01) continue;
+    const c = new Cycle(flat, { ...newCycle(), x, z, yaw: i * 0.7, y: 0 });
+    const inside = within(h, x, z);
+    // Through the gate or the door is the way in.
+    const gate = (p: { x: number; z: number }): boolean => Math.hypot(p.x - h.x - plan(h).gate.x, p.z - h.z - plan(h).d) < 2.2;
+    const off = c.aside();
+    offs++;
+    if (!gate(off)) assert.equal(within(h, off.x, off.z), inside, `off at ${off.x}, ${off.z} from ${x}, ${z}`);
+    if (c.fetch({ x, y: 0, z, yaw: i }) && !gate(c.state) && !gate({ x, z })) assert.equal(within(h, c.state.x, c.state.z), inside);
+  }
+  assert.ok(offs > 1000);
+});
+
+test('a house begun over a parked cycle does not hold it', () => {
+  let begun = false;
+  const c = new Cycle({ ...road, closed: (x, z) => begun && Math.hypot(x - 40, z - 660) < 3 }, { ...newCycle(), x: 40, z: 660, yaw: Math.PI });
+  begun = true;
+  assert.ok(c.shut);
+  for (let i = 0; i < 90; i++) c.step(DT, { forward: 1, side: 0, run: false, jump: false });
+  assert.ok(!c.shut && c.state.z > 663);
 });
 
 test('wheels go nowhere they should not: deep water, rooms, or over an edge', () => {

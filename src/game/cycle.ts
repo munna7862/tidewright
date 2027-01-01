@@ -82,6 +82,22 @@ export class Cycle {
     for (let i = 0; i < n; i++) this.tick(dt / n, steer);
   }
 
+  /** It stands where wheels do not go, because something was built there. */
+  get shut(): boolean {
+    return this.road.closed?.(this.state.x, this.state.z) ?? false;
+  }
+
+  /** Whether somebody can step straight from one spot to the other, with no wall or fence between. */
+  open(a: { x: number; z: number }, b: { x: number; z: number }, y: number): boolean {
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.12);
+    for (let i = 1; i < n; i++) {
+      const [x, z] = [a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n];
+      const [px, pz] = this.road.push?.(x, z, this.floor(x, z, y + 0.5), 0.12) ?? [x, z];
+      if (Math.hypot(px - x, pz - z) > 0.01) return false;
+    }
+    return true;
+  }
+
   private depth(x: number, z: number, y: number): number {
     return this.road.water(x, z) - y;
   }
@@ -89,8 +105,9 @@ export class Cycle {
   /** Whether the wheels can go to a spot from where they are. */
   private barred(x: number, z: number, y: number): boolean {
     if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 20) return true;
-    if (this.road.closed?.(x, z)) return true;
     const { state: s } = this;
+    // Whatever was begun over a parked cycle lets it roll out.
+    if (this.road.closed?.(x, z) && !this.shut) return true;
     const deep = this.depth(x, z, y);
     // Whoever stands in the tide may still ride out of it.
     const now = this.depth(s.x, s.z, this.y);
@@ -157,10 +174,10 @@ export class Cycle {
         const [mx, mz] = [x - s.x, z - s.z];
         const made = (mx * fx + mz * fz) / going;
         this.bump = Math.max(this.bump, v * (1 - clamp(made, 0, 1)));
-        this.speed *= clamp(made + 0.02, 0.1, 1);
+        this.speed *= clamp(made + 0.02, 0.1, 1) ** (dt * 60);
         // Along a trunk the front wheel finds its own way round.
         const side = ox * Math.cos(s.yaw) - oz * Math.sin(s.yaw);
-        if (way > 0) s.yaw = wrapAngle(s.yaw - Math.sign(side || 1) * Math.min(0.05, 0.9 * dt + Math.abs(side) * 0.4));
+        if (way > 0) s.yaw = wrapAngle(s.yaw - Math.sign(side || 1) * Math.min(3 * dt, 0.9 * dt + Math.abs(side) * 0.4));
       }
     }
     const y = this.floor(x, z, this.y);
@@ -196,7 +213,7 @@ export class Cycle {
   aside(): { x: number; y: number; z: number } {
     for (const [dx, dz] of [[-0.85, 0], [0.85, 0], [-0.85, 0.7], [0.85, 0.7], [0, 1.4], [0, -1.5]] as const) {
       const p = this.out(dx, dz);
-      if (this.clear(p.x, p.z, this.y, 0.33)) return { ...p, y: this.floor(p.x, p.z, this.y + 0.5) };
+      if (this.clear(p.x, p.z, this.y, 0.33) && this.open(this.state, p, this.y)) return { ...p, y: this.floor(p.x, p.z, this.y + 0.5) };
     }
     return { x: this.state.x, y: this.y, z: this.state.z };
   }
@@ -217,6 +234,7 @@ export class Cycle {
       for (const a of [1.35, -1.35, 0.8, -0.8, 2.2, -2.2, 0, 3.1]) {
         const [x, z] = [to.x - Math.sin(to.yaw + a) * far, to.z - Math.cos(to.yaw + a) * far];
         if (this.road.closed?.(x, z) || this.road.closed?.(to.x, to.z) || !this.clear(x, z, to.y, 0.5)) continue;
+        if (!this.open(to, { x, z }, to.y)) continue;
         const y = this.floor(x, z, to.y + 0.5);
         const fit = [AXLE, -AXLE].every((d) => this.clear(x - Math.sin(to.yaw) * d, z - Math.cos(to.yaw) * d, y, 0.24) && Math.abs(this.floor(x - Math.sin(to.yaw) * d, z - Math.cos(to.yaw) * d, y + 0.5) - y) < 0.5);
         if (!fit) continue;
