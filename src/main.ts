@@ -110,10 +110,10 @@ async function main(): Promise<void> {
     return;
   }
   const bar = $('bar');
-  const terrain = await loadTerrain((done) => (bar.style.transform = `scaleX(${done * 0.9})`));
-  await new Promise((r) => setTimeout(r, 30));
   const still = query.has('still');
   const save = still ? null : loadSave();
+  const terrain = await loadTerrain((done) => (bar.style.transform = `scaleX(${done * 0.9})`), save?.kept);
+  await new Promise((r) => setTimeout(r, 30));
   const game = new Game(canvas, terrain, QUALITY[settings.quality], save);
   game.keeping = !still;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) game.flashes = 0;

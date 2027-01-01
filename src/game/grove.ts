@@ -133,7 +133,7 @@ export class Grove {
     const slope = Math.max(Math.abs(plot.height(x + 1, z) - y), Math.abs(plot.height(x, z + 1) - y));
     if (slope > 0.85) return 'The ground is too steep';
     const canal = Math.abs(z - LOCK.z) < 11 && x > LOCK.pool.x0 - 10 && x < LOCK.cut.x1 + 8;
-    if (canal || nearestOnLine(RIVER, x, z).dist < 8 || nearestOnLine(CAUSEWAY.points, x, z).dist < 7 || Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius + 4) return 'Too close to the water';
+    if (canal || nearestOnLine(RIVER, x, z).dist < 8 || (plot.stream?.(x, z) ?? 99) < 1.6 || nearestOnLine(CAUSEWAY.points, x, z).dist < 7 || Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius + 4) return 'Too close to the water';
     if (wanted(x, z, 11)) return 'This ground is wanted for other things';
     for (let a = 0; a < 7; a++) {
       const r = a ? 1.1 : 0;

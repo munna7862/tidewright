@@ -1,7 +1,8 @@
 import { clamp, smoothstep, wrapAngle } from '../core/math.ts';
 import { fbm2, hash2, noise2 } from '../core/noise.ts';
 import { nearestOnLine } from '../core/spline.ts';
-import { BLOCK, COPSE, HALF, HIDEAWAY, JETTY, LOCK, MERROW, THING_SPOTS, MILL, PADS, PLACES, QUAY, TARN } from './layout.ts';
+import { toStream } from './waterways.ts';
+import { BLOCK, COPSE, HALF, HIDEAWAY, JETTY, LOCK, MERROW, THING_SPOTS, MILL, PADS, PLACES, QUAY, RIVER_HALF_WIDTH, TARN } from './layout.ts';
 import type { Ground, Terrain } from './terrain.ts';
 
 export const SPECIES = ['pine', 'oak', 'birch', 'thorn', 'gorse', 'palm', 'bamboo', 'banana', 'mango'] as const;
@@ -82,7 +83,7 @@ function warm(ground: Ground, plants: Record<Species, number[]>, rocks: readonly
       if (slope > 0.5) continue;
       if (x > QUAY.edge.x0 - 4 && x < QUAY.basin.x1 && z > QUAY.basin.z0 && z < QUAY.edge.z1 + 4) continue;
       const stream = nearRiver(x, z);
-      if (stream < 9.5) continue;
+      if (stream < 9.5 || toStream(ground, x, z) < 1.6) continue;
       const patch = noise2(x / 34, z / 34, SEED + 201);
       const hide = HIDEAWAY.map((p) => Math.exp(-((Math.hypot(x - p.x, z - p.z) / p.r) ** 4)));
       const rock = Math.hypot(x - MERROW.x, z - MERROW.z) < 46 ? 0.14 : 0;
@@ -97,7 +98,7 @@ function warm(ground: Ground, plants: Record<Species, number[]>, rocks: readonly
           continue;
         }
         const { room, trunk } = WARM[kind];
-        if ((kind !== 'banana' && inTheWay(x, z)) || kept(ground, x, z, 1.2) || !free(x, z, room)) break;
+        if (toStream(ground, x, z) < 1.4 || (kind !== 'banana' && inTheWay(x, z)) || kept(ground, x, z, 1.2) || !free(x, z, room)) break;
         const size = 0.84 + 0.32 * h(4);
         // Palms lean out over the beach; the others stand straight.
         const [gx, gz] = kind === 'palm' ? ground.gradient(x, z, 6) : [0, 0];
@@ -136,7 +137,7 @@ export function scatter(ground: Ground): Scatter {
       const moist = ground.mask(x, z, 1);
       const clump = fbm2(x / 95, z / 95, SEED + 10, 3);
       const stream = nearRiver(x, z);
-      if (stream < 9.5) continue;
+      if (stream < 9.5 || toStream(ground, x, z) < 1.6) continue;
       const shore = smoothstep(4, 12, y);
       const lee = smoothstep(-650, -100, x);
 
@@ -195,6 +196,7 @@ export function scatter(ground: Ground): Scatter {
       if (size > 0.75) solids.push(x, z, size * 0.82, y + size * 0.5);
     }
   }
+  pebbles(ground, rocks, solids);
   warm(ground, plants, rocks, solids, nearRiver);
   const pack = (a: number[]): Float32Array => new Float32Array(a);
   return {
@@ -202,6 +204,35 @@ export function scatter(ground: Ground): Scatter {
     rocks: rocks.map(pack),
     solids: pack(solids),
   };
+}
+
+/** Stones that the water has brought down, in the beds of the river and the streams and along their edges. */
+function pebbles(ground: Ground, rocks: readonly number[][], solids: number[]): void {
+  const { river, streams } = ground.terrain;
+  [river, ...streams].forEach((line, w) => {
+    const half = w ? streams[w - 1]!.half : RIVER_HALF_WIDTH;
+    for (let i = 1; i < line.points.length - 1; i++) {
+      if (line.levels[i]! < 0.4) break;
+      const [ax, az] = line.points[i]!;
+      const [bx, bz] = line.points[i + 1]!;
+      const len = Math.hypot(bx - ax, bz - az);
+      const steep = clamp((line.levels[i - 1]! - line.levels[i + 1]!) / len / 2);
+      for (let k = 0; k < (w ? 2 : 6); k++) {
+        const h = (q: number): number => hash2(i * 8 + k, w, SEED + 300 + q);
+        if (h(1) > 0.5 + 0.4 * steep) continue;
+        // Most lie along the edges, where the water drops them.
+        const side = (h(2) < 0.5 ? -1 : 1) * half * (h(3) < 0.3 ? h(4) * 0.8 : 0.85 + 0.5 * h(4));
+        const t = h(5);
+        const x = ax + (bx - ax) * t - ((bz - az) / len) * side;
+        const z = az + (bz - az) * t + ((bx - ax) / len) * side;
+        const size = (0.16 + 0.34 * h(6) ** 2 + (h(7) > 0.86 ? 0.5 + 0.5 * h(8) : 0)) * (w ? 0.9 : 1.15);
+        if (Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius || kept(ground, x, z, size)) continue;
+        const y = ground.height(x, z);
+        rocks[Math.min(2, Math.floor(h(9) * 3))]!.push(x, y - size * 0.3, z, size, h(10) * Math.PI * 2, h(11), (h(12) - 0.5) * 0.4, (h(13) - 0.5) * 0.4);
+        if (size > 0.75) solids.push(x, z, size * 0.82, y + size * 0.5);
+      }
+    }
+  });
 }
 
 /** Marks where big rocks lie, so that no grass grows through them. */

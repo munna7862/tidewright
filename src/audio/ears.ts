@@ -78,17 +78,22 @@ export class Ears {
     const e = 24;
     const seaX = this.toSea(x - e, z) - this.toSea(x + e, z);
     const seaZ = this.toSea(x, z - e) - this.toSea(x, z + e);
-    let near = 1e9;
     let river: readonly [number, number] = [x, z];
-    let fall = 0;
-    const { points, levels } = this.ground.terrain.river;
-    for (let i = 3; i < points.length - 3; i += 3) {
-      const [rx, rz] = points[i]!;
-      const d = Math.hypot(rx - x, rz - z, (levels[i]! - y) * 1.5);
-      if (d >= near) continue;
-      near = d;
-      river = [rx, rz];
-      fall = Math.max(0, levels[i - 3]! - levels[i + 3]!);
+    let loud = 0;
+    for (const line of [this.ground.terrain.river, ...this.ground.terrain.streams]) {
+      const { points, levels } = line;
+      const size = line === this.ground.terrain.river ? 1 : 0.55;
+      for (let i = 3; i < points.length - 3; i += 3) {
+        const [rx, rz] = points[i]!;
+        const d = Math.hypot(rx - x, rz - z, (levels[i]! - y) * 1.5);
+        if (d > 260) continue;
+        const fall = Math.max(0, levels[i - 3]! - levels[i + 3]!);
+        // A fall is heard from much further off than a brook.
+        const here = Math.exp(-d / (22 + 22 * smoothstep(4, 10, fall))) * clamp(0.35 + fall * 0.6) * (fall > 4 ? 1 : size);
+        if (here <= loud) continue;
+        loud = here;
+        river = [rx, rz];
+      }
     }
     const wood = this.wooded(x, z);
     const day = smoothstep(-0.05, 0.12, sunUp);
@@ -101,7 +106,7 @@ export class Ears {
       leaves: wood * smoothstep(0.1, 0.9, air.wind),
       surf: Math.exp(-Math.max(0, sea) / 75) * (0.45 + 0.55 * air.wind) * smoothstep(170, 25, y),
       surfSide: side(seaX, seaZ),
-      river: Math.exp(-near / 22) * clamp(0.35 + fall * 0.6),
+      river: loud,
       riverSide: side(river[0] - x, river[1] - z),
       rain: air.rain,
       birds: day * dry * (0.25 + 0.75 * wood) * smoothstep(0.95, 0.5, air.wind) * (0.55 + 0.45 * smoothstep(0.6, 0.1, sunUp)),

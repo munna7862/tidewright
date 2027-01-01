@@ -58,6 +58,7 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 19. Fishing.
 20. A bed for two, and trees to plant.
 21. Coconut palms, bamboo, bananas and mangoes, each with a use of its own.
+22. Running water: the Long Fall above the tarn, a stream with a fall near Landing Bay, and pebbles in every bed.
 
 ### Growing it into a bigger open world
 

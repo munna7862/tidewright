@@ -126,8 +126,15 @@ export class Homestead {
     return { axe: this.axe, stores: { ...this.stores }, woods: this.woods.state, grove: this.grove.state, homes: this.homes.map((h) => ({ ...h })), works: this.works.map((h) => ({ ...h })), farm: this.farm.state, angling: this.angling.state, told: [...this.told] };
   }
 
+  /** Which streams run. A game that began before they came is told of them once. */
+  waters(streams: readonly string[], known: boolean): void {
+    if (known || !streams.length) this.told.add('streams');
+    else if (streams.includes('beck')) this.once('streams', 'Water runs from the hills now. A stream comes down to the sea west of Landing Bay. Follow it up from the path to the mill, and you will hear it fall.');
+    else this.once('streams', 'Water runs from the hills now. Above Lantern Tarn it drops down a cliff. Follow the sound.');
+  }
+
   /** Tells it about the land. Until then no house can be begun. */
-  survey(height: Plot['height'], path: Plot['path']): void {
+  survey(height: Plot['height'], path: Plot['path'], stream?: Plot['stream']): void {
     this.woods.ground = height;
     this.grove.settle(height);
     const { rocks } = this.woods;
@@ -135,7 +142,7 @@ export class Homestead {
     const from = { x: Infinity, z: 0 };
     const near: [number, number, number][] = [];
     this.plot = {
-      height, path,
+      height, path, stream: stream ?? (() => Infinity),
       blocked: (x, z, room) => {
         let tree = false;
         this.woods.near(x, z, 1.2 + room, (t, d) => {

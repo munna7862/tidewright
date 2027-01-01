@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { BANDS, CHOP, makeWaves, surfHeight, tideShift, waveHeight, WAVES_PER_BAND, type WaveSet } from '../game/waves.ts';
 import { HALF, TARN } from '../world/layout.ts';
-import type { Ground } from '../world/terrain.ts';
+import type { Ground, River } from '../world/terrain.ts';
+import { makeFalls } from './falls.ts';
 import { RIBBON, tarnReach } from '../world/waterways.ts';
 import { G, makeMaterial } from './globals.ts';
 import { makeTarget, Pass } from './pass.ts';
@@ -166,7 +167,8 @@ export class Water {
     });
     const sea = new THREE.Mesh(seaGeometry(seaDetail), this.sea);
     sea.frustumCulled = false;
-    this.scene.add(sea, new THREE.Mesh(tarnGeometry(ground), this.fresh), new THREE.Mesh(riverGeometry(ground), this.fresh));
+    this.scene.add(sea, new THREE.Mesh(tarnGeometry(ground), this.fresh), ...[ground.terrain.river, ...ground.terrain.streams].map((line) => new THREE.Mesh(riverGeometry(ground, line), this.fresh)));
+    this.scene.add(makeFalls(ground.terrain.streams.flatMap((s) => s.falls), this.shared));
   }
 
   /** Adds still water that is made elsewhere, like the lock's. */
@@ -292,34 +294,43 @@ function tarnGeometry(ground: Ground): THREE.BufferGeometry {
   return g;
 }
 
-/** A ribbon along the river, following its falls. */
-function riverGeometry(ground: Ground): THREE.BufferGeometry {
-  const { points, levels } = ground.terrain.river;
+/** A ribbon along a river or a stream. It breaks off where the water falls. */
+function riverGeometry(ground: Ground, line: River): THREE.BufferGeometry {
+  const { points, levels, widths } = line;
   const at: number[] = [];
   const uv: number[] = [];
   const flow: number[] = [];
   const index: number[] = [];
   const across = 6;
   let rows = 0;
+  /** Metres since the last fall. */
+  let since = 1e3;
   for (let i = 1; i < points.length - 1; i++) {
     const [x, z] = points[i]!;
-    if (Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius - 5) continue;
+    if (!widths && Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius - 5) continue;
+    // A stream that ends in the tarn stops where the tarn begins.
+    if (widths && levels[i]! <= TARN.level + 0.03 && Math.hypot(x - TARN.x, z - TARN.z) < TARN.radius + 16) break;
+    const edge = levels[i]! - levels[i + 1]! > 3;
+    const foot = levels[i - 1]! - levels[i]! > 3;
+    if (foot) since = 0;
+    since += Math.hypot(x - points[i - 1]![0], z - points[i - 1]![1]);
     const bed = levels[i]! < 1.5 ? ground.height(x, z) : -1000;
     const [px, pz] = points[i - 1]!;
     const [qx, qz] = points[i + 1]!;
     const len = Math.hypot(qx - px, qz - pz);
     const dx = (qx - px) / len;
     const dz = (qz - pz) / len;
-    const fall = Math.max(0, levels[i - 1]! - levels[i + 1]!) / len;
-    const speed = 0.7 + 4.2 * Math.sqrt(fall);
+    const fall = edge || foot ? 0.1 : Math.max(0, levels[i - 1]! - levels[i + 1]!) / len;
+    const speed = 0.7 + 4.2 * Math.sqrt(fall) + (widths ? 3.4 * Math.exp(-since / 3.2) : 0);
+    const wide = widths ? widths[i]! : RIBBON;
     for (let k = 0; k <= across; k++) {
-      const side = (k / across - 0.5) * 2 * RIBBON;
+      const side = (k / across - 0.5) * 2 * wide;
       at.push(x - dz * side, levels[i]!, z + dx * side);
       uv.push(k / across, i);
       const slack = 1 - 0.6 * Math.abs(k / across - 0.5) * 2;
       flow.push(dx * speed * slack, dz * speed * slack, speed * slack, bed);
     }
-    if (rows > 0) {
+    if (rows > 0 && !foot) {
       const a = (rows - 1) * (across + 1);
       const b = rows * (across + 1);
       for (let k = 0; k < across; k++) index.push(a + k, a + k + 1, b + k, b + k, a + k + 1, b + k + 1);

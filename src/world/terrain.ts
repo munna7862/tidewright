@@ -4,6 +4,7 @@ import { nearestOnLine, resample, type Pt } from '../core/spline.ts';
 import {
   CAUSEWAY, HALF, PADS, PATHS, LOCK, MERROW, PATH_HALF_WIDTH, QUAY, RIVER, RIVER_HALF_WIDTH, TARN, WORLD_SIZE,
 } from './layout.ts';
+import { digStreams, type Spot, type Stream } from './streams.ts';
 
 /** Everything the rest of the game needs to know about the ground. */
 export interface Terrain {
@@ -13,6 +14,7 @@ export interface Terrain {
   /** Four bytes a sample: path wear, moisture, covered by a rock, sky seen from the ground. */
   mask: Uint8Array;
   river: River;
+  streams: Stream[];
   /** Metres to the mean-tide shoreline on a coarser grid: above 0 at sea, below on land. */
   coast: { size: number; distance: Float32Array };
 }
@@ -21,6 +23,8 @@ export interface River {
   points: Pt[];
   /** Height of the water at each point. */
   levels: number[];
+  /** Half the width of the sheet of water at each point, where it changes. */
+  widths?: number[];
 }
 
 const SEED = 7862;
@@ -539,6 +543,8 @@ function canal(h: Float32Array, n: number, mask: Uint8Array): void {
 }
 
 export interface TerrainOptions {
+  /** Ground that the streams have to leave alone. */
+  kept?: readonly Spot[];
   /** Samples per side of the finished ground. */
   size?: number;
   /** Samples per side while the rain runs. */
@@ -591,7 +597,8 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
       }
       h[k] = y;
       const wet = 0.5 + 0.6 * fbm2(x / 190, z / 190, SEED + 32, 3) - 0.0016 * Math.max(0, y - 60);
-      mask[k * 4 + 1] = 255 * clamp(wet);
+      // Brighter than this means a bed of pebbles.
+      mask[k * 4 + 1] = Math.min(240, 255 * clamp(wet));
     }
     if (j % 128 === 0) progress(0.6 + 0.25 * (j / size));
   }
@@ -599,6 +606,7 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
   const river = carve(h, size, mask);
   soften(h, size);
   dredge(h, size);
+  const streams = digStreams(h, size, mask, options.kept ?? []);
   // No surf breaks in the canal, so the shoreline is measured before it is dug.
   const coast = coastDistance(h, size, Math.min(1025, size));
   canal(h, size, mask);
@@ -629,7 +637,7 @@ export function buildTerrain(options: TerrainOptions = {}): Terrain {
   }
   progress(0.97);
   progress(1);
-  return { size, height: h, mask, river, coast };
+  return { size, height: h, mask, river, streams, coast };
 }
 
 /** Fast lookups on finished ground: what the player, the trees and the tests stand on. */

@@ -44,9 +44,9 @@ void main(){ px3=vPos-uCamPos; vec3 px=dFdx(vPos),py=dFdy(vPos); vec2 xz=vPos.xz
   float w[6]; float rock=smoothstep(.62,.98,slope+(n2-.5)*.42+(n1-.5)*.22+smoothstep(150.,250.,y)*.22);
   float shore=smoothstep(3.4,1.9,y+(n1-.5)*1.7+(n2-.5)*.5);
   float moor=smoothstep(.46,.62,big*.55+n1*.32+smoothstep(55.,150.,y)*.38-mask.g*.22);
-  float shing=shore*smoothstep(.20,.42,slope+(n1-.5)*.3)+smoothstep(-1.,-4.,y)*smoothstep(.45,.6,n1)*.8; shing=max(shing,smoothstep(.88,.98,mask.g)*smoothstep(.6,.3,y-40.)*0.);
+  float shing=shore*smoothstep(.20,.42,slope+(n1-.5)*.3)+smoothstep(-1.,-4.,y)*smoothstep(.45,.6,n1)*.8; /* Pebbles in the beds of rivers and brooks. */ float bed=smoothstep(.945,.985,mask.g+(n2-.5)*.03); shing=max(shing,bed*1.4);
   float path=smoothstep(.25,.75,mask.r+(n2-.5)*.45);
-  w[0]=1.-moor; w[1]=moor; for(int i=0;i<2;i++) w[i]*=(1.-shore)*(1.-path); w[2]=path*(1.-shore*.3); w[3]=shore*(1.-clamp(shing,0.,1.))*(1.-path*.2); w[5]=clamp(shing,0.,1.);
+  w[0]=1.-moor; w[1]=moor; for(int i=0;i<2;i++) w[i]*=(1.-shore)*(1.-path)*(1.-bed); w[2]=path*(1.-shore*.3); w[3]=shore*(1.-clamp(shing,0.,1.))*(1.-path*.2); w[5]=clamp(shing,0.,1.);
   for(int i=0;i<6;i++) w[i]*=1.-rock; w[4]=rock;
   Tex acc=Tex(vec3(0.),0.,vec2(0.),0.,0.); float total=0.; vec3 nr=vec3(0.); float m2=n1;
   Tex t[6]; float top=0.;

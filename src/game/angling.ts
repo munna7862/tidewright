@@ -430,7 +430,7 @@ export class Angling {
     const list = [...this.caught].map(([k, c]) => `${rule(k).name} (${c.n > 1 ? `${c.n}, best ` : ''}${weigh(c.best)})`);
     const left = FISH_KINDS.filter((k) => !this.caught.has(k));
     return [
-      list.length ? `Fish you have caught: ${list.join(', ')}.` : 'You have a rod. Press F to take it out. Any open water will do: the sea, the Harrow, or Lantern Tarn.',
+      list.length ? `Fish you have caught: ${list.join(', ')}.` : 'You have a rod. Press F to take it out. Any open water will do: the sea, the Harrow, Lantern Tarn, or a pool under a waterfall.',
       ...(left.length && list.length ? [`Still to catch: ${left.slice(0, 3).map((k) => `something ${rule(k).hint}`).join('; ')}.`] : []),
     ];
   }

@@ -40,14 +40,17 @@ function drawChart(ground: Ground): HTMLCanvasElement {
   c.putImageData(image, 0, 0);
   c.strokeStyle = 'rgb(62,104,116)';
   c.lineWidth = 2;
-  c.beginPath();
-  ground.terrain.river.points.forEach(([x, z], i) => {
-    if (ground.terrain.river.levels[i]! < 0.1) return;
-    const p: [number, number] = [(x + HALF) / step, (z + HALF) / step];
-    if (i === 0) c.moveTo(...p);
-    else c.lineTo(...p);
-  });
-  c.stroke();
+  for (const line of [ground.terrain.river, ...ground.terrain.streams]) {
+    c.lineWidth = line === ground.terrain.river ? 2 : 1.2;
+    c.beginPath();
+    line.points.forEach(([x, z], i) => {
+      if (line.levels[i]! < 0.1) return;
+      const p: [number, number] = [(x + HALF) / step, (z + HALF) / step];
+      if (i === 0) c.moveTo(...p);
+      else c.lineTo(...p);
+    });
+    c.stroke();
+  }
   const px = (v: number): number => (v + HALF) / step;
   c.fillStyle = c.strokeStyle;
   c.fillRect(px(LOCK.pool.x0), px(LOCK.z) - 2, px(LOCK.lowerGate) - px(LOCK.pool.x0), 4);

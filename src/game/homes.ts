@@ -198,6 +198,8 @@ export interface Plot {
   path(x: number, z: number): number;
   /** Whether a tree or a rock stands within so many metres. */
   blocked(x: number, z: number, room: number): string | null;
+  /** Metres from the edge of the nearest stream. */
+  stream?(x: number, z: number): number;
 }
 
 const NEEDED: readonly { x: number; z: number; r: number }[] = [
@@ -278,7 +280,7 @@ export function survey(plot: Plot, x: number, z: number, turn: number, others: r
     return { x, z, y, turn, why };
   }
   if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 30 || lo < 2.2) why = 'The sea would come in here';
-  else if (river < 13 || canal || nearestOnLine(CAUSEWAY.points, x, z).dist < 9) why = 'Too close to the water';
+  else if (river < 13 || (plot.stream?.(x, z) ?? 99) < Math.max(lot.w, lot.d) + 2 || canal || nearestOnLine(CAUSEWAY.points, x, z).dist < 9) why = 'Too close to the water';
   else if (wanted(x, z)) why = 'This ground is wanted for other things';
   else if (path > 0.12) why = 'The path has to stay free';
   else if (others.some((h) => touch(h, here))) why = 'Too close to what stands here already';

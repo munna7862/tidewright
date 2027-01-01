@@ -16,10 +16,10 @@ import { DialModel } from '../gfx/dialModel.ts';
 import { LockModel } from '../gfx/lockModel.ts';
 import { LANTERN, MillModel } from '../gfx/millModel.ts';
 import { WoodsModel } from '../gfx/woodsModel.ts';
-import { LOCK, MILL, PASTURES, place } from '../world/layout.ts';
+import { LOCK, MILL, PASTURES, place, PLACES } from '../world/layout.ts';
 import { Solids } from '../world/scatter.ts';
 import { Ground, type Terrain } from '../world/terrain.ts';
-import { freshWaterAt } from '../world/waterways.ts';
+import { freshWaterAt, toStream } from '../world/waterways.ts';
 import { DAY_SECONDS, heavens } from './clock.ts';
 import type { Cry } from './farm.ts';
 import type { Noise } from './woods.ts';
@@ -130,9 +130,11 @@ export class Game {
     this.engine = new Engine(canvas, this.ground, quality);
     this.input = new Input(canvas);
     this.solids = new Solids(this.engine.plants.solids);
-    this.story = new Story(save);
+    this.story = new Story(save, PLACES.flatMap((p) => (p.stream && !terrain.streams.some((s) => s.id === p.stream) ? [p.stream] : [])));
+    this.kept = save?.kept ?? [];
     this.homestead = new Homestead(this.engine.plants, this.solids, save?.homestead);
-    this.homestead.survey((x, z) => this.ground.height(x, z), (x, z) => this.ground.mask(x, z, 0));
+    this.homestead.survey((x, z) => this.ground.height(x, z), (x, z) => this.ground.mask(x, z, 0), (x, z) => toStream(this.ground, x, z));
+    this.homestead.waters(terrain.streams.map((s) => s.id), !save);
     blockSolids(this.solids, (x, z) => this.ground.height(x, z));
     this.woodsModel = new WoodsModel(this.ground, this.engine.forest);
     this.homeModel = new HomeModel(this.ground);
@@ -202,6 +204,9 @@ export class Game {
     addEventListener('resize', () => this.fit());
   }
 
+  /** Ground the streams leave alone, as it was when they came. */
+  private readonly kept: Save['kept'];
+
   /** The one whose eyes you look through. */
   get player(): Player {
     return this.crew.you.body;
@@ -229,7 +234,7 @@ export class Game {
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
       found: this.story.found, bag: this.story.bag, light: this.story.light.state,
       lock: this.story.lock.state, boat: this.story.boats[0]!.state, fleet: this.story.fleet, dial: this.story.dial.state, beam: this.story.beam,
-      homestead: this.homestead.state, crew: this.crew.state,
+      homestead: this.homestead.state, crew: this.crew.state, kept: this.kept,
     };
   }
 

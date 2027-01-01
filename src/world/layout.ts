@@ -14,6 +14,8 @@ export interface Place {
   z: number;
   /** Shown on the map and called out when you first walk in within this many metres. */
   radius: number;
+  /** Only there when this stream runs. */
+  stream?: string;
 }
 
 export const PLACES: readonly Place[] = [
@@ -26,6 +28,8 @@ export const PLACES: readonly Place[] = [
   { id: 'summit', name: 'Old Skerrow', x: -9, z: -356, radius: 60 },
   { id: 'stones', name: 'The Reckoners', x: -486, z: -300, radius: 60 },
   { id: 'merrow', name: 'Merrow Rock', x: 420, z: 1040, radius: 62 },
+  { id: 'longfall', name: 'The Long Fall', x: 180, z: -196, radius: 42, stream: 'longfall' },
+  { id: 'kettle', name: 'Kettle Fall', x: -126, z: 476, radius: 34, stream: 'beck' },
   { id: 'pines', name: 'Hollin Wood', x: 470, z: -250, radius: 130 },
 ];
 
@@ -63,6 +67,20 @@ export const RIVER: readonly Pt[] = [
   [452, 330], [492, 384], [560, 430], [640, 470], [740, 510],
 ];
 export const RIVER_HALF_WIDTH = 5.5;
+
+/** Smaller waters. Each starts where the hill gives one up, and drops at once where it falls. */
+export const STREAMS: readonly { id: string; points: readonly Pt[]; half: number; wind: number; into: 'tarn' | 'sea'; falls: readonly { x: number; z: number; drop: number }[] }[] = [
+  {
+    id: 'longfall', half: 2.7, wind: 3, into: 'tarn',
+    points: [[238, -306], [233, -280], [222, -258], [213, -244], [205, -231], [199, -218], [189, -207], [179, -195], [174, -182], [171, -168], [170, -152]],
+    falls: [{ x: 213, z: -244, drop: 15 }, { x: 199, z: -218, drop: 27 }],
+  },
+  {
+    id: 'beck', half: 1.9, wind: 7, into: 'sea',
+    points: [[-62, 40], [-66, 90], [-80, 140], [-94, 195], [-100, 250], [-112, 300], [-128, 345], [-138, 395], [-134, 440], [-126, 472], [-123, 496], [-120, 520], [-118, 560], [-110, 596], [-116, 640], [-126, 690], [-130, 716]],
+    falls: [{ x: -66, z: 86, drop: 5 }, { x: -80, z: 140, drop: 5 }, { x: -128.5, z: 463, drop: 9.5 }],
+  },
+];
 
 /** Footpaths. Each one is levelled across its width and worn down to earth. */
 export const PATHS: readonly (readonly Pt[])[] = [
