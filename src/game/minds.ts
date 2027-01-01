@@ -1,10 +1,11 @@
 import { hash2 } from '../core/noise.ts';
 import { place, PLACES } from '../world/layout.ts';
+import { FISH } from './angling.ts';
 import { NAMES, type Who } from './crew.ts';
 import { DISHES, type Food } from './farm.ts';
 import { GUEST_NAMES, GUESTS, type GuestName } from './guests.ts';
 import type { Told } from './story.ts';
-import { AGAIN, BOND, CHATTER, DO, FEEL, GREET, HOW, OPINION, RECALL, type Scrap, WEATHER } from './voices.ts';
+import { AGAIN, BOND, CHATTER, DO, FEEL, GREET, HEARD, HOW, OPINION, RECALL, type Scrap, WEATHER } from './voices.ts';
 
 /**
  * What goes on in the heads of Juno, Tam, Tori, Kira and Lyra. Each of them remembers what happened and who
@@ -35,7 +36,7 @@ export const MOST_MEMORIES = 90;
 export type Doing = 'craft' | 'beds' | 'mend' | 'shore' | 'visit' | 'help' | 'trip' | 'fire';
 export interface Slot { from: number; to: number; do: Doing; /** Somebody to see or to help. */ friend?: GuestName; /** Where a walk goes. */ place?: string }
 /** What the house has to offer a plan. */
-export interface Needs { garden: boolean; dry: boolean; works: boolean; shore: boolean }
+export interface Needs { /** Where somebody could walk to, alone. */ walks: readonly string[]; garden: boolean; dry: boolean; works: boolean; shore: boolean }
 
 type Goods = Food | 'wood' | 'rope' | 'cane';
 type Wish = { id: string; ask: string; thanks: string; gift: readonly [Goods, number] } & ({ give: readonly [Goods, number]; goods: string } | { go: string } | { see: string; what: string });
@@ -80,8 +81,6 @@ export const WISHES: Record<Friend, readonly Wish[]> = {
 
 /** What can come home from a walk. */
 const FOUND: readonly (readonly [Goods, number, string])[] = [['fish', 2, 'two fish'], ['coconut', 2, 'two coconuts'], ['banana', 3, 'a hand of bananas'], ['mango', 2, 'two mangoes'], ['cane', 4, 'four good canes'], ['rope', 1, 'a length of rope that the sea gave back']];
-/** Walks that somebody takes alone: no cliffs and no crossings. */
-const WALKS: Record<GuestName, readonly string[]> = { tori: ['tarn', 'landing', 'harbour'], kira: ['mill', 'lock', 'landing'], lyra: ['kettle', 'tarn', 'landing'] };
 
 /** How near the heart: a guest, a friend, a close friend. */
 export const level = (bond: number): 0 | 1 | 2 => (bond >= BOND[1] ? 2 : bond >= BOND[0] ? 1 : 0);
@@ -97,6 +96,12 @@ export interface World {
   facts(): string[];
   /** Who is near enough to see what you see. */
   beside(): Friend[];
+  /** And who of them has come with you. */
+  along(): Friend[];
+  /** Whether the water of a place runs in this game. */
+  runs(place: string): boolean;
+  /** Something that fits where a friend is now, or null. */
+  line(f: Friend): string | null;
   /** Who lives with you at the moment, met and out of the wreck. */
   known(): Friend[];
   has(what: Goods): number;
@@ -107,7 +112,7 @@ export interface World {
   here(): string[];
   /** What a friend could be asked to do, and how to ask. */
   requests(f: Friend): { label: string; act: () => string | null }[];
-  /** What Juno or Tam is busy with, in the words of a plan. */
+  /** What somebody is busy with who keeps to no plan just now, or null. */
   work(f: Friend): string | null;
 }
 
@@ -133,8 +138,9 @@ export class Minds {
   private readonly told = new Map<string, number>();
   private readonly plans = new Map<string, Slot[]>();
   /** What the house offers; set by whoever knows it. */
-  needs: () => Needs = () => ({ garden: false, dry: false, works: false, shore: false });
+  needs: (who: GuestName) => Needs = () => ({ walks: [], garden: false, dry: false, works: false, shore: false });
   private strange: boolean;
+  private storm: { day: number; saw: Friend[] } | null = null;
 
   constructor(world: World, state?: MindsState) {
     this.world = world;
@@ -147,9 +153,11 @@ export class Minds {
     })) as Record<Friend, MindState>;
   }
 
-  get state(): MindsState {
+  /** Null until they have looked about them for the first time, so that nobody takes what was there for news. */
+  get state(): MindsState | null {
+    if (this.strange) return null;
     const kept = new Set(this.memories.map((m) => m.key));
-    return { memories: this.memories.map((m) => ({ ...m, saw: [...m.saw] })), lost: [...this.keys].filter((k) => !kept.has(k)).slice(-400), friends: Object.fromEntries(FRIENDS.map((f) => [f, { ...this.friends[f], granted: [...this.friends[f].granted], said: [...this.friends[f].said] }])) };
+    return { memories: this.memories.map((m) => ({ ...m, saw: [...m.saw] })), lost: [...this.keys].filter((k) => !kept.has(k) && !/^(both|walk|storm|out):/.test(k)).slice(-400), friends: Object.fromEntries(FRIENDS.map((f) => [f, { ...this.friends[f], granted: [...this.friends[f].granted], said: [...this.friends[f].said] }])) };
   }
 
   // --- What they remember ---
@@ -176,13 +184,19 @@ export class Minds {
     for (const key of facts) this.remember(key, this.strange ? [] : key === 'rescue' ? [...new Set([...this.world.beside(), ...GUESTS])] : this.world.beside(), this.strange ? -1 : this.world.hours);
     this.strange = false;
     const day = dayOf(this.world.hours);
-    if (this.world.storm) this.remember(`storm:${day}`);
+    // A storm is remembered once it is over.
+    if (this.world.storm) this.storm = { day, saw: this.world.beside() };
+    else if (this.storm) {
+      this.remember(`storm:${this.storm.day}`, this.storm.saw);
+      this.storm = null;
+    }
     const here = this.world.here();
+    const along = this.world.along();
     for (const f of this.world.beside()) {
       const mind = this.friends[f];
       const wish = this.wish(f);
       if (!wish) continue;
-      if ('go' in wish && here.includes(wish.go)) this.grant(f, wish, true);
+      if ('go' in wish && mind.told && along.includes(f) && here.includes(wish.go)) this.grant(f, wish, true);
       else if ('see' in wish && this.keys.has(wish.see) && mind.told) this.grant(f, wish, true);
     }
   }
@@ -191,10 +205,11 @@ export class Minds {
 
   wish(f: Friend): Wish | null {
     const mind = this.friends[f];
+    const idle = (w: Wish): boolean => ('see' in w && this.keys.has(w.see)) || ('go' in w && !this.world.runs(w.go));
     const has = WISHES[f].find((w) => w.id === mind.wish);
-    if (has) return has;
+    if (has && (mind.told || !idle(has))) return has;
     // What is there already need not be wished for.
-    const next = WISHES[f].filter((w) => !mind.granted.includes(w.id) && !('see' in w && this.keys.has(w.see)));
+    const next = WISHES[f].filter((w) => !mind.granted.includes(w.id) && !idle(w));
     const w = next[0] ?? null;
     mind.wish = w?.id ?? null;
     mind.told = false;
@@ -238,7 +253,7 @@ export class Minds {
     const known = this.plans.get(`${f} ${day}`);
     if (known) return known;
     if (this.plans.size > 12) this.plans.clear();
-    const n = this.needs();
+    const n = this.needs(f);
     const i = GUESTS.indexOf(f);
     const dice = (k: number): number => hash2(day * 7 + i, k, 31);
     const others = GUESTS.filter((g) => g !== f);
@@ -247,15 +262,17 @@ export class Minds {
     const walker = GUESTS[Math.floor(hash2(day, 9, 77) * 3)]!;
     const list: Slot[] = [];
     const own: Doing = f === 'lyra' && n.garden ? 'beds' : f === 'kira' && n.works ? 'mend' : f === 'tori' && n.shore ? 'shore' : 'craft';
-    if (walker === f && day % 2 === 1) {
-      const to = WALKS[f].filter((p) => !this.friends[f].wish || WISHES[f].every((w) => w.id !== this.friends[f].wish || !('go' in w) || w.go !== p));
-      list.push({ from: 7, to: 9, do: 'craft' }, { from: 9, to: 15.5, do: 'trip', place: to[Math.floor(dice(2) * to.length)] ?? 'landing' }, { from: 15.5, to: 19, do: dice(3) < 0.5 ? 'craft' : 'visit', friend });
+    // Nobody walks alone to where they hope to go with you.
+    const hope = WISHES[f].find((w) => w.id === this.friends[f].wish);
+    const to = n.walks.filter((p) => !hope || !('go' in hope) || hope.go !== p);
+    if (walker === f && day % 2 === 1 && to.length) {
+      list.push({ from: 7, to: 9, do: 'craft' }, { from: 9, to: 15.5, do: 'trip', place: to[Math.floor(dice(2) * to.length)]! }, { from: 15.5, to: 19, do: dice(3) < 0.5 ? 'craft' : 'visit', friend });
     } else {
       // Dry beds want more than two hands, and a friend with a big job gets help.
       const help: Doing = n.dry && f !== 'lyra' ? 'help' : dice(4) < 0.45 ? 'visit' : 'craft';
       list.push({ from: 7, to: 11, do: own }, { from: 11, to: 15, do: help, ...(help === 'help' ? { friend: 'lyra' as const } : { friend }) }, { from: 15, to: 19, do: dice(5) < 0.5 && n.shore ? 'shore' : 'craft' });
     }
-    list.push({ from: 19, to: 31, do: 'fire' });
+    list.push({ from: 19, to: 21, do: 'fire' }, { from: 21, to: 31, do: 'craft' });
     this.plans.set(`${f} ${day}`, list);
     return list;
   }
@@ -267,13 +284,16 @@ export class Minds {
 
   /** The plan in the words of whoever made it. */
   private today(f: Friend): string {
-    if (!isGuest(f)) return this.world.work(f) ?? '';
+    const other = this.world.work(f);
+    if (other !== null || !isGuest(f)) return other ?? '';
     const h = ((this.world.hours - 7) % 24 + 24) % 24 + 7;
+    if (h >= 21) return h < 29 ? 'Bed, and nothing but bed. Ask me again when it is light.' : 'I have only just got up. Let me find my boots first.';
     const phrase = (s: Slot): string => DO[f][s.do].replace('{friend}', s.friend ? nameOf(s.friend) : '').replace('{place}', s.place ? place(s.place).name : '');
-    const plan = this.plan(f).filter((s, i, a) => i === 0 || phrase(s) !== phrase(a[i - 1]!));
+    const plan = this.plan(f).filter((s) => s.from < 21).filter((s, i, a) => i === 0 || phrase(s) !== phrase(a[i - 1]!));
     const now = plan.find((s) => h >= s.from && h < s.to) ?? plan.at(-1)!;
     const k = plan.indexOf(now);
-    const past = k > 0 ? `I meant to ${phrase(plan[k - 1]!)}, and I did. ` : '';
+    const before = plan[k - 1];
+    const past = before && (before.do !== 'trip' || this.keys.has(`walk:${f}.${before.place}.${dayOf(this.world.hours)}`)) ? `I meant to ${phrase(before)}, and I did. ` : '';
     const next = plan[k + 1];
     return `${past}Now I want to ${phrase(now)}.${next ? ` After that, ${phrase(next)}.` : ''}${now.do === 'help' ? ' It goes faster with two.' : ''}`;
   }
@@ -311,19 +331,29 @@ export class Minds {
   /** What somebody has to say about a memory: that it happened, and how it felt to them. */
   recall(f: Friend, m: Memory): string {
     const kind = m.key.split(':')[0]!;
-    const own = RECALL[kind];
+    const own = this.words(f, m);
     if (!own) return '';
     const there = m.saw.includes(f);
-    const mine = own[f] ?? own.all ?? [];
     const opening = m.at < 0 ? '' : there ? this.fill(this.one(`${f} there`, GREET.there), m) : this.fill(this.one(`${f} heard`, GREET.heard), m);
-    return `${opening ? `${opening} ` : ''}${this.fill(this.one(`${f} ${kind}`, mine), m)}`;
+    return `${opening ? `${opening} ` : ''}${this.fill(this.one(`${f} ${kind} ${there}`, own), m)}`;
+  }
+
+  /** The lines somebody has for a memory: other ones for those who only heard of it. */
+  private words(f: Friend, m: Memory): readonly string[] | null {
+    const kind = m.key.split(':')[0]!;
+    if (!m.saw.includes(f) && HEARD[kind]) {
+      const list = HEARD[kind][f] ?? HEARD[kind].all;
+      return list?.length ? list : null;
+    }
+    return RECALL[kind]?.[f] ?? RECALL[kind]?.all ?? null;
   }
 
   /** Whether somebody knows of a thing and has words for it. Wishes and walks are told only by whose they were. */
   private speaks(f: Friend, m: Memory): boolean {
     const [kind, what = ''] = m.key.split(':') as [string, string?];
-    const own = RECALL[kind];
-    return !!own && !!(own[f] ?? own.all) && this.knows(f, m) && ((kind !== 'wish' && kind !== 'walk') || what.startsWith(`${f}.`));
+    // They know the house only once they live in it.
+    if (kind === 'house' && isGuest(f) && !this.keys.has('home')) return false;
+    return !!this.words(f, m) && this.knows(f, m) && ((kind !== 'wish' && kind !== 'walk') || what.startsWith(`${f}.`));
   }
 
   /** Memories worth talking about, the best first: big ones, fresh ones, and those that both of you were there for. */
@@ -353,7 +383,8 @@ export class Minds {
     }
     this.talk = { with: f, text: '', choices: [], pick: 0 };
     const news = this.memories.filter((m) => m.at >= 0 && this.world.hours - m.at < 40 && weight(m) >= 2 && !mind.said.includes(m.key) && this.speaks(f, m)).at(-1);
-    let text = this.one(`${f} hello ${level(mind.bond)}`, HOW[f][level(mind.bond)]);
+    const fits = this.turn % 2 ? this.world.line(f) : null;
+    let text = fits ?? this.one(`${f} hello ${level(mind.bond)}`, HOW[f][level(mind.bond)]);
     if (news) {
       text = this.recall(f, news);
       this.mention(f, news);
@@ -402,6 +433,8 @@ export class Minds {
     if (wish && mind.told && 'give' in wish && world.has(wish.give[0]) >= wish.give[1]) {
       const [what, n] = wish.give;
       list.push({ label: `Give ${nameOf(f)} ${counted(what, n)}`, act: () => {
+        // Somebody else may have used them while you talked.
+        if (world.has(what) < n) return this.reply('Never mind. They seem to have walked off by themselves.');
         world.gain(what, -n);
         this.grant(f, wish, false);
         this.reply(wish.thanks);
@@ -507,9 +540,10 @@ export const counted = (what: Goods, n: number): string => `${SMALL[n] ?? n} ${(
 /** The part of a memory after its kind, in words. */
 function detail(key: string): string {
   const [kind, what = ''] = key.split(':') as [string, string?];
-  if (kind === 'place') return PLACES.find((p) => p.id === what)?.name ?? what;
-  if (kind === 'walk') return place(what.split('.')[1]!).name;
-  if (kind === 'fish') return `a ${what}`;
+  const named = (id = ''): string => PLACES.find((p) => p.id === id)?.name ?? 'the far shore';
+  if (kind === 'place') return named(what);
+  if (kind === 'walk') return named(what.split('.')[1]);
+  if (kind === 'fish') return `a ${FISH[what as keyof typeof FISH]?.name ?? 'fish'}`;
   if (kind === 'dish') return DISHES.find((d) => d.id === what)?.name ?? what;
   return what;
 }

@@ -287,7 +287,7 @@ export class Crew {
     return [{
       id: 'mate', x: b.x, y: b.y + 1.3, z: b.z, near: 3.5, faint: true, aim: 0.93,
       label: !this.met ? `Say hello to ${name}` : `${this.request}${this.talk ? '  (Q: talk)' : ''}`,
-      ...(this.met && this.talk && { turn: this.talk }),
+      ...(this.met && this.talk && { turn: this.talk, turnsTo: 'Talk' }),
       act: () => {
         if (!this.met) return this.greet();
         this.ask();

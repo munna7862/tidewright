@@ -268,7 +268,7 @@ export function readSave(text: string | null): Save | null {
   return {
     wreck,
     guests: readGuests(raw.guests, wreck.spar >= 1),
-    ...(raw.minds !== undefined && { minds: readMinds(raw.minds) }),
+    ...(Array.isArray(record(raw.minds).memories) && { minds: readMinds(raw.minds) }),
     version: 1,
     found: THINGS.filter((t) => used[t] || bag.includes(t)),
     bag,

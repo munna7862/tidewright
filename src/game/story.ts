@@ -24,8 +24,9 @@ export interface Deed {
   below?: number;
   /** Gives way to anything else that is in reach. */
   faint?: boolean;
-  /** What Q does while this is on offer. */
+  /** What Q does while this is on offer, and that in a word for a button. */
   turn?: () => void;
+  turnsTo?: string;
   /** Comes after everything else, faint things too. */
   last?: boolean;
   /** How nearly it has to be looked at, as a cosine. */
@@ -266,6 +267,17 @@ export class Story {
     if (lock) list.push(lock);
     if (this.awake) list.push('Sails, light and water: all of Skerrow is awake. Go where you like.');
     return list;
+  }
+
+  /** Whether the water of a place runs in this game, for places that have any. */
+  runs(id: string): boolean {
+    const stream = PLACES.find((p) => p.id === id)?.stream;
+    return !stream || !this.dry.has(stream);
+  }
+
+  /** The first thing that is still to be done, or null once all of it is. */
+  get next(): string | null {
+    return this.aims.find((a) => !/^(Gannet Mill is|The Skerry Light is|The bells|A small boat|The dial|Sails, light)/.test(a)) ?? null;
   }
 
   /** What the lock needs next, once you have seen it or have little else to do. */

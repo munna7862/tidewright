@@ -152,7 +152,7 @@ export const RECALL: Record<string, Lines> = {
     tori: ['With the lock open, the river is a road again. I had to redraw the whole middle of the map. Gladly.'], kira: ['Those lock gates lean on each other and the water holds them shut. That is the best joke in carpentry.'], lyra: ['When the sluices open it is like the whole river breathing out.'],
   },
   dial: {
-    tori: ['You mended the tide dial on Merrow Rock. I can plan a week ahead now. I am unbearable.'], juno: ['A clock for the sea. I like that it admits to being late every day.'], all: ['Somebody told me that the sea has a clock again. That was you, then.'],
+    tori: ['You mended the tide dial on Merrow Rock. I can plan a week ahead now. I am unbearable.'], juno: ['A clock for the sea. I like that it admits to being late every day.'], all: ['You set the great dial, and the sea has a clock again.'],
   },
   boat: {
     kira: ['A boat of your own building, and she floats! I looked her over when you were asleep. Lovely lines.'], tori: ['She sits well in the water. I would trust her as far as the horizon, and I am careful with horizons.'],
@@ -166,12 +166,24 @@ export const RECALL: Record<string, Lines> = {
   cat: { kira: ['The cat sleeps in my shavings. I have stopped sweeping.'], tori: ['The cat walked across a wet chart. There is now a range of small hills in the bay.'], all: ['A cat has moved in. That is how you know it is a good house.'] },
   garden: { lyra: ['Your first beds! I put my ear to the ground. They are talking already.'], all: ['A garden. Now we are staying.'] },
   lights: { juno: ['Four lights. I have not walked into anything for days.'], tori: ['From the shore your lamps look like a small town. Population: us.'], all: ['It is a different place in the evening, with your lights. I stay out longer.'] },
-  fish: { tori: ['You caught {what}? From the rocks or from the boat? No, do not tell me. I want to work it out.'], all: ['They say you landed {what}. I was told how long it was three times, and it grew.'] },
+  fish: { tori: ['You caught {what}? From the rocks or from the boat? No, do not tell me. I want to work it out.'], all: ['You landed {what}! I saw it with my own eyes, and next year it will be twice as long.'] },
   dish: { kira: ['I smelled {what} from the bench and cut a board too short.'], tam: ['You made {what}. I had some. Then I had some more.'], all: ['You cooked {what}! I had the corner that sticks to the pan. That is the best bit.'] },
   storm: { tori: ['That storm. I lay awake and told myself: this is a house, it does not sail.'], lyra: ['We sang all through that storm. Kira took the thunder’s part.'], all: ['What a storm that was. And in the morning everything was still standing.'] },
-  place: { all: ['You have been to {what}. I want to hear everything.', '{what}! Did you see it in good light?'] },
+  place: { all: ['{what}! I am glad that we went.', 'We saw {what} together. I would go again tomorrow.'] },
   wish: { all: ['You remembered what I had asked for. People say that they will. You did.'] },
   walk: { tori: ['I walked to {what} and back. Six thousand four hundred steps. Six thousand four hundred and two, back.'], kira: ['I walked to {what}. I touched everything that was made by hand.'], lyra: ['I walked to {what}, and sat there until the birds forgot me.'] },
+};
+
+/** And what they say when they were not there. An empty list means that they say nothing. */
+export const HEARD: Record<string, Lines> = {
+  rescue: { juno: ['You got those three out of the wreck. I have set out three more cups, in order of height.'], tam: ['You lifted that mast. Heard it from the beach.'] },
+  storm: { all: [] },
+  place: { all: ['You have been to {what}. I want to hear everything.', '{what}! Did you see it in good light?'] },
+  fish: { all: ['They say you landed {what}. I was told how long it was three times, and it grew.'] },
+  dish: { all: ['You cooked {what}, and I could smell it from outside. That was unkind, and wonderful.'] },
+  dial: { tori: ['The tide dial on Merrow Rock is going! I can plan a week ahead now. I am unbearable.'], juno: ['A clock for the sea. I like that it admits to being late every day.'], all: ['Somebody told me that the sea has a clock again. That was you, then.'] },
+  light: { all: ['They say that the great light is burning. Nobody need miss those rocks again.'], tori: ['The great light is burning! If it had burnt on the night of our gale, we would have seen the rocks. I am so glad, and a little cross with the calendar.'], juno: ['The Skerry Light is turning again. Ten seconds to a flash. I counted from here.'], kira: ['That lamp turns on a weight and a wheel. So simple. I could kiss whoever made it.'] },
+  lock: { all: ['The lock works again, I hear. A barge going uphill! I want to see that.'], juno: ['I hear the barge went up. On water. Uphill. I knew that it would, and I am still grinning.'] },
 };
 
 /** A few words between two of them. `about` is what has to have happened first. */

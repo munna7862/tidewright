@@ -15,7 +15,7 @@ import { BoatModel } from '../gfx/boatModel.ts';
 import { CycleModel } from '../gfx/cycleModel.ts';
 import { GuestsModel } from '../gfx/guestsModel.ts';
 import { WreckModel } from '../gfx/wreckModel.ts';
-import { GUESTS, Guests, newGuests } from './guests.ts';
+import { GUESTS, Guests, newGuests, reachOf } from './guests.ts';
 import { choose, type Room } from './lights.ts';
 import { type Friend, isGuest, Minds, type World } from './minds.ts';
 import type { Food } from './farm.ts';
@@ -123,6 +123,8 @@ export class Game {
   private sinceWork = 9;
   /** What Q does just now, if what you look at has a say in it. */
   turning: (() => void) | null = null;
+  /** What a button for Q says. */
+  turnsTo = 'Other kind';
   readonly flocks: Flock[];
   readonly life: Life;
   readonly wild: Wild;
@@ -241,7 +243,8 @@ export class Game {
     this.crew = new Crew(world, this.homestead, { x: save?.x ?? start.x, z: save?.z ?? start.z, yaw: save?.yaw ?? 0.62, ...(save?.y ? { y: save.y } : {}) }, save?.crew ?? newCrew());
     this.crew.round = (a, b) => this.wreck.way(a, b);
     this.minds = new Minds(this.mindful(), save ? save.minds : { memories: [], lost: [], friends: {} });
-    this.minds.needs = () => this.guests.needs;
+    this.minds.needs = (who) => this.guests.needs(who);
+    this.guests.runs = (id) => this.story.runs(id);
     this.guests.minds = this.minds;
     this.crew.talk = () => this.minds.open(this.crew.mate.who);
     const road: Road = {
@@ -306,7 +309,7 @@ export class Game {
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
       found: this.story.found, bag: this.story.bag, light: this.story.light.state,
       lock: this.story.lock.state, boat: this.story.boats[0]!.state, fleet: this.story.fleet, dial: this.story.dial.state, beam: this.story.beam,
-      homestead: this.homestead.state, crew: this.crew.state, kept: this.kept, cycle: this.cycle.kept, wreck: this.wreck.state, guests: this.guests.state, minds: this.minds.state,
+      homestead: this.homestead.state, crew: this.crew.state, kept: this.kept, cycle: this.cycle.kept, wreck: this.wreck.state, guests: this.guests.state, ...(this.minds.state ? { minds: this.minds.state } : {}),
     };
   }
 
@@ -719,7 +722,7 @@ export class Game {
       BITS.forEach((bit, n) => {
         if (n < 10 && input.took(`Digit${(n + 1) % 10}`)) homestead.choose(bit);
       });
-    } else input.stillWheel();
+    } else if (!this.minds.talk) input.stillWheel();
     homestead.met = this.crew.met;
     if (story.boat.state.aboard) homestead.pegging = null;
     if (story.boat.state.aboard || this.player.swimming || riding) homestead.drawing = null;
@@ -744,6 +747,7 @@ export class Game {
     if (deed?.id !== this.grip) this.grip = null;
     this.watcher?.offer(deed?.label ?? null, deed?.mute);
     this.turning = deed?.turn ?? null;
+    this.turnsTo = deed?.turnsTo ?? 'Other kind';
     const fresh = input.took('KeyE');
     if (deed && (deed.hold ? fresh || (input.held('KeyE') && this.press === deed.id) : fresh)) {
       if (deed.hold) {
@@ -760,15 +764,16 @@ export class Game {
       story.swing = 0;
     }
     this.watcher?.tally(this.homestead.angling.gauge);
-    const told = [...story.tell.splice(0), ...this.homestead.tell.splice(0), ...this.homestead.angling.tell.splice(0)];
+    // What happens while you talk is told afterwards.
+    const told = this.minds.talk ? [] : [...story.tell.splice(0), ...this.homestead.tell.splice(0), ...this.homestead.angling.tell.splice(0)];
     this.reading -= dt;
     // A companion waits until other words have been read.
     // Answers wait for nobody. Everything else is said one thing after another.
     const answer = [this.crew.tell, this.company].flatMap((q) => q.flatMap((t, i) => (t.now ? [() => q.splice(i, 1)] : [])))[0];
     const { minds } = this;
     // Small talk comes last, and never while you are in the middle of something.
-    const next = this.company.length ? this.company : this.crew.tell.length || minds.talk ? this.crew.tell : minds.tell;
-    for (const t of told.length ? told : answer ? answer() : this.reading > 0 || (minds.talk && !told.length) ? [] : next.splice(0, 1)) {
+    const next = this.company.length ? this.company : this.crew.tell.length ? this.crew.tell : minds.tell;
+    for (const t of minds.talk ? [] : told.length ? told : answer ? answer() : this.reading > 0 ? [] : next.splice(0, 1)) {
       this.reading = 2 + t.text.length * 0.05;
       this.watcher?.say(t.text, t.good);
       if (t.mended) this.sound?.chime(true);
@@ -815,10 +820,16 @@ export class Game {
       known: () => [...(this.crew.met ? [this.crew.mate.who] : []), ...(this.guests.out ? GUESTS : [])],
       has: stock,
       gain: (what, n) => (what in this.homestead.stores ? this.homestead.gain(what as 'wood', n) : this.homestead.farm.gain(what as Food, n)),
-      advice: () => story.aims[0] ?? null,
-      here: () => PLACES.filter((p) => near(p, Math.min(p.radius, 60))).map((p) => p.id),
+      along: () => [
+        ...(this.crew.met && this.crew.order === 'along' && near(this.crew.mate.body, 45) ? [this.crew.mate.who] : []),
+        ...this.guests.people.filter((g) => !g.hidden && g.bed === null && near(g.body, 45) && (this.guests.state.how === 'along' || this.guests.state.out === g.who)).map((g) => g.who),
+      ],
+      runs: (id) => story.runs(id),
+      line: (f) => (isGuest(f) ? this.guests.line(f) : null),
+      advice: () => story.next,
+      here: () => PLACES.filter((p) => near(p, reachOf(p.id))).map((p) => p.id),
       requests: (f) => (isGuest(f) ? this.guests.requests(f) : [{ label: this.crew.order === 'along' ? (this.crew.site ? 'Stay here and work' : 'Wait here') : 'Come along', act: () => (this.crew.ask(), null) }]),
-      work: () => this.crew.doing,
+      work: (f) => (isGuest(f) ? this.guests.doing(f) : this.crew.doing),
     };
   }
 
@@ -840,7 +851,7 @@ export class Game {
       ...(crew.met ? [{ who: mate.who as Friend, d: close(mate.body) }] : []),
       ...(guests.out ? guests.people.filter((g) => !g.hidden && g.bed === null).map((g) => ({ who: g.who as Friend, d: close(g.body) })) : []),
     ].filter((e) => e.d < 8).sort((a, b) => a.d - b.d).map((e) => e.who);
-    const busy = this.nap !== null || this.homestead.busy !== null || this.homestead.drawing !== null;
+    const busy = this.nap !== null || this.reading > 0 || this.company.length > 0 || crew.tell.length > 0 || this.homestead.busy !== null || this.homestead.drawing !== null;
     const two = guests.pair(p);
     const beside = crew.met && two ? guests.people.find((g) => two.includes(g.who) && Math.hypot(g.body.x - mate.body.x, g.body.z - mate.body.z) < 4) : null;
     // Juno or Tam joins in with one of them now and then.

@@ -32,6 +32,14 @@ export const newGuests = (): GuestState => ({ how: 'shut', x: 0, z: 0, day: 0 })
 
 /** What a house has up under its roof, in its own metres: a loft over the bed, with three places side by side. */
 export const LOFT = { y: 2.4, x0: -3.02, x1: -0.92, beds: [-0.84, 0, 0.84], foot: { x: -0.56, z: -0.72 } } as const;
+/** Walks that somebody takes alone: no cliffs and no crossings. */
+export const WALKS: Record<GuestName, readonly string[]> = { tori: ['tarn', 'landing', 'harbour'], kira: ['mill', 'lock', 'landing'], lyra: ['kettle', 'tarn', 'landing'] };
+/** On the way home, from no place in particular. */
+const ROAD = 'road';
+/** A walk to somewhere nearer than this is no walk, in metres. */
+const WALK = 170;
+/** How far from the middle of a place you still stand in it. Round the tarn that is the whole shore. */
+export const reachOf = (id: string): number => (id === 'tarn' ? 110 : Math.min(place(id).radius, 60));
 const UP = 21;
 const DOWN = 6;
 const nightly = (hours: number): boolean => hours % 24 >= UP || hours % 24 < DOWN;
@@ -50,34 +58,36 @@ export interface Guest {
   bed: number | null;
   /** 0 to 1 on the ladder, or null on the ground. */
   rung: number | null;
-  /** The place somebody has walked to alone, or is on the way to. */
+  /** The place somebody has walked to alone, or is on the way to, or `ROAD` on the way home from an outing. */
   away: string | null;
+  /** When that walk began. */
+  left: number;
 }
 
 /** Somewhere to be at the house, and what to do there. */
 interface Post { x: number; z: number; yaw: number; act: Act; prop: 'bench' | 'chart' | 'pots' | null }
 
-const LINES: Record<GuestName, Record<'camp' | 'along' | 'home' | 'night' | 'stay' | 'come' | 'back', readonly string[]>> = {
+const LINES: Record<GuestName, Record<'camp' | 'along' | 'home' | 'night' | 'stay' | 'come' | 'back' | 'off', readonly string[]>> = {
   tori: {
     camp: ['I have drawn this beach from memory and from life. The life version has more crabs.', 'The mill, the light and the lock, all stopped? Somebody should put that right. It looks like somebody is.', 'When there is a roof to sit under, I will tell you how we got here. It is a long story, and only some of it is the wind.'],
     along: ['I am counting steps. It is how you make a map.', 'Left of that tall pine, I think. No, you lead.', 'I never forget a coast. This one I will put a star on.'],
     home: ['From the loft I can see three kinds of weather, and one of them is ours.', 'There is a second island out there. With a boat you could reach it between two tides.', 'The river runs over a cliff above Lantern Tarn. I marked it on the chart with an exclamation mark.', 'I fished off the rocks at dawn. Do not tell Kira that one got away with her hook.', 'I like this house. Every line in it is honest.'],
     night: ['The stars are in the right places tonight. That is always a relief.', 'One more chapter, and then the ladder.'],
-    stay: ['We will wait here. I have a chart to finish.'], come: ['Coming. I will bring up the rear and count heads.'], back: ['Home again. That was a good bearing. Ask me again some day.'],
+    stay: ['We will wait here. I have a chart to finish.'], come: ['Coming. I will bring up the rear and count heads.'], back: ['Home again. That was a good bearing. Ask me again some day.'], off: ['I know the way. I drew it. See you at the house.'],
   },
   kira: {
     camp: ['I keep looking at her ribs. She was a good ship. Most of her still is.', 'Give me a saw and a week, and I could make you a shed out of this. Or a very odd chair.', 'Do not mind me, I am talking to the mast. It knows what it did.'],
     along: ['Is that your joint work on that fence? Hm. Hm! Not bad.', 'I walk better than I float. We tested it.', 'If you need something hammered on the way, say so.'],
     home: ['I put some logs by for you. The good ones.', 'Your door does not squeak any more. You are welcome.', 'Bamboo for the rafters, oak for what has to last. That is all I know, and it is enough.', 'Juno measures, I cut. We have shaken hands on it.', 'I fixed the third step. Then I fixed it again, because I like that step.'],
     night: ['Bed. The hammer is asleep already.', 'I can hear the roof holding. Lovely sound.'],
-    stay: ['Fine by me. I have seen worse places to sit.'], come: ['Boots on. Lead the way.'], back: ['Home! My feet know this floor. Thank you for the walk.'],
+    stay: ['Fine by me. I have seen worse places to sit.'], come: ['Boots on. Lead the way.'], back: ['Home! My feet know this floor. Thank you for the walk.'], off: ['Right, home I go. I will take the way with the good sticks.'],
   },
   lyra: {
     camp: ['There is sea kale growing just there. We will not go hungry.', 'I sang to keep us awake in there. Tori says it worked because nobody could sleep through it.', 'The sand is warm, and there is a fire. I have had worse mornings.'],
     along: ['Oh, look at the ferns! Sorry. Coming.', 'Everything here grows as if nobody ever told it to stop.', 'I am humming. Tell me if it is too much.'],
     home: ['The beds have had their water. They told me they were grateful.', 'Hibiscus by the door, I think. And something that smells good at night.', 'A mango from a tree you planted tastes better. I cannot prove it, but it does.', 'Sit down a moment. The garden is not going anywhere.', 'I am writing a song about this house. It has a verse for the goat.'],
     night: ['Listen. The sea is a long way down the scale tonight.', 'Sleep well. I will be quiet on the ladder.'],
-    stay: ['We will be here, by the fire.'], come: ['Yes, let us go and see it!'], back: ['Here we are again. I have half a song and both pockets full of seeds.'],
+    stay: ['We will be here, by the fire.'], come: ['Yes, let us go and see it!'], back: ['Here we are again. I have half a song and both pockets full of seeds.'], off: ['I will walk back slowly, and sing. You will hear when I am far enough.'],
   },
 };
 const say = (who: GuestName, text: string): string => `${GUEST_NAMES[who]}: “${text}”`;
@@ -109,6 +119,8 @@ export class Guests {
   /** Seconds since the door came free, while they come out of it. */
   private since = Infinity;
   private offered = false;
+  /** Whether the water of a place runs in this game; set by whoever knows. */
+  runs: (id: string) => boolean = () => true;
   /** What they mean to do today; without it they keep to their own work. */
   minds: Minds | null = null;
   /** Whoever you are talking with stands still for it. */
@@ -128,7 +140,7 @@ export class Guests {
     this.wreck = wreck;
     this.state = state;
     const at = wreck.spot(-6.3, 0);
-    this.people = GUESTS.map((who) => ({ who, body: new Player(world, at.x, at.z, 0), act: 'none', phase: 0, hidden: true, bed: null, rung: null, away: null }));
+    this.people = GUESTS.map((who) => ({ who, body: new Player(world, at.x, at.z, 0), act: 'none', phase: 0, hidden: true, bed: null, rung: null, away: null, left: 0 }));
     this.legs = GUESTS.map(() => new Walker(world, () => stead.all, (a, b) => wreck.way(a, b)));
     if (wreck.free && state.how === 'shut') this.camp();
     // Whoever was told to wait has been asked along before.
@@ -243,7 +255,6 @@ export class Guests {
     if (s.how === 'home') this.live(dt, hours, you, mate, leapt, away);
     else if (s.how === 'wait') this.rest(dt, you, mate, leapt);
     else this.follow(dt, you, mate, away, leapt);
-    this.hold(dt, you);
     this.news(you);
   }
 
@@ -318,6 +329,7 @@ export class Guests {
   private rest(dt: number, you: Player, mate: Player, leapt: boolean): void {
     const far = Math.hypot(you.x - this.state.x, you.z - this.state.z);
     this.people.forEach((g, i) => {
+      if (this.listens(g, i, you, dt)) return;
       const p = this.round(i);
       const off = Math.hypot(g.body.x - p.x, g.body.z - p.z);
       if (g.hidden || leapt || (off > 1 && far > 70)) this.put(g, p.x, p.z);
@@ -353,6 +365,7 @@ export class Guests {
 
   /** One of them comes after you, in this place of the line. */
   private trail(g: Guest, i: number, row: number, dt: number, you: Player, mate: Player, apart: boolean, house: boolean, leapt: boolean): void {
+    if (this.listens(g, i, you, dt)) return;
     const b = g.body;
     const far = Math.hypot(you.x - b.x, you.z - b.z);
     if (g.hidden) this.put(g, b.x, b.z);
@@ -437,15 +450,16 @@ export class Guests {
     this.laying = false;
   }
 
-  /** Whoever you talk with looks at you and nowhere else. */
-  private hold(dt: number, you: Player): void {
-    const i = this.people.findIndex((g) => g.who === this.talking);
-    const g = this.people[i];
-    if (!g || g.hidden || g.bed !== null || g.rung !== null) return;
-    if (g.act !== 'sit') this.stand(g, i, you, 0);
-    g.act = g.act === 'sit' ? 'sit' : 'talk';
+  /** Whoever you talk with stands still, looks at you and goes nowhere. */
+  private listens(g: Guest, i: number, you: Player, dt: number): boolean {
+    if (g.who !== this.talking || g.hidden || g.bed !== null || g.rung !== null) return false;
+    const sits = g.act === 'sit';
+    if (sits) this.legs[i]!.still(g.body, dt);
+    else this.stand(g, i, you, dt);
+    g.act = sits ? 'sit' : 'talk';
     g.phase = (this.clock / 1.6) % 1;
-    void dt;
+    this.yieldTo(g, you, dt);
+    return true;
   }
 
   /** The nearest spot on dry land with the water in front of it, if the sea or a river is near the house. */
@@ -473,11 +487,12 @@ export class Guests {
   }
 
   /** What the house offers somebody who plans a day. */
-  get needs(): Needs {
+  needs(who: GuestName): Needs {
     const { home } = this;
     const near = home ? this.stead.works.filter((w) => w.built >= plan(w).pieces.length && Math.hypot(w.x - home.x, w.z - home.z) < 70) : [];
     const garden = near.find((w) => w.kind === 'garden' || w.kind === 'field');
-    return { garden: !!garden, dry: !!garden && this.stead.farm.thirst((w) => near.includes(w)) >= 4, works: near.length > 0, shore: !!home && this.shore(home) !== null };
+    const walks = home ? WALKS[who].filter((id) => Math.hypot(place(id).x - home.x, place(id).z - home.z) > WALK && this.runs(id)) : [];
+    return { walks, garden: !!garden, dry: !!garden && this.stead.farm.thirst((w) => near.includes(w)) >= 4, works: near.length > 0, shore: !!home && this.shore(home) !== null };
   }
 
   /** Where the evening is spent: round a fire bowl of yours, or before the door. */
@@ -509,11 +524,11 @@ export class Guests {
       const p = { x: s.x + Math.cos(s.yaw) * (i - 1) * 1.7, z: s.z - Math.sin(s.yaw) * (i - 1) * 1.7 };
       return { name: 'shore', ...p, near: 0.6, look: { x: p.x - Math.sin(s.yaw) * 6, z: p.z - Math.cos(s.yaw) * 6 }, act: 'none' };
     }
-    if (slot.do === 'visit' || (slot.do === 'help' && !this.needs.garden)) {
+    if (slot.do === 'visit' || (slot.do === 'help' && !this.needs(g.who).garden)) {
       const k = this.people.findIndex((o) => o.who === slot.friend);
       const o = this.people[k];
       const at = this.posts[k];
-      if (!o || !at || o.away || o.bed !== null || post === at) return null;
+      if (!o || !at || o.away || o.who === this.state.out || o.bed !== null || post === at) return null;
       // To wherever the other one is, as long as that is standing still.
       const q = Math.hypot(o.body.vx, o.body.vz) < 0.4 && !o.hidden ? o.body : at;
       const a = Math.atan2(post.z - q.z, post.x - q.x);
@@ -543,48 +558,62 @@ export class Guests {
   /** A walk that somebody takes alone: off over the hill, and there when you come by. True while it lasts. */
   private stroll(g: Guest, i: number, h: HomeState, dt: number, you: Player, mate: Player, leapt: boolean): boolean {
     const slot = this.minds?.slot(g.who);
-    const to = slot?.do === 'trip' && !this.rain ? slot.place ?? null : null;
+    const to = slot?.do === 'trip' && !this.rain && g.away !== ROAD ? slot.place ?? null : null;
     const b = g.body;
+    const youHome = Math.hypot(you.x - h.x, you.z - h.z);
     if (!to) {
-      if (!g.away) return false;
       const was = g.away;
-      // Whoever is on foot in your sight walks the rest of the way home.
-      if (!g.hidden && Math.hypot(b.x - h.x, b.z - h.z) < 130) {
+      if (!was) return false;
+      const home = (): false => {
         g.away = null;
-        this.minds?.returned(g.who, was);
+        // A walk broken off at the gate brings nothing.
+        if (was !== ROAD && this.hours - g.left > 2) this.minds?.returned(g.who, was);
         return false;
-      }
-      const post = this.posts[i]!;
-      const unseen = !this.seen(you, post.x, post.z) && Math.hypot(you.x - post.x, you.z - post.z) > 12;
-      if (!unseen && g.hidden && Math.hypot(you.x - h.x, you.z - h.z) < 130) {
-        // You are at the house and would see somebody step out of the air, so the last stretch is walked.
-        const p = place(was);
-        const d = Math.hypot(p.x - h.x, p.z - h.z);
-        for (let k = 0; k < 30; k++) {
-          const a = Math.atan2(p.z - h.z, p.x - h.x) + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.2;
-          const far = Math.min(d, 42 - (k % 3) * 6);
-          const q = { x: h.x + Math.cos(a) * far, z: h.z + Math.sin(a) * far };
-          const off = Math.hypot(q.x - you.x, q.z - you.z);
-          if (off < 24 || (off < 45 && this.seen(you, q.x, q.z)) || !this.open(q.x, q.z, this.world.height(q.x, q.z, 1e6))) continue;
-          this.put(g, q.x, q.z);
-          this.minds?.returned(g.who, was);
-          return false;
+      };
+      const off = Math.hypot(b.x - h.x, b.z - h.z);
+      if (leapt && youHome < 130) return home();
+      if (!g.hidden) {
+        if (off < 60) return home();
+        // In your sight she walks, and out of it she is on her way.
+        const near = Math.hypot(b.x - you.x, b.z - you.z);
+        if (near < 30 || (near < 95 && this.seen(you, b.x, b.z))) {
+          if (this.walk(g, i, 'home', h.x, h.z, 40, dt, you, mate)) this.stand(g, i, h, dt);
+          return true;
         }
+        Object.assign(g, { hidden: true, act: 'none' });
         return true;
       }
-      if (Math.hypot(b.x - h.x, b.z - h.z) > 40 || g.hidden) this.put(g, post.x, post.z, h.y + 1, post.yaw);
-      g.away = null;
-      if (Math.hypot(you.x - h.x, you.z - h.z) < 130) this.minds?.returned(g.who, was);
-      return false;
+      if (youHome > 130) return true;
+      const post = this.posts[i]!;
+      if (!this.seen(you, post.x, post.z) && Math.hypot(you.x - post.x, you.z - post.z) > 12) {
+        this.put(g, post.x, post.z, h.y + 1, post.yaw);
+        g.away = was;
+        return home();
+      }
+      // You are at the house and would see somebody step out of the air, so the last stretch is walked.
+      const from = was === ROAD ? b : place(was);
+      for (let k = 0; k < 30; k++) {
+        const a = Math.atan2(from.z - h.z, from.x - h.x) + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.2;
+        const far = 42 - (k % 3) * 6;
+        const q = { x: h.x + Math.cos(a) * far, z: h.z + Math.sin(a) * far };
+        const near = Math.hypot(q.x - you.x, q.z - you.z);
+        if (near < 24 || (near < 45 && this.seen(you, q.x, q.z)) || !this.open(q.x, q.z, this.world.height(q.x, q.z, 1e6))) continue;
+        this.put(g, q.x, q.z);
+        g.away = was;
+        return home();
+      }
+      return true;
     }
     const p = place(to);
     const there = Math.hypot(you.x - p.x, you.z - p.z);
-    const gone = g.away === to && (g.hidden || Math.hypot(b.x - p.x, b.z - p.z) < 60);
+    const reach = Math.max(place(to).radius, 40);
+    const gone = g.away === to && (g.hidden || (Math.hypot(b.x - p.x, b.z - p.z) < reach + 12 && Math.hypot(b.x - h.x, b.z - h.z) > 120));
     if (!gone) {
       // On the way out, for as long as you can see it.
       const d = Math.hypot(p.x - h.x, p.z - h.z);
       const out = Math.min(d, 115);
       const mark = { x: h.x + ((p.x - h.x) / d) * out, z: h.z + ((p.z - h.z) / d) * out };
+      if (g.away !== to) g.left = this.hours;
       g.away = to;
       const far = Math.hypot(b.x - h.x, b.z - h.z);
       if (g.bed !== null || leapt || (!this.seen(you, b.x, b.z) && far > 30) || Math.hypot(b.x - you.x, b.z - you.z) > 90) {
@@ -594,14 +623,14 @@ export class Guests {
       if (this.walk(g, i, 'off', mark.x, mark.z, 3, dt, you, mate) || this.legs[i]!.way.tries > 4) this.stand(g, i, p, dt);
       return true;
     }
-    if (there > 120) {
+    if (there > reach + 80) {
       Object.assign(g, { hidden: true, act: 'none' });
       return true;
     }
     if (g.hidden) {
-      for (let k = 0; k < 40; k++) {
+      for (let k = 0; k < 120; k++) {
         const a = k * 2.4;
-        const d = 3 + k * 0.8;
+        const d = 3 + k * 0.9;
         const q = { x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d };
         if (Math.hypot(q.x - you.x, q.z - you.z) < 22 || this.seen(you, q.x, q.z) && Math.hypot(q.x - you.x, q.z - you.z) < 60) continue;
         if (!this.open(q.x, q.z, this.world.height(q.x, q.z, 1e6), 0.6) || insideMill(q.x, q.z)) continue;
@@ -621,6 +650,9 @@ export class Guests {
 
   /** You ask one of them along, or send her home. */
   outing(who: GuestName | null): void {
+    const was = this.people.find((g) => g.who === this.state.out);
+    // Whoever was with you walks home by herself.
+    if (was && was.who !== who) was.away = ROAD;
     this.state.out = who;
     this.ranged = false;
     for (const l of this.legs) l.reset();
@@ -650,14 +682,14 @@ export class Guests {
     this.people.forEach((g, i) => {
       const post = this.posts[i]!;
       const b = g.body;
+      if (this.listens(g, i, you, dt)) return;
       if (this.state.out === g.who) {
         if (g.bed !== null || g.rung !== null) this.put(g, post.x, post.z, h.y + 1, post.yaw);
         g.away = null;
         const house = this.stead.dwellings.some((q) => within(q, you.x, you.z, 1));
         return this.trail(g, i, 0, dt, you, mate, this.apart(you, riding), house, leapt);
       }
-      if (!night && this.stroll(g, i, h, dt, you, mate, leapt)) return;
-      if (night) g.away = null;
+      if (this.stroll(g, i, h, dt, you, mate, leapt)) return;
       const loose = leapt || g.hidden || far > 130;
       if (loose) {
         // Nobody looks, so everybody is where the hour wants them.
@@ -840,7 +872,7 @@ export class Guests {
           : [`Talk to ${name}`, () => (this.minds ? this.minds.open(g.who) : this.chat(g))];
       // With two houses or more, Tori can be asked to move.
       const next = how === 'home' && g.who === 'tori' ? this.elsewhere : null;
-      list.push({ id: `guest-${g.who}`, x: b.x, y: b.y + 1.3, z: b.z, near: 3.2, faint: true, aim: 0.93, label: this.minds ? (label.startsWith('Talk') ? label : `${label}  (Q: talk)`) : next ? `${label}  (Q: ask them to move to your other house)` : label, act, ...(this.minds ? !label.startsWith('Talk') && { turn: () => this.minds!.open(g.who) } : next && { turn: () => this.move(next) }) });
+      list.push({ id: `guest-${g.who}`, x: b.x, y: b.y + 1.3, z: b.z, near: 3.2, faint: true, aim: 0.93, label: this.minds ? (label.startsWith('Talk') ? label : `${label}  (Q: talk)`) : next ? `${label}  (Q: ask them to move to your other house)` : label, act, ...(this.minds ? !label.startsWith('Talk') && { turn: () => this.minds!.open(g.who), turnsTo: 'Talk' } : next && { turn: () => this.move(next) }) });
     }
     return list;
   }
@@ -849,14 +881,13 @@ export class Guests {
   requests(who: GuestName): { label: string; act: () => string | null }[] {
     const { how } = this.state;
     const g = this.people.find((p) => p.who === who)!;
-    const answer = (what: 'stay' | 'come' | 'back'): string => LINES[who][what][0]!;
+    const answer = (what: 'stay' | 'come' | 'off'): string => LINES[who][what][0]!;
     if (how === 'along') return [{ label: 'Wait here, all of you', act: () => (this.ask(g, 'stay'), null) }];
     if (how === 'wait') return this.nearest(0, 0) ? [{ label: 'Come along, all of you', act: () => (this.ask(g, 'come'), null) }] : [];
     const list: { label: string; act: () => string | null }[] = [];
     if (this.state.out === who) list.push({ label: 'You can go home now', act: () => {
       this.outing(null);
-      g.away = null;
-      return answer('back');
+      return answer('off');
     } });
     else if (!nightly(this.hours)) list.push({ label: this.state.out ? `Come with me, in place of ${GUEST_NAMES[this.state.out]}` : 'Come with me for a while', act: () => {
       this.outing(who);
@@ -868,6 +899,15 @@ export class Guests {
       return null;
     } });
     return list;
+  }
+
+  /** What she is at when she is not at the house, in her own words. */
+  doing(who: GuestName): string | null {
+    const g = this.people.find((p) => p.who === who)!;
+    if (this.state.out === who || this.state.how === 'along') return 'I am out walking with you. I have no other plans, and I want none.';
+    if (this.state.how === 'wait') return this.nearest(0, 0) ? 'Waiting for you to say: come along.' : 'We keep the fire in and wait for a roof somewhere. Yours, with luck.';
+    if (g.away === ROAD) return 'I am on my way home.';
+    return null;
   }
 
   /** The next of your houses after the one they live in. */
@@ -892,10 +932,15 @@ export class Guests {
   }
 
   private chat(g: Guest): void {
-    const { how } = this.state;
+    this.tell.push({ text: say(g.who, this.line(g.who)), now: true });
+  }
+
+  /** Something that fits where she is. */
+  line(who: GuestName): string {
+    const how = this.state.out === who ? 'along' : this.state.how;
     const late = this.hours % 24 > 19 || this.hours % 24 < 5;
-    const list = LINES[g.who][how === 'home' ? (late ? 'night' : 'home') : how === 'wait' ? 'camp' : 'along'];
-    this.tell.push({ text: say(g.who, list[this.turn[g.who]++ % list.length]!), now: true });
+    const list = LINES[who][how === 'home' ? (late ? 'night' : 'home') : how === 'wait' ? 'camp' : 'along'];
+    return list[this.turn[who]++ % list.length]!;
   }
 
   /** What the journal says. */

@@ -19,17 +19,21 @@ class Isle implements World {
   readonly minds: Minds;
   constructor(state: MindsState | undefined = fresh) {
     this.minds = new Minds(this, state);
-    this.minds.needs = () => ({ garden: true, dry: false, works: true, shore: true });
+    this.minds.needs = () => ({ walks: ['mill', 'tarn', 'kettle'], garden: true, dry: false, works: true, shore: true });
   }
   facts(): string[] { return this.so; }
   beside(): Friend[] { return this.with; }
+  along(): Friend[] { return this.with; }
+  runs(id: string): boolean { return !this.dry.includes(id); }
+  line(): string | null { return null; }
+  dry: string[] = [];
   known(): Friend[] { return ['juno', ...GUESTS]; }
   has(what: string): number { return this.store[what] ?? 0; }
   gain(what: string, n: number): void { this.store[what] = this.has(what) + n; }
   advice(): string | null { return 'The mill on the hill has stopped.'; }
   here(): string[] { return this.at; }
   requests(): { label: string; act: () => string | null }[] { return [{ label: 'Come with me', act: () => 'Coming.' }]; }
-  work(): string | null { return 'I am at work.'; }
+  work(f: Friend): string | null { return isGuest(f) ? null : 'I am at work.'; }
   pass(seconds: number, near: Friend[] = [], pair: [Friend, Friend] | null = null): string[] {
     const said: string[] = [];
     for (let t = 0; t < seconds; t += 0.5) {
@@ -167,11 +171,52 @@ test('small memories are forgotten first and stay forgotten, and a save keeps th
   assert.ok(w.minds.memories.some((m) => weight(m) === 3));
   const raw = { version: 1, hours: 50, x: 0, y: 5, z: 600, yaw: 0, minds: w.minds.state };
   const back = readSave(JSON.stringify(raw))!.minds!;
-  assert.deepEqual(back.memories, w.minds.state.memories);
+  assert.deepEqual(back.memories, w.minds.state!.memories);
   const again = new Isle(back);
   again.minds.remember('fish:f0', []);
   assert.ok(!again.minds.memories.some((m) => m.key === 'fish:f0'));
   const odd = readSave(JSON.stringify({ ...raw, minds: { memories: [{ key: 7 }, 'x'], friends: { tori: { bond: 'a', wish: 'moon', granted: [1, 'tarn'] } } } }))!.minds!;
   assert.deepEqual([odd.memories.length, odd.friends.tori!.bond, odd.friends.tori!.wish, odd.friends.tori!.granted], [0, 0, null, ['tarn']]);
   assert.ok(FRIENDS.every((f) => nameOf(f).length > 2 && typeof isGuest(f) === 'boolean'));
+});
+
+test('nobody asks for what is there already, or for a fall that is dry, and a gift needs the goods', () => {
+  const w = new Isle();
+  w.dry = ['kettle'];
+  assert.equal(w.minds.wish('lyra')!.id, 'berries');
+  w.ask('lyra', /anything you would like/);
+  w.gain('strawberry', 4);
+  w.minds.close();
+  w.minds.open('lyra');
+  const give = w.minds.talk!.choices.find((c) => c.label.startsWith('Give'))!;
+  w.gain('strawberry', -3);
+  give.act();
+  assert.equal(w.has('strawberry'), 1);
+  assert.equal(w.minds.friends.lyra.granted.length, 0);
+  // A place is no gift before it has been asked for.
+  w.at = ['tarn'];
+  w.pass(3);
+  assert.deepEqual(w.minds.friends.tori.granted, []);
+});
+
+test('a game that was only opened does not turn old facts into news', () => {
+  const w = new Isle();
+  const old = new Minds(w, undefined);
+  assert.equal(old.state, null);
+  old.step(2, [], null);
+  assert.ok(old.state);
+  for (const minds of [null, 7, {}, { memories: 'x' }]) assert.equal(readSave(JSON.stringify({ version: 1, hours: 50, minds }))?.minds, undefined);
+});
+
+test('what somebody says fits whether she was there', () => {
+  const w = new Isle();
+  for (const key of ['place:tarn', 'fish:bass', 'dial', 'dish:pie', 'storm:1', 'light']) w.minds.remember(key, ['juno'], 33);
+  w.hours = 40;
+  const tell = (f: Friend, key: string): string => w.minds.recall(f, w.minds.memories.find((m) => m.key === key)!);
+  assert.match(tell('juno', 'place:tarn'), /we went|together/);
+  assert.match(tell('kira', 'place:tarn'), /hear everything|good light/);
+  assert.match(tell('juno', 'fish:bass'), /a sea bass/);
+  assert.equal(tell('tori', 'storm:1'), '');
+  w.minds.remember('walk:tori.nowhere.1', ['tori'], 33);
+  assert.match(tell('tori', 'walk:tori.nowhere.1'), /far shore/);
 });

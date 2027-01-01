@@ -314,7 +314,7 @@ async function main(): Promise<void> {
       $('t-light').hidden = !!pegging || riding || (!lights.held && !game.dim);
       $('t-light').textContent = lights.held ? 'Put out' : 'Lantern';
       $('t-wheel').hidden = !!drawing || (!pegging && !game.turning && !game.choosing && game.story.carried.length < 2);
-      $('t-wheel').textContent = pegging ? 'Turn' : lights.placing ? 'Other light' : game.choosing ? 'Set down a light' : game.turning ? 'Other kind' : 'Other wheel';
+      $('t-wheel').textContent = pegging ? 'Turn' : lights.placing ? 'Other light' : game.choosing ? 'Set down a light' : game.turning ? game.turnsTo : 'Other wheel';
     }, 250);
   }
   let sure = false;
