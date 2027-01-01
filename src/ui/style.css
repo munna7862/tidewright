@@ -89,9 +89,9 @@ kbd { font: inherit; font-size: 0.95em; color: var(--night); background: var(--i
 .drawing #hud #said { bottom: 190px; }
 @media (max-width: 1040px), (max-height: 520px) { #tray { gap: 3px; } #tray button { min-width: 44px; padding: 3px 4px; font-size: 10px; } #tray svg { width: 20px; height: 20px; margin: 0; } #tray i, #tray small { display: none; } }
 .by-touch #tray { bottom: 10px; max-width: calc(100vw - 128px); left: 12px; transform: none; justify-content: flex-start; }
-.by-touch .drawing #hud #prompt { left: 30vw; right: 14px; bottom: 74px; } .by-touch .drawing #t-jump { bottom: 130px !important; }
+.by-touch .drawing #hud #prompt { left: 30vw; right: 14px; bottom: 74px; } .by-touch .drawing #t-jump { bottom: 156px !important; }
 #t-draw { left: 14px; top: 302px; }
-@media (orientation: portrait) { .by-touch #tray { max-width: calc(100vw - 24px); } .by-touch .drawing #hud #prompt { bottom: 112px; } .by-touch .drawing #t-jump { bottom: 190px !important; } }
+@media (orientation: portrait) { .by-touch #tray { max-width: calc(100vw - 24px); } .by-touch .drawing #hud #prompt { bottom: 112px; } .by-touch .drawing #t-jump { bottom: 236px !important; } }
 @media (max-height: 420px) { .by-touch .drawing #t-draw { top: 12px; left: 104px; } .by-touch #t-draw { top: 244px; left: 96px; } }
 
 /* Touch screens: the words of the prompt become a button, and a few more stand at the edges. */
