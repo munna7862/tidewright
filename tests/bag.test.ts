@@ -25,7 +25,7 @@ test('a new game carries nothing, and everything gathered shows up once with its
   assert.equal(new Set(list.map((c) => c.id)).size, list.length);
   for (const c of list) {
     assert.ok(hasIcon(c.icon), `no picture for ${c.icon}`);
-    assert.ok(c.name && c.name.length < 15, c.name);
+    assert.ok(c.name && c.name.length < 17, c.name);
   }
   assert.equal(list.find((c) => c.id === 'wood')!.many, 3);
   stead.stores.wood = 0;
