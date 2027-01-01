@@ -60,6 +60,7 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 21. Coconut palms, bamboo, bananas and mangoes, each with a use of its own.
 22. Running water: the Long Fall above the tarn, a stream with a fall near Landing Bay, and pebbles in every bed.
 23. A deep forest of nine kinds of trees, with ferns, taro, hibiscus and reeds below, and deer, rabbits and parrots in it.
+24. **A cycle for two.** An old bicycle at the bay with a seat behind. It follows slopes, slides past trunks, and comes when you whistle.
 
 ### Growing it into a bigger open world
 

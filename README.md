@@ -29,6 +29,7 @@ Then open the address it prints, normally http://localhost:5173.
 | Q | Change which wheel, seed or dish is in your hand |
 | B | Peg out something to build; B again changes what, Q turns it |
 | F | Take out the fishing rod, or put it away |
+| V | Whistle for your cycle, or ring its bell |
 | C | Change between Tam and Juno |
 | Tab | Map and journal |
 | Esc | Menu |
@@ -57,6 +58,8 @@ The bed is wide enough for two. When you lie down, whoever comes along with you,
 Once a house stands, B also offers a garden, a hen yard, a field and a cow paddock. A garden has eight beds: hold E at a bed to sow it, with Q to choose carrots, cabbages, strawberries or sunflowers. Water it and it grows three times as fast; rain does the same. Hens lay a few eggs a day. After your first picking a wild goat comes to look over the fence, and a carrot or a cabbage wins her over, so that you can milk her. A cat moves in once you have slept in a house. A field has eight long strips for wheat, potatoes and pumpkins. Two sheaves of wheat make a bag of flour at the quern by its gate, and Gannet Mill, once it turns, makes one from every sheaf. The cow gives three jugs of milk a day, and her calf follows her about. Cook any of sixteen dishes at the hearth: a hot meal makes you quicker on your feet for nine island hours.
 
 Boats can be built too, once you have a house. Stand on a beach and press B: a rowing boat takes 10 logs and a rope, and a cutter 28 logs and 8 ropes. When the last piece is in she slides down to the water by herself. The rowing boat needs no wind, turns quickly and fits under the canal bridge. The cutter has two sails and is the fastest. The bells call any of your boats, with Q to choose which.
+
+An old cycle with a second seat stands beside the path at Landing Bay. Press E to climb on: forward pedals, back brakes, left and right steer, and Shift stands on the pedals. Whoever comes along with you sits behind. It rolls fastest on the footpaths, wades shallow streams, and stops at deep water, doors and edges. V whistles for it, wherever you left it.
 
 Two logs and a rope make a pair of fishing rods at any rope post. Press F by open water, look where the float should go and press E to cast. When the float goes under, press E at once and hold it to reel in. Let go whenever the fish runs, or the line parts. Twelve kinds live around Skerrow. Some come only at night, at sunrise and sunset, at low tide or in the rain, and the deep water needs a boat. The journal keeps count and says where to look next. Fish goes into the larder, and cooks well.
 
