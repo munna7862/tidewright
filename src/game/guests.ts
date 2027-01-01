@@ -513,10 +513,13 @@ export class Guests {
     const post = this.posts[i]!;
     if (slot.do === 'fire') {
       const c = this.hearth(h);
-      const a = 0.6 + i * 2.1;
-      const p = { x: c.x + Math.cos(a) * 1.9, z: c.z + Math.sin(a) * 1.9 };
-      if (!this.open(p.x, p.z, this.world.height(c.x, c.z, h.y + 1))) return null;
-      return { name: 'fire', ...p, near: 0.4, look: c, act: 'none', chat: i };
+      // A place of her own in the ring, a little further round or out where something stands.
+      for (const [turn, out] of [[0, 1.9], [0.4, 1.9], [-0.4, 1.9], [0.8, 2.3], [-0.8, 2.3], [0, 2.9]] as const) {
+        const a = 0.6 + i * 2.1 + turn;
+        const p = { x: c.x + Math.cos(a) * out, z: c.z + Math.sin(a) * out };
+        if (this.open(p.x, p.z, this.world.height(c.x, c.z, h.y + 1))) return { name: 'fire', ...p, near: 0.4, look: c, act: 'none', chat: i };
+      }
+      return null;
     }
     if (slot.do === 'shore') {
       const s = this.shore(h);
