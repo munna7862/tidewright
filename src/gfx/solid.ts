@@ -52,8 +52,8 @@ export function trunk(rows: readonly (readonly [number, number, number, number])
 
 export interface Skin { position: number[]; normal: number[]; index: number[] }
 
-/** Finds the skin of a field inside a box, with corners `cell` metres apart. Corners are put where the skin passes, so it is smooth. */
-export function mesh(f: Field3, lo: P3, hi: P3, cell: number): Skin {
+/** The same as `mesh`, in many small steps, for while the game runs. */
+export function* meshing(f: Field3, lo: P3, hi: P3, cell: number): Generator<void, Skin> {
   const n = [0, 1, 2].map((i) => Math.ceil((hi[i]! - lo[i]!) / cell) + 1) as [number, number, number];
   const [nx, ny, nz] = n;
   const v = new Float32Array(nx * ny * nz);
@@ -61,6 +61,7 @@ export function mesh(f: Field3, lo: P3, hi: P3, cell: number): Skin {
   const B = 3;
   const wide = cell * B * Math.sqrt(3) * 0.5 * 1.55 + cell;
   for (let c = 0; c < nz; c += B) for (let b = 0; b < ny; b += B) for (let a = 0; a < nx; a += B) {
+    if (a === 0) yield;
     const mid = f(lo[0] + (a + B / 2) * cell, lo[1] + (b + B / 2) * cell, lo[2] + (c + B / 2) * cell);
     const far = Math.abs(mid) > wide;
     for (let k = c; k < Math.min(nz, c + B); k++) for (let j = b; j < Math.min(ny, b + B); j++) for (let i = a; i < Math.min(nx, a + B); i++) {
@@ -72,6 +73,7 @@ export function mesh(f: Field3, lo: P3, hi: P3, cell: number): Skin {
   const step = [1, nx, nx * ny] as const;
   const e = cell * 0.5;
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    if (i === 0 && j % 8 === 0) yield;
     const at = i + j * nx + k * nx * ny;
     let [sx, sy, sz, hits] = [0, 0, 0, 0];
     for (let c = 0; c < 8; c++) {
@@ -118,3 +120,14 @@ export function mesh(f: Field3, lo: P3, hi: P3, cell: number): Skin {
   }
   return out;
 }
+
+/** Runs something that was made to go in small steps to its end. */
+export function finish<T>(work: Generator<void, T>): T {
+  for (;;) {
+    const r = work.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** Finds the skin of a field inside a box, with corners `cell` metres apart. Corners are put where the skin passes, so it is smooth. */
+export const mesh = (f: Field3, lo: P3, hi: P3, cell: number): Skin => finish(meshing(f, lo, hi, cell));

@@ -1,14 +1,17 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep } from '../core/math.ts';
 import type { Act, Who } from '../game/crew.ts';
+import type { GuestName } from '../game/guests.ts';
 import { makeMaterial } from './globals.ts';
-import { egg, limb, long3, mesh, smax, smin, trunk, type Field3, type P3 } from './solid.ts';
+import { egg, finish, limb, long3, meshing, smax, smin, trunk, type Field3, type P3 } from './solid.ts';
 
 /**
  * People. Each is a set of soft shapes, one for every garment, turned into a skin once and then bent by
  * fifteen bones. They stand on y 0, look along -z, and their right hand is at +x.
  */
 export type { Act, Who };
+/** Everybody who can be drawn. */
+export type Body = Who | GuestName;
 
 const HIPS = 0, CHEST = 1, HEAD = 2, ARM_R = 3, FORE_R = 4, HAND_R = 5, ARM_L = 6, FORE_L = 7, HAND_L = 8;
 const THIGH_R = 9, SHIN_R = 10, FOOT_R = 11, THIGH_L = 12, SHIN_L = 13, FOOT_L = 14;
@@ -37,7 +40,7 @@ const LINES: readonly [P3, P3][] = [
 ];
 
 /** What a surface is: the shader knows how each one looks. */
-const SKIN = 0, HAIR = 1, WOOL = 2, CANVAS = 3, LEATHER = 4, EYE = 5, SCARF = 6, BRASS = 7;
+const SKIN = 0, HAIR = 1, WOOL = 2, CANVAS = 3, LEATHER = 4, EYE = 5, SCARF = 6, BRASS = 7, STRAW = 8;
 
 interface Garment { kind: number; field: Field3; lo: P3; hi: P3; cell: number; bones: readonly number[]; /** How sharply one bone hands over to the next. */ crisp?: number }
 
@@ -52,19 +55,30 @@ const cut = (f: Field3, plane: Field3, k = 0.004): Field3 => (x, y, z) => smax(f
 const HX = 0, HY = 1.572, HZ = -0.004;
 
 /** The head, given as a woman's or a man's. */
-function head(who: Who): Field3 {
+/** What makes one face differ from another: how wide the face and the jaw are, how far down the chin, and how full nose and lips. */
+interface Face { wide: number; jaw: number; chin: number; nose: number; lips: number }
+const PLAIN: Face = { wide: 1, jaw: 1, chin: 0, nose: 1, lips: 1 };
+const FACES: Record<Body, Face> = {
+  juno: PLAIN, tam: PLAIN,
+  tori: { wide: 1.03, jaw: 1.08, chin: 0, nose: 1.22, lips: 1.3 },
+  kira: { wide: 1.07, jaw: 1.02, chin: 0.005, nose: 0.9, lips: 0.95 },
+  lyra: { wide: 0.96, jaw: 0.94, chin: -0.005, nose: 0.96, lips: 1.02 },
+};
+
+function head(who: Body): Field3 {
   const m = who === 'tam';
+  const own = FACES[who];
   const skull = egg([HX, HY + 0.03, HZ + 0.016], [0.077, 0.087, 0.093]);
-  const face = egg([0, HY - 0.026, HZ - 0.022], [m ? 0.064 : 0.0575, 0.082, 0.07]);
-  const jaw = egg([0, HY - 0.073, HZ - 0.036], [m ? 0.047 : 0.034, 0.032, 0.039]);
-  const chin = egg([0, HY - (m ? 0.098 : 0.095), HZ - 0.06], [m ? 0.021 : 0.0145, 0.0145, 0.0155]);
+  const face = egg([0, HY - 0.026, HZ - 0.022], [(m ? 0.064 : 0.0575) * own.wide, 0.082, 0.07]);
+  const jaw = egg([0, HY - 0.073, HZ - 0.036], [(m ? 0.047 : 0.034) * own.jaw, 0.032, 0.039]);
+  const chin = egg([0, HY - (m ? 0.098 : 0.095) + own.chin, HZ - 0.06], [m ? 0.021 : 0.0145, 0.0145, 0.0155]);
   const cheek = mirrored(egg([0.036, HY - 0.03, HZ - 0.056], [0.023, 0.021, 0.02]));
   const brow = mirrored(egg([0.027, HY + 0.02, HZ - 0.072], [m ? 0.027 : 0.024, 0.0095, 0.014]));
   const socket = mirrored(egg([0.0305, HY + 0.0005, HZ - 0.0955], [0.0185, 0.0125, 0.0165]));
-  const bridge = limb([0, HY + 0.008, HZ - 0.0835], [0, HY - 0.032, HZ - (m ? 0.107 : 0.103)], 0.0075, m ? 0.0108 : 0.0092);
-  const wings = mirrored(egg([0.0095, HY - 0.036, HZ - 0.0935], [0.0072, 0.0062, 0.0085]));
-  const upper = mirrored(egg([0.0075, HY - 0.0605, HZ - 0.0895], [0.0145, 0.0046, 0.0095]));
-  const lower = egg([0, HY - 0.0695, HZ - 0.0885], [0.0165, 0.0056, 0.0095]);
+  const bridge = limb([0, HY + 0.008, HZ - 0.0835], [0, HY - 0.032, HZ - (m ? 0.107 : 0.103)], 0.0075, (m ? 0.0108 : 0.0092) * own.nose);
+  const wings = mirrored(egg([0.0095 * own.nose, HY - 0.036, HZ - 0.0935], [0.0072 * own.nose, 0.0062, 0.0085]));
+  const upper = mirrored(egg([0.0075, HY - 0.0605, HZ - 0.0895], [0.0145, 0.0046 * own.lips, 0.0095]));
+  const lower = egg([0, HY - 0.0695, HZ - 0.0885], [0.0165, 0.0056 * own.lips, 0.0095]);
   // The corners of the mouth turn up a little.
   const slit = egg([0, HY - 0.0652, HZ - 0.102], [0.0235, 0.0013, 0.0095]);
   const line: Field3 = (x, y, z) => slit(x, y - Math.min(0.003, x * x * 7), z);
@@ -117,14 +131,12 @@ function hand(s: 1 | -1): Field3 {
   };
 }
 
-function wardrobe(who: Who): Garment[] {
-  const m = who === 'tam';
+/** Everything from the neck down. Women's clothes are cut alike, and dyed each in her own colours. */
+function clothes(m: boolean): Garment[] {
   const list: Garment[] = [];
   const box = (kind: number, field: Field3, lo: P3, hi: P3, cell: number, bones: readonly number[], crisp?: number): void => {
     list.push({ kind, field, lo, hi, cell, bones, ...(crisp ? { crisp } : {}) });
   };
-  const face = head(who);
-  box(SKIN, face, [-0.1, 1.36, -0.13], [0.1, 1.71, 0.125], 0.0056, [CHEST, HEAD]);
   for (const s of [1, -1] as const) {
     const [a, b] = [along(s, WRIST - 0.1), along(s, TIPS + 0.02)];
     box(SKIN, hand(s), [Math.min(a[0], b[0]) - 0.05, b[1] - 0.05, -0.08], [Math.max(a[0], b[0]) + 0.05, a[1] + 0.05, 0.06], 0.0062, s > 0 ? [FORE_R, HAND_R] : [FORE_L, HAND_L]);
@@ -180,12 +192,24 @@ function wardrobe(who: Who): Garment[] {
   box(BRASS, (x, y, z) => Math.max(Math.max(Math.abs(x) - 0.026, Math.abs(y - 0.925) - 0.024, Math.abs(z + (m ? 0.121 : 0.119)) - 0.005), -Math.max(Math.abs(x) - 0.017, Math.abs(y - 0.925) - 0.015)), [-0.04, 0.89, -0.14], [0.04, 0.96, -0.1], 0.0036, [HIPS]);
   box(LEATHER, (x, y, z) => { const q = [Math.max(0, Math.abs(x - 0.177) - 0.012), Math.max(0, Math.abs(y - 0.872) - 0.043), Math.max(0, Math.abs(z - 0.0) - 0.038)] as const; return Math.min(long3(q[0], q[1], q[2]) - 0.012, long3(Math.max(0, Math.abs(x - 0.181) - 0.013), Math.max(0, Math.abs(y - 0.895) - 0.018), q[2]) - 0.0145); }, [0.14, 0.8, -0.065], [0.225, 0.945, 0.065], 0.0066, [HIPS]);
 
+  return list;
+}
+
+/** Face and hair, and what is worn over it. */
+function top(who: Body): Garment[] {
+  const m = who === 'tam';
+  const list: Garment[] = [];
+  const box = (kind: number, field: Field3, lo: P3, hi: P3, cell: number, bones: readonly number[], crisp?: number): void => {
+    list.push({ kind, field, lo, hi, cell, bones, ...(crisp ? { crisp } : {}) });
+  };
+  const face = head(who);
+  box(SKIN, face, [-0.1, 1.36, -0.13], [0.1, 1.71, 0.125], 0.0056, [CHEST, HEAD]);
   box(EYE, mirrored(egg([0.0305, HY - 0.0002, HZ - 0.0765], [0.0128, 0.0128, 0.0128])), [-0.05, HY - 0.02, HZ - 0.095], [0.05, HY + 0.02, HZ - 0.055], 0.0028, [HEAD]);
   const brows = mirrored(join(0.004, limb([0.0135, HY + 0.0255, HZ - 0.0905], [0.029, HY + 0.0285, HZ - 0.0868], m ? 0.0036 : 0.0025, m ? 0.0036 : 0.0025), limb([0.029, HY + 0.0285, HZ - 0.0868], [0.0465, HY + 0.022, HZ - 0.0725], m ? 0.0036 : 0.0025, 0.0012)));
   box(HAIR, brows, [-0.056, HY + 0.01, HZ - 0.1], [0.056, HY + 0.036, HZ - 0.062], 0.0024, [HEAD]);
 
   const strands = (x: number, y: number, z: number): number => 0.0016 * Math.sin(Math.atan2(x, y - HY) * 46 + z * 30) + 0.0012 * Math.sin(Math.atan2(x, y - HY) * 97 - z * 50);
-  if (!m) {
+  if (who === 'juno') {
     // Hair drawn back from a parting into one thick braid, under a scarf.
     const cap = egg([0, HY + 0.031, HZ + 0.02], [0.087, 0.0955, 0.099]);
     const nape = egg([0, HY - 0.028, HZ + 0.062], [0.064, 0.055, 0.045]);
@@ -214,6 +238,71 @@ function wardrobe(who: Who): Garment[] {
       return Math.max(shell, Math.abs(lean - 0.062 + Math.abs(x) * 0.18) - 0.021) + 0.0012 * Math.sin(lean * 330);
     };
     box(SCARF, cloth, [-0.105, HY - 0.03, -0.12], [0.105, HY + 0.145, 0.14], 0.005, [HEAD]);
+  } else if (who === 'tori') {
+    // Short, close curls, a wide band, and a ring in each ear.
+    const cap = egg([0, HY + 0.036, HZ + 0.02], [0.0925, 0.0985, 0.1025]);
+    const nape = egg([0, HY - 0.022, HZ + 0.058], [0.07, 0.05, 0.044]);
+    const window = egg([0, HY - 0.026, HZ - 0.096], [0.0655, 0.0945, 0.08]);
+    const over = mirrored(egg([0.088, HY - 0.018, HZ + 0.004], [0.022, 0.03, 0.024]));
+    const curl = (x: number, y: number, z: number): number => 0.0042 * (Math.sin(x * 210 + Math.sin(z * 90) * 1.4) * Math.sin(y * 200 + 1) * Math.sin(z * 205 + Math.sin(x * 80)) + 0.5 * Math.sin(x * 120 - z * 130) * Math.sin(y * 125));
+    box(HAIR, (x, y, z) => smax(smax(smin(cap(x, y, z), nape(x, y, z), 0.02), -window(x, y, z), 0.008), -over(x, y, z), 0.006) + curl(x, y, z), [-0.112, HY - 0.085, -0.115], [0.112, HY + 0.15, 0.14], 0.0044, [HEAD]);
+    const band: Field3 = (x, y, z) => {
+      const lean = (y - HY) * 0.95 - (z - HZ) * 0.31;
+      return Math.max(Math.abs(cap(x, y, z) - 0.005) - 0.0032, Math.abs(lean - 0.078) - 0.0135);
+    };
+    box(SCARF, band, [-0.115, HY + 0.01, -0.13], [0.115, HY + 0.145, 0.14], 0.005, [HEAD]);
+    const ring: Field3 = (x, y, z) => long3(long3(y - HY + 0.052, z - HZ - 0.016) - 0.0145, Math.abs(x) - 0.083) - 0.0019;
+    box(BRASS, ring, [-0.09, HY - 0.075, HZ - 0.005], [0.09, HY - 0.03, HZ + 0.037], 0.0028, [HEAD]);
+  } else if (who === 'kira') {
+    // A straight bob to the jaw with a fringe, and a cloth knotted over it.
+    const cap = egg([0, HY + 0.031, HZ + 0.018], [0.0895, 0.0965, 0.1]);
+    const fall = mirrored(join(0.02, limb([0.066, HY + 0.02, HZ + 0.01], [0.071, HY - 0.072, HZ - 0.006], 0.026, 0.021), limb([0.05, HY + 0.01, HZ + 0.05], [0.054, HY - 0.075, HZ + 0.052], 0.036, 0.028)));
+    const back = egg([0, HY - 0.03, HZ + 0.064], [0.068, 0.06, 0.042]);
+    const window = egg([0, HY - 0.036, HZ - 0.1], [0.058, 0.086, 0.082]);
+    const fringe: Field3 = (x, y, z) => Math.max(cap(x, y, z) - 0.001, HY + 0.033 + 0.05 * x * x * 40 * 0.1 - y, z - HZ + 0.03);
+    box(HAIR, (x, y, z) => {
+      let d = smin(smin(cap(x, y, z), fall(x, y, z), 0.018), back(x, y, z), 0.018);
+      d = smax(d, -window(x, y, z), 0.008);
+      d = smin(d, fringe(x, y, z), 0.004);
+      return smax(d, HY - 0.083 - y, 0.005) + 0.0015 * Math.sin(Math.atan2(x, z - HZ) * 60 + y * 12);
+    }, [-0.115, HY - 0.1, -0.115], [0.115, HY + 0.145, 0.14], 0.005, [HEAD]);
+    const cloth: Field3 = (x, y, z) => {
+      const lean = (y - HY) * 0.9 - (z - HZ) * 0.43;
+      return Math.max(Math.abs(cap(x, y, z) - 0.0042) - 0.003, 0.052 - lean) + 0.0014 * Math.sin(lean * 210 + x * 40);
+    };
+    box(SCARF, cloth, [-0.115, HY - 0.02, -0.12], [0.115, HY + 0.15, 0.145], 0.005, [HEAD]);
+    box(SCARF, join(0.006, egg([0, HY - 0.012, HZ + 0.122], [0.017, 0.013, 0.012]), limb([0.006, HY - 0.018, HZ + 0.122], [0.028, HY - 0.075, HZ + 0.13], 0.008, 0.013), limb([-0.006, HY - 0.018, HZ + 0.122], [-0.02, HY - 0.085, HZ + 0.128], 0.008, 0.012)), [-0.05, HY - 0.11, HZ + 0.095], [0.055, HY + 0.01, HZ + 0.155], 0.0048, [HEAD]);
+  } else if (who === 'lyra') {
+    // Long fair hair in one loose plait over the shoulder, under a wide straw hat.
+    const cap = egg([0, HY + 0.028, HZ + 0.02], [0.088, 0.0945, 0.0985]);
+    const nape = egg([0, HY - 0.035, HZ + 0.055], [0.07, 0.06, 0.046]);
+    const sides = mirrored(limb([0.07, HY + 0.01, HZ + 0.006], [0.066, HY - 0.068, HZ + 0.016], 0.019, 0.013));
+    const window = egg([0, HY - 0.026, HZ - 0.095], [0.0655, 0.0945, 0.08]);
+    box(HAIR, (x, y, z) => smax(smin(smin(cap(x, y, z), nape(x, y, z), 0.02), sides(x, y, z), 0.012), -window(x, y, z), 0.01) + strands(x, y, z), [-0.11, HY - 0.105, -0.11], [0.11, HY + 0.145, 0.135], 0.005, [HEAD]);
+    // From behind the left ear, forwards over the collar and down.
+    const path = (t: number): P3 => [lerp(-0.055, -0.082, smoothstep(0, 0.35, t)), HY - 0.075 - t * 0.4, lerp(HZ + 0.055, -0.108, smoothstep(0, 0.42, t))];
+    const knots = Array.from({ length: 13 }, (_, i): Field3 => {
+      const [x, y, z] = path(i / 12);
+      const r = lerp(0.025, 0.0145, i / 12);
+      return join(0.004, egg([x + (i % 2 ? 1 : -1) * r * 0.36, y, z], [r * 0.86, r * 1.05, r * 0.74]), egg([x + (i % 2 ? -1 : 1) * r * 0.42, y - r * 0.45, z - 0.002], [r * 0.7, r * 0.9, r * 0.66]));
+    });
+    const end = path(1);
+    const tail = limb([end[0], end[1] - 0.012, end[2]], [end[0], end[1] - 0.06, end[2] + 0.002], 0.011, 0.007);
+    box(HAIR, (x, y, z) => { let d = tail(x, y, z); for (const f of knots) d = Math.min(d, f(x, y, z)); return d + 0.0009 * Math.sin(y * 900 + x * 700); }, [-0.125, HY - 0.55, -0.145], [-0.02, HY - 0.03, HZ + 0.095], 0.0048, [CHEST, HEAD]);
+    const hat: Field3 = (x, y, z) => {
+      const [u, v] = [(y - HY - 0.062) * 0.985 - (z - HZ) * 0.16, (z - HZ - 0.018) * 0.985 + (y - HY - 0.062) * 0.16];
+      const r = long3(x, v);
+      const droop = -0.02 * smoothstep(0.1, 0.24, r) + 0.006 * Math.sin(Math.atan2(x, v) * 3 + 0.7) * smoothstep(0.14, 0.24, r);
+      const brim = Math.max(Math.abs(u - droop) - 0.0034, r - 0.238, 0.088 - r);
+      const crown = Math.max(Math.abs(Math.max(long3(r * 0.98, Math.max(0, u - 0.03) * 1.35) - 0.0985, u - 0.085)) - 0.0034, -0.004 - u);
+      return smin(brim, crown, 0.006);
+    };
+    box(STRAW, hat, [-0.25, HY - 0.01, -0.26], [0.25, HY + 0.2, 0.27], 0.0078, [HEAD]);
+    const ribbon: Field3 = (x, y, z) => {
+      const [u, v] = [(y - HY - 0.062) * 0.985 - (z - HZ) * 0.16, (z - HZ - 0.018) * 0.985 + (y - HY - 0.062) * 0.16];
+      return Math.max(Math.abs(long3(x, v) * 0.98 - 0.1035) - 0.003, Math.abs(u - 0.016) - 0.0125);
+    };
+    box(SCARF, ribbon, [-0.12, HY + 0.02, -0.13], [0.12, HY + 0.12, 0.14], 0.005, [HEAD]);
   } else {
     const crop = egg([0, HY + 0.031, HZ + 0.02], [0.0835, 0.092, 0.0965]);
     const window = egg([0, HY - 0.028, HZ - 0.092], [0.068, 0.0935, 0.076]);
@@ -242,18 +331,16 @@ function between(p: readonly number[], [a, b]: readonly [P3, P3]): number {
   return long3(p[0]! - a[0] - d[0] * t, p[1]! - a[1] - d[1] * t, p[2]! - a[2] - d[2] * t);
 }
 
-/** Sews all the garments into one skin, with the bones that move each corner. */
-function sew(who: Who): THREE.BufferGeometry {
-  const position: number[] = [];
-  const normal: number[] = [];
-  const kind: number[] = [];
-  const bone: number[] = [];
-  const weight: number[] = [];
-  const index: number[] = [];
-  for (const g of wardrobe(who)) {
-    const base = position.length / 3;
-    const s = mesh(g.field, g.lo, g.hi, g.cell);
+/** One garment as a skin, with the bones that move each corner. */
+interface Cut { position: number[]; normal: number[]; bone: number[]; weight: number[]; index: number[]; kind: number }
+
+function* tailor(garments: readonly Garment[]): Generator<void, Cut[]> {
+  const cuts: Cut[] = [];
+  for (const g of garments) {
+    const s = yield* meshing(g.field, g.lo, g.hi, g.cell);
+    const cutOut: Cut = { position: s.position, normal: s.normal, bone: [], weight: [], index: s.index, kind: g.kind };
     for (let i = 0; i < s.position.length; i += 3) {
+      if (i % 600 === 0) yield;
       const p = [s.position[i]!, s.position[i + 1]!, s.position[i + 2]!];
       const power = g.crisp ?? 7;
       const pulls = g.bones
@@ -263,22 +350,46 @@ function sew(who: Who): THREE.BufferGeometry {
         .map((b) => ({ b, w: (1 / (between(p, LINES[b]!) + 0.012) ** power) * (b === THIGH_R || b === THIGH_L ? smoothstep(0.9, 0.8, p[1]!) + 1e-6 : 1) })).sort((a, b) => b.w - a.w).slice(0, 4);
       const sum = pulls.reduce((t, q) => t + q.w, 0);
       for (let k = 0; k < 4; k++) {
-        bone.push(pulls[k]?.b ?? 0);
-        weight.push((pulls[k]?.w ?? 0) / sum);
+        cutOut.bone.push(pulls[k]?.b ?? 0);
+        cutOut.weight.push((pulls[k]?.w ?? 0) / sum);
       }
-      position.push(...p);
-      normal.push(s.normal[i]!, s.normal[i + 1]!, s.normal[i + 2]!);
-      kind.push(g.kind);
     }
-    for (const i of s.index) index.push(base + i);
+    cuts.push(cutOut);
   }
+  return cuts;
+}
+
+const wardrobes = new Map<boolean, Cut[]>();
+
+/** Sews all the garments into one skin. Clothes that somebody else already wears are not cut again. */
+function* sew(who: Body): Generator<void, THREE.BufferGeometry> {
+  const m = who === 'tam';
+  let worn = wardrobes.get(m);
+  if (!worn) wardrobes.set(m, worn = yield* tailor(clothes(m)));
+  const all = [...worn, ...(yield* tailor(top(who)))];
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-  geometry.setAttribute('aKind', new THREE.Float32BufferAttribute(kind, 1));
-  geometry.setAttribute('aBone', new THREE.Float32BufferAttribute(bone, 4));
-  geometry.setAttribute('aPull', new THREE.Float32BufferAttribute(weight, 4));
-  geometry.setIndex(index);
+  const corners = all.reduce((n, c) => n + c.position.length / 3, 0);
+  const attribute = (name: string, size: number, pick: (c: Cut) => readonly number[]): void => {
+    const data = new Float32Array(corners * size);
+    let at = 0;
+    for (const c of all) {
+      data.set(pick(c), at);
+      at += (c.position.length / 3) * size;
+    }
+    geometry.setAttribute(name, new THREE.BufferAttribute(data, size));
+  };
+  attribute('position', 3, (c) => c.position);
+  attribute('normal', 3, (c) => c.normal);
+  attribute('aBone', 4, (c) => c.bone);
+  attribute('aPull', 4, (c) => c.weight);
+  attribute('aKind', 1, (c) => new Array<number>(c.position.length / 3).fill(c.kind));
+  const index = new Uint32Array(all.reduce((n, c) => n + c.index.length, 0));
+  let [base, at] = [0, 0];
+  for (const c of all) {
+    for (const i of c.index) index[at++] = base + i;
+    base += c.position.length / 3;
+  }
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
   return geometry;
 }
 
@@ -308,12 +419,16 @@ void main(){ vec3 n=normalize(vNormal),v=normalize(uCamPos-vPos),p=vRest; if(!gl
   else if(vKind==${LEATHER}){ float c=vfbm3(p*30.); s.albedo=uBoot*(.65+.7*c); s.albedo*=mix(.30,1.,smoothstep(.018,.022,p.y)); s.albedo=mix(s.albedo,vec3(.17,.13,.085),smoothstep(.10,.02,p.y)*smoothstep(.4,.7,c)*.6); n=bump(n,c,.004*mid); s.rough=.55; gGloss=.7; }
   else if(vKind==${EYE}){ vec3 c=vec3(f.x>0.?.0305:-.0305,-.0002,-.0765); vec3 q=normalize(f-c); vec2 g=q.xy-uGaze; float r=length(g); float iris=smoothstep(.50,.46,r); s.albedo=mix(vec3(.74,.70,.65),mix(vec3(.10,.045,.018),vec3(.21,.105,.04),smoothstep(.46,.18,r)+.3*vnoise(vec2(atan(g.y,g.x)*9.,r*3.))),iris); s.albedo*=mix(1.,.05,smoothstep(.235,.205,r)); s.albedo*=mix(1.,.45,smoothstep(.47,.50,r)*iris); s.albedo*=1.-.55*smoothstep(.05,.62,q.y); s.rough=.06; s.ao=.6; s.glow=vec3(.0); if(uBlink>.5){ s.albedo=uSkin*.88; s.rough=.5; if(abs(q.y+.28)<.09) s.albedo=vec3(.03,.02,.015); } }
   else if(vKind==${SCARF}){ vec2 q=vec2(atan(f.x,f.y)*34.,(f.z-f.y)*230.); float dots=uBeard<.5?smoothstep(.30,.22,length(fract(vec2(atan(f.x,-f.z)*9.,(f.y*.94-f.z*.34)*62.+.5*mod(floor(atan(f.x,-f.z)*9.),2.)))-.5)):0.; float k=vnoise(q*2.); s.albedo=mix(uScarf,vec3(.78,.72,.60),dots*.85)*(.75+.4*k); if(uBeard>.5){ float ribs=.5+.5*sin(atan(f.x,-f.z)*130.); s.albedo*=.75+.35*ribs; n=bump(n,ribs,.002*fine); } s.rough=.92; s.thin=.08; gGloss=.3; }
+  else if(vKind==${STRAW}){ float r=length(f.xz),a=atan(f.x,f.z); float plait=.5+.5*sin(r*620.+2.*sin(a*60.)); float k=sin(a*90.+r*300.); s.albedo=vec3(.56,.43,.21)*(.72+.34*mix(.7,plait,fine))*(.9+.14*k*fine); n=bump(n,plait,.0016*fine); s.rough=.8; s.thin=.25; gGloss=.3; }
   else { s.albedo=vec3(.75,.52,.22)*(.7+.4*vnoise3(p*90.)); s.metal=1.; s.rough=.32; }
   /* Arms, chin and hem shade what is close under them. */ s.ao*=mix(.72,1.,smoothstep(.0,.35,vPos.y-groundHeight(vPos.xz))); s.normal=n; soak(s,uWet*.45); o=vec4(shade(s,vPos,v,keyShade(vPos+n*.012,n,gl_FragCoord.xy)),1.); }`;
 
-const LOOKS: Record<Who, { tall: number; colours: Record<string, readonly [number, number, number]> }> = {
+const LOOKS: Record<Body, { tall: number; colours: Record<string, readonly [number, number, number]> }> = {
   juno: { tall: 1, colours: { uSkin: [0.42, 0.235, 0.14], uHair: [0.022, 0.014, 0.011], uWool: [0.62, 0.345, 0.05], uCloth: [0.045, 0.105, 0.125], uBoot: [0.13, 0.062, 0.03], uScarf: [0.36, 0.045, 0.035] } },
   tam: { tall: 1.055, colours: { uSkin: [0.46, 0.275, 0.18], uHair: [0.04, 0.022, 0.014], uWool: [0.045, 0.075, 0.14], uCloth: [0.17, 0.125, 0.08], uBoot: [0.07, 0.045, 0.03], uScarf: [0.33, 0.085, 0.04] } },
+  tori: { tall: 1.045, colours: { uSkin: [0.17, 0.085, 0.05], uHair: [0.012, 0.009, 0.008], uWool: [0.4, 0.075, 0.05], uCloth: [0.05, 0.055, 0.09], uBoot: [0.06, 0.035, 0.025], uScarf: [0.62, 0.42, 0.08] } },
+  kira: { tall: 0.955, colours: { uSkin: [0.47, 0.285, 0.185], uHair: [0.012, 0.011, 0.014], uWool: [0.03, 0.2, 0.19], uCloth: [0.2, 0.155, 0.1], uBoot: [0.15, 0.075, 0.03], uScarf: [0.5, 0.05, 0.04] } },
+  lyra: { tall: 0.995, colours: { uSkin: [0.52, 0.31, 0.215], uHair: [0.42, 0.33, 0.19], uWool: [0.27, 0.2, 0.42], uCloth: [0.3, 0.27, 0.21], uBoot: [0.1, 0.055, 0.035], uScarf: [0.2, 0.3, 0.12] } },
 };
 
 /** What a person is doing, for the picture. */
@@ -524,13 +639,13 @@ function strike(d: Doing, time: number): Pose {
   return p;
 }
 
-const skins = new Map<Who, THREE.BufferGeometry>();
+const skins = new Map<Body, THREE.BufferGeometry>();
 
 /** One person, drawn. */
 export class Figure {
   readonly mesh: THREE.Mesh;
   readonly shadow: THREE.Mesh;
-  readonly who: Who;
+  readonly who: Body;
   /** Where the right and left hand are, for tools, and the chest, for loads. */
   readonly right = new THREE.Matrix4();
   readonly left = new THREE.Matrix4();
@@ -541,10 +656,16 @@ export class Figure {
   private time = Math.random() * 20;
   private blink = 2;
 
-  constructor(who: Who) {
+  /** Somebody new, drawn in small steps so that the game does not stumble. */
+  static* drawn(who: Body): Generator<void, Figure> {
+    if (!skins.has(who)) skins.set(who, yield* sew(who));
+    return new Figure(who);
+  }
+
+  constructor(who: Body) {
     this.who = who;
     let skin = skins.get(who);
-    if (!skin) skins.set(who, skin = sew(who));
+    if (!skin) skins.set(who, skin = finish(sew(who)));
     const look = LOOKS[who];
     const uniforms: Record<string, { value: unknown }> = { uBones: { value: this.bones }, uBlink: { value: 0 }, uBeard: { value: who === 'tam' ? 1 : 0 }, uGaze: { value: new THREE.Vector2() } };
     for (const [name, c] of Object.entries(look.colours)) uniforms[name] = { value: new THREE.Color(...c) };

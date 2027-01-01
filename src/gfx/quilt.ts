@@ -8,10 +8,10 @@ import { STUFF } from './kit.ts';
 export const SIDE = 0.38;
 
 /** A blanket drawn up to the chest, in the house's own metres. `sides` says who lies under it: 1 next to the room, -1 by the wall. */
-export function quilt(sides: readonly number[]): THREE.BufferGeometry {
+export function quilt(sides: readonly number[], wide: number = HOUSE.bed.w + 0.03): THREE.BufferGeometry {
   const { bed } = HOUSE;
   const [nx, nz] = [64, 48];
-  const [half, top, end] = [bed.w + 0.03, bed.z - bed.d + 0.56, bed.z + bed.d + 0.02];
+  const [half, top, end] = [wide, bed.z - bed.d + 0.56, bed.z + bed.d + 0.02];
   const at: number[] = [];
   const uv: number[] = [];
   const mat: number[] = [];

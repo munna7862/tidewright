@@ -179,3 +179,8 @@ export const BERTHS = [
   { id: 'landing', x: 64.7, z: 719, turn: Math.PI / 2, more: [[59.3, 730, -1, 0], [59.3, 739, -1, 0], [64.7, 746, 1, 0], [64.7, 737, 1, 0], [64.7, 728, 1, 0]], off: [1, 0], bell: { x: 61.3, z: 714 } },
   { id: 'quay', x: 592, z: 474.4, turn: 0, more: [[582.6, 474.4, 0, 1], [573.4, 474.4, 0, 1], [620.2, 474.4, 0, 1], [610.8, 474.4, 0, 1], [601.4, 474.4, 0, 1]], off: [0, 1], bell: { x: 586, z: 471.9 } },
 ] as const;
+
+/** Where a broken ship can lie: on the sand east of Landing Bay, or west of it if something of yours is in the way. Her bow looks out to sea. */
+export const WRECK_SITES = [{ x: 326, z: 716, turn: -0.806 }, { x: -421, z: 637, turn: -1.52 }] as const;
+/** Ground round her on which nobody builds. */
+export const WRECK_ROOM = 23;

@@ -203,7 +203,7 @@ test('she never swings a hammer away from the house', () => {
 test('one walk that fails spoils nothing, and no logs are ever lost', () => {
   const isle = new Isle(79, 631, { ...newHomestead(), axe: true, homes: plot(70, 622, 0.35, 5) });
   for (let i = 0; i < 4; i++) isle.stead.woods.piles.push({ x: 84 + i * 3, z: 618, turn: 0, logs: 4 });
-  (isle.crew as unknown as { way: { tries: number } }).way.tries = 9;
+  (isle.crew as unknown as { legs: { way: { tries: number } } }).legs.way.tries = 9;
   let most = 0;
   for (let s = 0; s < 150; s += DT) {
     isle.tick();

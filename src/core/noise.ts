@@ -90,3 +90,9 @@ export function ridged2(x: number, y: number, seed: number, octaves: number): nu
   }
   return sum / norm;
 }
+
+/** A number from 0 to 1 for anything that only has to look scattered. */
+export const hash1 = (n: number): number => {
+  const s = Math.sin(n * 127.1 + 11.7) * 43758.5453;
+  return s - Math.floor(s);
+};

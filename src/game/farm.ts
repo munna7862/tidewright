@@ -251,6 +251,18 @@ export class Farm {
     return this.lot.works.filter((h) => h.kind === kind && h.built >= whole(h));
   }
 
+  /** Waters every bed of the plots that fit. Gives how many were dry. */
+  drench(fits: (h: HomeState) => boolean): number {
+    let n = 0;
+    for (const h of this.ground.filter(fits)) for (const b of this.bedsOf(h)) {
+      if (!b.crop || b.grown >= 1) continue;
+      if (b.wet <= 0) n++;
+      b.wet = WATERING;
+      this.changes++;
+    }
+    return n;
+  }
+
   gain(f: Food, n: number): void {
     this.last = [f, ...(this.quiet < 14 ? this.last.filter((q) => q !== f) : [])].slice(0, 5);
     this.larder[f] = Math.min(999, this.larder[f] + n);

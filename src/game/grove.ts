@@ -196,6 +196,16 @@ export class Grove {
     return this.trees.some((t) => Math.hypot(t.x - x, t.z - z) < ROOM);
   }
 
+  /** Waters every young tree that fits. Gives how many were dry. */
+  drench(fits: (t: Planted) => boolean): number {
+    let n = 0;
+    for (const t of this.trees) if (t.grown < 1 && fits(t)) {
+      if (t.wet <= 0) n++;
+      t.wet = DAMP;
+    }
+    return n;
+  }
+
   step(hours: number, rain: number): void {
     const past = this.hours < 0 ? 0 : Math.max(0, hours - this.hours);
     this.hours = hours;

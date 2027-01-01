@@ -70,7 +70,7 @@ export class Chart {
 
   /** Draws the chart with the places you know and an arrow where you stand. */
   draw(x: number, z: number, yaw: number, known: ReadonlySet<string>, boats: readonly { x: number; z: number; aboard: boolean }[],
-    homes: readonly { x: number; z: number; built: number; kind?: string; turn?: number }[] = [], mate: { x: number; z: number; name: string } | null = null, cycle: { x: number; z: number } | null = null): void {
+    homes: readonly { x: number; z: number; built: number; kind?: string; turn?: number }[] = [], mate: { x: number; z: number; name: string } | null = null, cycle: { x: number; z: number } | null = null, wreck: { x: number; z: number } | null = null, guests: { x: number; z: number } | null = null): void {
     this.chart ??= drawChart(this.ground);
     const c = this.canvas.getContext('2d')!;
     c.drawImage(this.chart, 0, 0);
@@ -163,6 +163,45 @@ export class Chart {
         c.lineTo(cx - 2.5, cz - 5);
         c.lineTo(cx + 2.5, cz - 5);
         c.lineTo(cx + 5, cz);
+        c.stroke();
+      }
+    }
+    if (wreck) {
+      const [wx, wz] = [at(wreck.x), at(wreck.z)];
+      c.fillStyle = '#4a2d1c';
+      c.strokeStyle = '#f4ead2';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(wx - 10, wz - 3);
+      c.lineTo(wx - 1, wz - 2);
+      c.lineTo(wx - 3, wz + 5);
+      c.lineTo(wx - 7, wz + 4);
+      c.closePath();
+      c.moveTo(wx + 2, wz - 1);
+      c.lineTo(wx + 10, wz - 5);
+      c.lineTo(wx + 6, wz + 4);
+      c.lineTo(wx + 2, wz + 5);
+      c.closePath();
+      c.moveTo(wx - 6, wz - 3);
+      c.lineTo(wx - 1, wz - 12);
+      c.lineTo(wx + 1, wz - 11);
+      c.lineTo(wx - 4, wz - 2);
+      c.closePath();
+      c.stroke();
+      c.fill();
+      c.lineWidth = 4;
+      c.strokeStyle = 'rgba(232,218,180,0.85)';
+      c.strokeText('The wreck', wx, wz + 21);
+      c.fillText('The wreck', wx, wz + 21);
+    }
+    if (guests) {
+      c.fillStyle = '#7a5aa8';
+      c.strokeStyle = '#4a2d1c';
+      c.lineWidth = 1.2;
+      for (const s of [-6, 0, 6]) {
+        c.beginPath();
+        c.arc(at(guests.x) + s, at(guests.z) - 9, 2.8, 0, 7);
+        c.fill();
         c.stroke();
       }
     }

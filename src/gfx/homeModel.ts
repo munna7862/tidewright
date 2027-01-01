@@ -260,9 +260,33 @@ function pegs(good: boolean, kind: Kind): Kit {
 
 const FLAME_VERTEX = /* glsl */ `out vec2 vAt; void main(){ vAt=uv; vec4 c=modelMatrix*vec4(0.,0.,0.,1.); vec3 v=normalize(vec3(uCamPos.x-c.x,0.,uCamPos.z-c.z)); vec3 x=vec3(v.z,0.,-v.x); vec3 p=c.xyz+x*(uv.x-.5)*.62+vec3(0.,uv.y*.62,0.); gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
 const FLAME_FRAGMENT = /* glsl */ `in vec2 vAt; layout(location=0) out vec4 o; uniform float uBright; void main(){ vec2 p=vec2((vAt.x-.5)*2.,vAt.y); float n=vfbm(vec2(p.x*2.2,p.y*2.4-uTime*2.1)); float w=(1.-p.y)*(.72+.35*sin(uTime*7.+p.y*4.)*.2); float body=1.-abs(p.x+(n-.5)*.9*p.y)/max(w,.02); float f=smoothstep(.0,.75,body+ (n-.55)*1.3)*smoothstep(0.,.08,p.y)*smoothstep(1.,.55,p.y); vec3 c=mix(vec3(1.,.22,.02),vec3(1.,.72,.25),f*f); o=vec4(c*f*uBright,f*.6); }`;
-const SMOKE_VERTEX = /* glsl */ `out vec2 vAt; out float vAge; void main(){ float n=float(gl_InstanceID); float t=fract(uTime*.045+n/14.); vAge=t; vAt=uv*2.-1.; vec4 c=modelMatrix*vec4(0.,0.,0.,1.); vec3 p=c.xyz; float blow=uWind.z; p.xz+=uWind.xy*(t*t*(4.+16.*blow)+t*1.5)+vec2(sin(n*2.4+t*5.),cos(n*1.7+t*4.))*.35*t; p.y+=t*(9.-4.*blow);
-  vec3 v=normalize(uCamPos-p); vec3 x=normalize(cross(vec3(0.,1.,0.),v)),y=cross(v,x); float r=.16+2.1*t; float a=n*1.9+t*2.; vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*vAt; p+=(x*q.x+y*q.y)*r; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
-const SMOKE_FRAGMENT = /* glsl */ `in vec2 vAt; in float vAge; layout(location=0) out vec4 o; void main(){ float d=1.-dot(vAt,vAt); if(d<=0.) discard; float n=vfbm(vAt*1.6+vAge*9.); vec3 c=(skyLight(vec3(0.,1.,0.))*.17+uKeyColor*.05)*vec3(.92,.95,1.); o=vec4(c,d*d*smoothstep(.2,.7,n)*.95*smoothstep(0.,.04,vAge)*(1.-vAge)*(1.-vAge)); }`;
+const SMOKE_VERTEX = /* glsl */ `uniform float uPuffs; out vec2 vAt; out float vAge; flat out float vBig; void main(){ float n=float(gl_InstanceID); float t=fract(uTime*.045+n/uPuffs); vAge=t; vAt=uv*2.-1.; vec4 c=modelMatrix*vec4(0.,0.,0.,1.); vec3 p=c.xyz; float blow=uWind.z,big=length(modelMatrix[1].xyz); vBig=big; p.xz+=uWind.xy*(t*t*(4.+16.*blow)+t*1.5)*mix(1.,big,.35)+vec2(sin(n*2.4+t*5.),cos(n*1.7+t*4.))*.35*t*big; p.y+=big*t*(9.-4.*blow);
+  vec3 v=normalize(uCamPos-p); vec3 x=normalize(cross(vec3(0.,1.,0.),v)),y=cross(v,x); float r=(.16+2.1*t)*mix(1.,big,.7); float a=n*1.9+t*2.; vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*vAt; p+=(x*q.x+y*q.y)*r; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
+const SMOKE_FRAGMENT = /* glsl */ `in vec2 vAt; in float vAge; flat in float vBig; layout(location=0) out vec4 o; void main(){ float d=1.-dot(vAt,vAt); if(d<=0.) discard; float n=vfbm(vAt*1.6+vAge*9.); vec3 c=(skyLight(vec3(0.,1.,0.))*.17+uKeyColor*.05)*vec3(.92,.95,1.)*mix(1.,.2+.25*vAge,step(1.5,vBig)); o=vec4(c,d*d*smoothstep(.2-.25*step(1.5,vBig),vBig>1.5?.35:.7,n)*.95*smoothstep(0.,.04,vAge)*(1.-vAge)*(vBig>1.5?1.:1.-vAge)); }`;
+
+const AIR = { transparent: true, depthWrite: false, side: THREE.DoubleSide } as const;
+const light = (m: THREE.Mesh): THREE.Mesh => {
+  m.frustumCulled = false;
+  m.visible = false;
+  m.renderOrder = 8;
+  return m;
+};
+/** A small fire. It is drawn after solid things. */
+export const makeFlame = (): THREE.Mesh => light(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), makeMaterial({
+  name: 'hearth fire', vertex: FLAME_VERTEX, fragment: FLAME_FRAGMENT, uniforms: { uBright: { value: 3 } },
+  params: { ...AIR, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor },
+})));
+/** Columns of smoke, as many as there are chimneys to draw. One that is scaled up is dark, to be seen against the sky. */
+export function makeSmoke(many: number, count = 14): THREE.Mesh[] {
+  const quad = new THREE.PlaneGeometry(1, 1);
+  const puffs = new THREE.InstancedBufferGeometry();
+  puffs.setAttribute('position', quad.attributes.position!);
+  puffs.setAttribute('uv', quad.attributes.uv!);
+  puffs.setIndex(quad.index);
+  puffs.instanceCount = count;
+  const material = makeMaterial({ name: 'chimney smoke', vertex: SMOKE_VERTEX, fragment: SMOKE_FRAGMENT, uniforms: { uPuffs: { value: count } }, params: AIR });
+  return Array.from({ length: many }, () => light(new THREE.Mesh(puffs, material)));
+}
 
 /** Shapes are the same for every house at the same stage, so they are made once. */
 const stages = new Map<number, THREE.BufferGeometry>();
@@ -290,8 +314,8 @@ export class HomeModel {
   private readonly posts: Copies;
   private readonly heaps = new Copies(heap(), 'wood by the house', 4);
   private readonly door = leaf().build();
-  private readonly flame: THREE.Mesh;
-  private readonly smoke: THREE.Mesh[] = [];
+  private readonly flame = makeFlame();
+  private readonly smoke = makeSmoke(6);
   private readonly ground: Ground;
   private laid = '';
   private cleared = '';
@@ -301,24 +325,6 @@ export class HomeModel {
     const k = new Kit();
     ropePost(k);
     this.posts = new Copies(k, 'rope post', 1);
-    const quad = new THREE.PlaneGeometry(1, 1);
-    const air = { transparent: true, depthWrite: false, side: THREE.DoubleSide } as const;
-    this.flame = new THREE.Mesh(quad, makeMaterial({
-      name: 'hearth fire', vertex: FLAME_VERTEX, fragment: FLAME_FRAGMENT, uniforms: { uBright: { value: 3 } },
-      params: { ...air, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor },
-    }));
-    const puffs = new THREE.InstancedBufferGeometry();
-    puffs.setAttribute('position', quad.attributes.position!);
-    puffs.setAttribute('uv', quad.attributes.uv!);
-    puffs.setIndex(quad.index);
-    puffs.instanceCount = 14;
-    const material = makeMaterial({ name: 'chimney smoke', vertex: SMOKE_VERTEX, fragment: SMOKE_FRAGMENT, params: air });
-    for (let i = 0; i < 6; i++) this.smoke.push(new THREE.Mesh(puffs, material));
-    for (const m of [this.flame, ...this.smoke]) {
-      m.frustumCulled = false;
-      m.visible = false;
-      m.renderOrder = 8;
-    }
     for (const { good, bad } of this.strings) {
       good.put(null);
       bad.put(null);

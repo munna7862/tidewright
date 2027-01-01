@@ -1,4 +1,4 @@
-import { HALF, place } from '../world/layout.ts';
+import { HALF, place, WRECK_SITES } from '../world/layout.ts';
 import type { Spot } from '../world/streams.ts';
 import { newLight, NOTCHES, type LightState } from './light.ts';
 import { newDial, REACH, type DialState } from './dial.ts';
@@ -6,6 +6,8 @@ import { BUILT_BOATS, newBoat, type BoatState, type BuiltBoat } from './boat.ts'
 import { MOORED, newLock, type LockState } from './lock.ts';
 import { newCrew, type CrewState } from './crew.ts';
 import { newCycle, type CycleState } from './cycle.ts';
+import { newGuests, type GuestState } from './guests.ts';
+import { CRATES, newWreck, pickSite, type WreckState } from './wreck.ts';
 import { FISH, FISH_KINDS, type AnglingState } from './angling.ts';
 import { CROP_KINDS, BEDS, DISHES, emptyLarder, WATERING, type Crop, type FarmState } from './farm.ts';
 import { KINDS, plan, PLANS, type HomeState } from './homes.ts';
@@ -45,6 +47,8 @@ export interface Save {
   kept: Spot[];
   crew: CrewState;
   cycle: CycleState;
+  wreck: WreckState;
+  guests: GuestState;
 }
 
 export const THINGS = ['oil', 'panel', 'windlass'] as const;
@@ -147,6 +151,21 @@ function readCycle(v: unknown, aboard: boolean): CycleState {
   return { x, z, y: typeof c.y === 'number' && Math.abs(c.y) < 500 ? c.y : null, yaw: number(c.yaw, -10, 10, 0), known: c.known === true, riding: c.riding === true && !aboard };
 }
 
+/** In a game from before the wreck, she lies where nothing of yours is. */
+function readWreck(v: unknown, taken: () => { x: number; z: number; r: number }[]): WreckState {
+  const w = record(v);
+  if (typeof w.site !== 'number') return newWreck(pickSite(taken()));
+  const open = array(w.crates, CRATES.length);
+  return { site: Math.floor(number(w.site, 0, WRECK_SITES.length - 1, 0)), heard: w.heard === true, seen: w.seen === true, spar: number(w.spar, 0, 1, 0), crates: CRATES.map((_, i) => open[i] === true) };
+}
+
+function readGuests(v: unknown, out: boolean): GuestState {
+  const g = record(v);
+  const how = (['wait', 'along', 'home'] as const).find((h) => h === g.how);
+  const [x, z] = [number(g.x, -HALF, HALF, NaN), number(g.z, -HALF, HALF, NaN)];
+  return out && how && !Number.isNaN(x + z) ? { how, x, z, day: Math.floor(number(g.day, 0, 1e6, 0)) } : newGuests();
+}
+
 /** What stood on the island before there were streams. */
 function readKept(v: unknown, home: HomesteadState): Spot[] {
   if (Array.isArray(v)) {
@@ -206,7 +225,15 @@ export function readSave(text: string | null): Save | null {
     ...placed, lit, notch, wound: number(l.wound, 0, 1, 0), mended: l.mended === true && lit && placed.panel && NOTCHES[notch] === 10,
   };
   const homestead = readHomestead(raw.homestead);
+  const cycle = readCycle(raw.cycle, (afloat && b.aboard === true) || fleet.some((p) => p.aboard));
+  const wreck = readWreck(raw.wreck, () => [
+    ...[...homestead.homes, ...homestead.works].map((h) => ({ x: h.x, z: h.z, r: Math.hypot(plan(h).w, plan(h).d) + 2 })),
+    ...(homestead.grove?.trees ?? []).map((t) => ({ x: t.x, z: t.z, r: 2 })), ...homestead.woods.piles.map((p) => ({ x: p.x, z: p.z, r: 1.5 })),
+    ...[...(afloat ? [b as BoatState] : []), ...fleet].map((p) => ({ x: p.x, z: p.z, r: 5 })), { x: cycle.x, z: cycle.z, r: 1 }, ...(lost ? [] : [{ x, z, r: 1 }]),
+  ]);
   return {
+    wreck,
+    guests: readGuests(raw.guests, wreck.spar >= 1),
     version: 1,
     found: THINGS.filter((t) => used[t] || bag.includes(t)),
     bag,
@@ -215,7 +242,7 @@ export function readSave(text: string | null): Save | null {
     homestead,
     kept: readKept(raw.kept, homestead),
     crew: readCrew(raw.crew),
-    cycle: readCycle(raw.cycle, (afloat && b.aboard === true) || fleet.some((p) => p.aboard)),
+    cycle,
     dial: { hand: number(d.hand, -REACH, REACH, newDial().hand), mended: d.mended === true },
     boat: afloat ? { x: b.x!, z: b.z!, turn: b.turn!, aboard: b.aboard === true && mine === 0, known: b.known === true } : newBoat(),
     fleet: { boats: fleet, mine },

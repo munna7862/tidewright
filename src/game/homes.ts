@@ -1,6 +1,6 @@
 import { BUILT_BOATS, type BuiltBoat } from './boat.ts';
 import { nearestOnLine } from '../core/spline.ts';
-import { BLOCK, CAUSEWAY, HALF, JETTY, LOCK, MERROW, PADS, PLACES, QUAY, RIVER, STONES, TARN, THING_SPOTS, WHEEL_SPOTS } from '../world/layout.ts';
+import { BLOCK, CAUSEWAY, HALF, JETTY, LOCK, MERROW, PADS, PLACES, QUAY, RIVER, STONES, TARN, THING_SPOTS, WHEEL_SPOTS, WRECK_ROOM, WRECK_SITES } from '../world/layout.ts';
 import { STEP, type Shape, type Solids } from '../world/scatter.ts';
 
 /** The shape of a house, in metres. Its door looks along +z, and its floor is at height 0. */
@@ -214,7 +214,7 @@ const NEEDED: readonly { x: number; z: number; r: number }[] = [
 ];
 
 /** Whether the island needs this spot itself: no more than `most` metres round each such place count. */
-export const wanted = (x: number, z: number, most = Infinity): boolean => NEEDED.some((p) => Math.hypot(p.x - x, p.z - z) < Math.min(p.r, most));
+export const wanted = (x: number, z: number, most = Infinity): boolean => NEEDED.some((p) => Math.hypot(p.x - x, p.z - z) < Math.min(p.r, most)) || WRECK_SITES.some((p) => Math.hypot(p.x - x, p.z - z) < WRECK_ROOM);
 
 type Placed = { x: number; z: number; turn: number; kind?: Kind };
 /** Whether two plots lie too close together for two people to pass between them. */

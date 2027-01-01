@@ -1,3 +1,4 @@
+import { newWreck } from '../src/game/wreck.ts';
 import { newCrew } from '../src/game/crew.ts';
 import { newHomestead } from '../src/game/homestead.ts';
 import assert from 'node:assert/strict';
@@ -73,7 +74,7 @@ test('a mended mill follows the wind round', () => {
 test('a save survives the trip, and rubbish does not break the game', () => {
   const good = {
     version: 1, hours: 30.5, x: 1, y: 7.5, z: 2, yaw: 0.5, carried: [28], taken: [28, 18], places: ['mill'],
-    found: ['oil'], bag: ['oil'], light: newLight(), lock: newLock(), boat: newBoat(), fleet: { boats: [], mine: 0 }, dial: newDial(), beam: true, homestead: newHomestead(), crew: newCrew(), kept: [], cycle: { x: 3, y: 4, z: 5, yaw: 1, riding: false, known: true },
+    found: ['oil'], bag: ['oil'], light: newLight(), lock: newLock(), boat: newBoat(), fleet: { boats: [], mine: 0 }, dial: newDial(), beam: true, homestead: newHomestead(), crew: newCrew(), kept: [], cycle: { x: 3, y: 4, z: 5, yaw: 1, riding: false, known: true }, wreck: { ...newWreck(1), seen: true, spar: 1 }, guests: { how: 'wait', x: 3, z: 4, day: 2 },
     mill: { ...newMill(), nut: 18 },
   };
   assert.deepEqual(readSave(JSON.stringify(good)), good);

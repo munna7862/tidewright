@@ -673,6 +673,7 @@ export function pickDeed(
   const inside = insideMill(eye.x, eye.z);
   const deck = LIGHT.y + TOWER.deck;
   let score = 0.5;
+  let dim = 0.72;
   for (const d of deeds) {
     if (d.indoors !== undefined && d.indoors !== inside && Math.hypot(d.x - MILL.x, d.z - MILL.z) < 12) continue;
     if (d.below !== undefined && eye.y > d.below) continue;
@@ -697,7 +698,8 @@ export function pickDeed(
       continue;
     }
     if (d.faint) {
-      if (s > 0.72) second = d;
+      // Of several people side by side, the one you look at.
+      if (s > dim) [dim, second] = [s, d];
       continue;
     }
     if (s > score) {

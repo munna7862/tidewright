@@ -13,6 +13,10 @@ import { HomeModel } from '../gfx/homeModel.ts';
 import { LightModel } from '../gfx/lightModel.ts';
 import { BoatModel } from '../gfx/boatModel.ts';
 import { CycleModel } from '../gfx/cycleModel.ts';
+import { GuestsModel } from '../gfx/guestsModel.ts';
+import { WreckModel } from '../gfx/wreckModel.ts';
+import { Guests, newGuests } from './guests.ts';
+import { newWreck, Wreck } from './wreck.ts';
 import { DialModel } from '../gfx/dialModel.ts';
 import { LockModel } from '../gfx/lockModel.ts';
 import { LANTERN, MillModel } from '../gfx/millModel.ts';
@@ -42,7 +46,7 @@ import { EYE, type Footing, type Player } from './player.ts';
 import { Pacer, type Quality } from './quality.ts';
 import { storeSave, type Save } from './save.ts';
 import { Mood } from './weather.ts';
-import { pickDeed, Story, type Deed } from './story.ts';
+import { pickDeed, Story, type Deed, type Told } from './story.ts';
 
 /** Which way the clouds sail. */
 const DRIFT = { x: 0.6, z: -0.8 } as const;
@@ -72,6 +76,12 @@ export class Game {
   readonly cycle: Cycle;
   private readonly cycleModel = new CycleModel();
   private sinceRide = 0;
+  readonly wreck: Wreck;
+  readonly guests: Guests;
+  readonly wreckModel: WreckModel;
+  readonly guestsModel = new GuestsModel();
+  /** A game begun just now: news waits until you have looked about. */
+  private readonly fresh: boolean;
   readonly solids: Solids;
   readonly story: Story;
   readonly homestead: Homestead;
@@ -136,6 +146,7 @@ export class Game {
 
   constructor(canvas: HTMLCanvasElement, terrain: Terrain, quality: Quality, save: Save | null) {
     this.canvas = canvas;
+    this.fresh = !save;
     this.ground = new Ground(terrain);
     this.engine = new Engine(canvas, this.ground, quality);
     this.input = new Input(canvas);
@@ -204,11 +215,20 @@ export class Game {
       // Walls come last, so that no animal can push anybody through one.
       push: (x, z, y, radius) => this.solids.push(...this.homestead.farm.push(x, z, y, radius), y, radius),
     };
+    this.wreck = new Wreck(save?.wreck ?? newWreck(), (x, z) => this.ground.height(x, z), this.homestead);
+    this.solids.shape(this.wreck.shape());
+    this.guests = new Guests(world, this.homestead, this.wreck, save?.guests ?? newGuests());
+    this.solids.shape(this.guests.shape());
+    this.wreckModel = new WreckModel(this.wreck);
+    this.engine.built.add(this.wreckModel.group, this.guestsModel.group);
+    this.engine.builtShadows.add(this.wreckModel.shadows, this.guestsModel.shadows);
+    this.engine.water.scene.add(this.wreckModel.airs);
     this.crew = new Crew(world, this.homestead, { x: save?.x ?? start.x, z: save?.z ?? start.z, yaw: save?.yaw ?? 0.62, ...(save?.y ? { y: save.y } : {}) }, save?.crew ?? newCrew());
+    this.crew.round = (a, b) => this.wreck.way(a, b);
     const road: Road = {
       ...world,
       worn: (x, z) => Math.max(this.ground.mask(x, z, 0), this.solids.floor(x, z, 99) > this.ground.height(x, z) ? 1 : 0),
-      closed: (x, z) => insideMill(x, z) || insideTower(x, this.ground.height(x, z) + 0.5, z) || aboard(this.story.lock, x, z) || this.homestead.homes.some((h) => h.built > 0 && within(h, x, z, 0.15)),
+      closed: (x, z) => insideMill(x, z) || insideTower(x, this.ground.height(x, z) + 0.5, z) || aboard(this.story.lock, x, z) || this.wreck.inside(x, z) || this.homestead.homes.some((h) => h.built > 0 && within(h, x, z, 0.15)),
     };
     this.cycle = new Cycle(road, save?.cycle);
     this.engine.built.add(this.cycleModel.group);
@@ -261,7 +281,7 @@ export class Game {
       carried: this.story.carried, taken: this.story.taken, places: [...this.story.places], mill: this.story.mill.state,
       found: this.story.found, bag: this.story.bag, light: this.story.light.state,
       lock: this.story.lock.state, boat: this.story.boats[0]!.state, fleet: this.story.fleet, dial: this.story.dial.state, beam: this.story.beam,
-      homestead: this.homestead.state, crew: this.crew.state, kept: this.kept, cycle: this.cycle.kept,
+      homestead: this.homestead.state, crew: this.crew.state, kept: this.kept, cycle: this.cycle.kept, wreck: this.wreck.state, guests: this.guests.state,
     };
   }
 
@@ -334,6 +354,14 @@ export class Game {
       this.meddle(dt);
       const { boat } = this.story;
       if (!this.nap) this.crew.step(dt, { hours: this.hours, water: (x, z) => this.waterAt(x, z), seat: boat.state.aboard ? boat.bench() : this.cycle.state.riding ? this.cycle.perch() : null, cycle: this.cycle.state.riding ? this.cycle.state.yaw : null, waters: this.casting });
+      this.wreck.step(dt, this.player, this.time - (this.fresh ? 240 : 0));
+      if (this.wreck.opened) this.sound?.chime(false);
+      if (!this.nap) this.guests.step(dt, { hours: this.hours, you: this.player, mate: this.crew.mate.body, away: boat.state.aboard || this.cycle.state.riding });
+      // What was called through the door is old news once it is open.
+      if (this.wreck.opened) this.company.splice(0, Infinity, ...this.company.filter((t) => t.good));
+      const words = [...this.wreck.tell.splice(0), ...this.guests.tell.splice(0)];
+      if (words.some((t) => t.now)) this.company.splice(0, Infinity, ...this.company.filter((t) => !t.now));
+      this.company.push(...words);
       this.angle(dt);
       this.homestead.step(dt, this.hours, [this.player, this.crew.mate.body], { rain: this.mood.air.rain, night: G.uNight.value });
       for (const n of this.homestead.launched.splice(0)) {
@@ -349,7 +377,7 @@ export class Game {
     for (const h of this.herds) h.set(this.wild.beasts, this.engine.camera.position);
     this.dialModel.update(this.story.dial);
     this.woodsModel.update(dt, this.homestead, this.engine.camera);
-    this.homeModel.update(dt, this.homestead, this.engine, [this.player, this.crew.mate.body]);
+    this.homeModel.update(dt, this.homestead, this.engine, [this.player, this.crew.mate.body, ...this.guests.walkers]);
     this.farmModel.update(dt, this.homestead, this.engine.camera);
     this.fleet();
     this.cycleModel.update(dt, this.cycle, this.engine.camera.position);
@@ -360,6 +388,8 @@ export class Game {
     this.lockModel.update(this.story.lock, this.story.found, this.time);
     this.lightModel.update(this.story.light, this.story.found, this.engine.post.exposure, this.engine.camera.position);
     this.light();
+    this.wreckModel.update(dt, this.engine);
+    this.guestsModel.update(dt, this.guests, this.engine.camera.position, this.time > 20 && Math.hypot(this.player.x - this.wreck.at.x, this.player.z - this.wreck.at.z) < 260, (x, z) => this.ground.height(x, z));
     this.input.endFrame();
     this.sinceSave += dt;
     if (this.sinceSave > 8) {
@@ -451,6 +481,15 @@ export class Game {
     p.swimming = false;
     this.sound?.wheels(cycle.rolled, cycle.coasting > 0.1);
   }
+
+  /** Whoever stands near enough to lend a hand. */
+  private helper(): string | null {
+    const { you, mate, met } = this.crew;
+    return met && Math.hypot(mate.body.x - you.body.x, mate.body.z - you.body.z) < 9 ? NAMES[mate.who] : null;
+  }
+
+  /** What the wreck and the people from it have to say, one thing after another. */
+  private readonly company: Told[] = [];
 
   /** Onto the cycle, or off it again. */
   private mount(on: boolean): void {
@@ -557,7 +596,7 @@ export class Game {
     const two = this.crew.met && this.crew.order === 'along' && Math.hypot(mate.body.x - x, mate.body.z - z) < 8;
     // Faint, so that whoever or whatever you look at beside it comes first.
     const saddle: Deed = { id: 'cycle', x: cycle.state.x, y: cycle.y + 0.8, z: cycle.state.z, near: 2.4, aim: 0.7, faint: true, label: two ? `Ride the cycle with ${NAMES[mate.who]}` : 'Ride the cycle', act: () => this.mount(true) };
-    const here = pickDeed([...(this.player.swimming || Math.hypot(cycle.state.x - x, cycle.state.z - z) > 2.5 || !(cycle.shut || cycle.open(this.player, cycle.state, this.player.y)) ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z), ...(this.sinceWork < 1.2 ? [] : this.crew.deeds())], eye, look, (x, z) => this.ground.height(x, z), this.grip);
+    const here = pickDeed([...(this.player.swimming || Math.hypot(cycle.state.x - x, cycle.state.z - z) > 2.5 || !(cycle.shut || cycle.open(this.player, cycle.state, this.player.y)) ? [] : [saddle]), ...this.story.deeds(), ...this.homestead.deeds(x, z), ...this.wreck.deeds(this.player, this.helper()), ...(this.sinceWork < 1.2 ? [] : [...this.crew.deeds(), ...this.guests.deeds(this.player)])], eye, look, (x, z) => this.ground.height(x, z), this.grip);
     // A rod in the hands wants water, unless you look straight at something to do.
     if (!rod.out || this.player.swimming || this.crew.home()) return here;
     if (here && !here.last && here.id !== this.grip) {
@@ -667,7 +706,10 @@ export class Game {
     const told = [...story.tell.splice(0), ...this.homestead.tell.splice(0), ...this.homestead.angling.tell.splice(0)];
     this.reading -= dt;
     // A companion waits until other words have been read.
-    for (const t of told.length ? told : this.reading > 0 && !this.crew.tell[0]?.now ? [] : this.crew.tell.splice(0, 1)) {
+    // Answers wait for nobody. Everything else is said one thing after another.
+    const answer = [this.crew.tell, this.company].flatMap((q) => q.flatMap((t, i) => (t.now ? [() => q.splice(i, 1)] : [])))[0];
+    const next = this.company.length ? this.company : this.crew.tell;
+    for (const t of told.length ? told : answer ? answer() : this.reading > 0 ? [] : next.splice(0, 1)) {
       this.reading = 2 + t.text.length * 0.05;
       this.watcher?.say(t.text, t.good);
       if (t.mended) this.sound?.chime(true);
@@ -749,7 +791,8 @@ export class Game {
       const far = Math.hypot(dx, dz);
       if (far < 90) sound.bleat(1 / (1 + far / 9), ((dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) / (far + 2)) * 0.8, bleat.size);
     }
-    for (const n of [...this.homestead.woods.noises.splice(0), ...this.homestead.farm.noises.splice(0), ...this.homestead.angling.noises.splice(0)]) {
+    const thud = this.wreck.knock ? [{ noise: 'knock' as const, ...this.wreck.spot(-4.5, 0.5) }] : this.wreck.opened ? [{ noise: 'creak' as const, ...this.wreck.spot(-4.5, 0.5) }] : [];
+    for (const n of [...thud, ...this.homestead.woods.noises.splice(0), ...this.homestead.farm.noises.splice(0), ...this.homestead.angling.noises.splice(0)]) {
       const [dx, dz] = [n.x - p.x, n.z - p.z];
       const far = Math.hypot(dx, dz);
       const [loud, side] = [1 / (1 + (far / 7) ** 1.4), ((dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) / (far + 2)) * 0.8];
