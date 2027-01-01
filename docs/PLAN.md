@@ -65,6 +65,7 @@ Each step is one pull request: built, looked at in a real browser, reviewed once
 26. **What you have.** A row along the top with a small picture, a name and a count for every thing you carry or have laid by.
 27. **Houses of your own drawing.** Floors, walls, windows, doors, railings, stairs, roofs and furniture, one piece at a time, up to three storeys and in any shape, on open ground or on to a house that stands. Roofs shape themselves, floors dig into a slope, and a piece you cannot pay for is marked out for Juno and you to put up later. Any house with walls, a roof, a door and a bed is a home.
 28. **Lanterns and torches.** A lantern for your hand, and torches, hanging lanterns, lamp posts and fire bowls to set down. They come on by themselves at dusk, one after another. A light in a room stays in that room. The lamps of the mill and the causeway burn once their machines are mended.
+29. **Friends with minds of their own.** Juno, Tam, Tori, Kira and Lyra remember what happens and who saw it, have wishes that you can grant, grow fond of you, plan their days, help and visit each other, walk off alone and come back with something, and talk with you about all of it. Rules and written lines only.
 
 ### Next: ten things to add
 
@@ -73,7 +74,7 @@ Chosen with the owner on 1 January 2027. Number 2 comes first and then number 1;
 | | What | What it means here | Stands |
 | --- | --- | --- | --- |
 | 2 | **Lanterns and torches** | A light for your hand, and lights to set down in rooms, on paths and by the water. They come on by themselves at dusk. Rooms without a fire stop being black at night | Done |
-| 1 | **Friends with minds of their own** | Juno, Tori, Kira and Lyra remember what happened, want things, make plans for the day, help each other, and talk with you about all of it. Plain rules in the game, with nothing to pay for and nothing sent anywhere | Next |
+| 1 | **Friends with minds of their own** | Juno, Tori, Kira and Lyra remember what happened, want things, make plans for the day, help each other, and talk with you about all of it. Plain rules in the game, with nothing to pay for and nothing sent anywhere | Done |
 | 3 | **Underwater diving** | Coral, sunken treasure, and a cave that only low tide opens | Idea |
 | 4 | **A volcano island** | A large new island to sail to, with its own rock, weather and machine to mend | Idea |
 | 5 | **Seasons** | Autumn leaves, a little snow, and crops that follow the year | Idea |

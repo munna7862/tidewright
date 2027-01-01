@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { newHomestead, blockSolids, Homestead, type HomesteadState } from '../src/game/homestead.ts';
 import { DAY_SECONDS, heavens } from '../src/game/clock.ts';
-import { GUESTS, Guests, newGuests, type GuestState } from '../src/game/guests.ts';
-import { DONE, HAS, inward, outward, survey, wanted, within, type HomeState } from '../src/game/homes.ts';
+import { GUESTS, Guests, newGuests, reachOf, type GuestState } from '../src/game/guests.ts';
+import { Minds } from '../src/game/minds.ts';
+import { DONE, HAS, inward, outward, plan, survey, wanted, within, type HomeState } from '../src/game/homes.ts';
 import { Player, type Footing } from '../src/game/player.ts';
 import { pickDeed, type Deed } from '../src/game/story.ts';
 import { readSave } from '../src/game/save.ts';
 import { CRATES, HULL, newWreck, pickSite, Wreck, type WreckState } from '../src/game/wreck.ts';
-import { PATHS, WRECK_ROOM, WRECK_SITES } from '../src/world/layout.ts';
+import { PATHS, place, WRECK_ROOM, WRECK_SITES } from '../src/world/layout.ts';
 import { nearestOnLine } from '../src/core/spline.ts';
 import { scatter, Solids } from '../src/world/scatter.ts';
 import { buildTerrain, Ground } from '../src/world/terrain.ts';
@@ -274,4 +275,105 @@ test('whoever forgets the wreck is told about it once more, and plainer', () => 
   assert.equal(said.length, 2);
   assert.match(said[1]!, /broken ship/);
   assert.match(s.wreck.aim!, /help/);
+});
+
+/** A house with a garden and a hen yard, and three in it who plan their days. */
+function settled(h: HomeState, hours: number): { s: Shore; minds: Minds; back: string[] } {
+  const garden = [[9, 2], [-9, 2], [0, -9], [10, -4]].map(([x, z]) => ({ kind: 'garden' as const, ...outward(h, x!, z!), turn: h.turn, built: 99, y: 0 })).map((g) => ({ ...g, y: height(g.x, g.z), built: plan(g).pieces.length }))[0]!;
+  const s = new Shore({ homes: [h], works: [garden] }, { ...newWreck(), spar: 1 }, { how: 'home', x: h.x, z: h.z, day: 99 }, ...(({ x, z }) => [x, z] as const)(outward(h, 3, 13)));
+  s.hours = hours;
+  const back: string[] = [];
+  const minds: Minds = new Minds({
+    get hours() { return s.hours; }, rain: 0, storm: false, night: 0, facts: () => [], beside: () => [], along: () => [], runs: () => true, line: () => null, known: () => [...GUESTS], has: () => 0, gain: () => {}, advice: () => null, here: () => [], requests: () => [], work: () => null,
+  }, { memories: [], lost: [], friends: {} });
+  minds.needs = (who) => s.guests.needs(who);
+  s.guests.minds = minds;
+  const tick = s.tick.bind(s);
+  s.tick = (...a) => {
+    const r = tick(...a);
+    back.push(...minds.tell.splice(0).map((t) => t.text));
+    return r;
+  };
+  return { s, minds, back };
+}
+
+test('they live the days that they plan, and are in bed at night', () => {
+  let walks = 0;
+  for (const [n, spot] of [HOUSES[0], HOUSES[3]].entries()) {
+    const h = house(spot);
+    const { s, minds, back } = settled(h, 31.2 + n * 24);
+    const there: Record<string, number> = {};
+    const all: Record<string, number> = {};
+    for (let t = 0; t < 1440 * (14.7 / 24); t += DT) {
+      s.tick();
+      if (Math.round(t / DT) % 30) continue;
+      for (const g of s.guests.people) {
+        const { do: what } = minds.slot(g.who);
+        all[what] = (all[what] ?? 0) + 1;
+        const still = Math.hypot(g.body.vx, g.body.vz) < 0.3;
+        if (what === 'trip' ? g.away !== null : still) there[what] = (there[what] ?? 0) + 1;
+      }
+    }
+    for (const k of Object.keys(all)) assert.ok(there[k]! / all[k]! > 0.5, `${k} at ${spot.join(' ')}: ${there[k]} of ${all[k]}`);
+    walks += back.filter((t) => t.includes('back from a walk')).length;
+    s.hours = Math.floor(s.hours / 24) * 24 + 20.95;
+    s.wait(150);
+    assert.ok(s.guests.people.every((g) => g.bed !== null), `in bed at ${spot.join(' ')}`);
+    assert.ok(!s.guests.people.some((g) => g.away));
+  }
+  assert.ok(walks > 0, 'somebody has been for a walk and come back');
+});
+
+test('one of them comes out with you and goes home again', () => {
+  const h = house(HOUSES[0]);
+  const { s } = settled(h, 33);
+  s.wait(3);
+  s.guests.requests('lyra')[0]!.act();
+  assert.equal(s.guests.state.out, 'lyra');
+  const lyra = s.guests.people[2]!.body;
+  s.walk(150, 590);
+  s.wait(20);
+  assert.ok(Math.hypot(lyra.x - s.you.x, lyra.z - s.you.z) < 9, `${Math.hypot(lyra.x - s.you.x, lyra.z - s.you.z)}`);
+  assert.ok(Math.hypot(s.guests.people[0]!.body.x - h.x, s.guests.people[0]!.body.z - h.z) < 115, 'the others stay');
+  const yard = outward(h, 2, 12);
+  s.walk(yard.x, yard.z, 1);
+  s.wait(2);
+  assert.equal(s.guests.state.out, null);
+  assert.ok(s.heard.some((t) => t.includes('Here we are again')));
+});
+
+test('whoever walks out alone is met at the place, walks off when the time is up, and stands still for a talk', () => {
+  const h = house(HOUSES[0]);
+  for (const id of ['tarn', 'mill', 'kettle', 'lock', 'harbour']) {
+    const { s, minds } = settled(h, 34);
+    const p = place(id);
+    const tori = s.guests.people[0]!;
+    minds.slot = () => ({ from: 7, to: 15.5, do: s.hours % 24 < 15.5 ? 'trip' : 'craft', place: id });
+    // Dry land on the near side.
+    let at = { x: p.x, z: p.z };
+    for (let d = 0; d < reachOf(id) && (s.world.water(at.x, at.z) > height(at.x, at.z) || Math.hypot(...(([a, b]) => [a - at.x, b - at.z] as const)(s.solids.push(at.x, at.z, height(at.x, at.z), 0.5))) > 0.01); d += 2) at = { x: p.x + ((h.x - p.x) / Math.hypot(h.x - p.x, h.z - p.z)) * d, z: p.z + ((h.z - p.z) / Math.hypot(h.x - p.x, h.z - p.z)) * d };
+    assert.ok(Math.hypot(at.x - p.x, at.z - p.z) < reachOf(id) && s.world.water(at.x, at.z) <= height(at.x, at.z), `${id} has dry ground`);
+    s.you.put(at.x, height(at.x, at.z), at.z);
+    s.wait(2);
+    for (let a = 0; a < 7 && tori.hidden; a++) {
+      s.you.yaw = a;
+      s.wait(0.5);
+    }
+    assert.ok(!tori.hidden && Math.hypot(tori.body.x - p.x, tori.body.z - p.z) < p.radius + 15, `she is at ${id}`);
+    const b = tori.body;
+    s.you.put(b.x + 2.4, height(b.x + 2.4, b.z), b.z);
+    s.you.yaw = Math.PI / 2;
+    s.guests.talking = 'tori';
+    const from = { x: b.x, z: b.z };
+    s.hours = 39.6;
+    s.wait(4);
+    assert.ok(Math.hypot(b.x - from.x, b.z - from.z) < 1.5 && !tori.hidden, `${id}: she stays for the talk`);
+    s.guests.talking = null;
+    let last = { x: b.x, z: b.z };
+    for (let t = 0; t < 12; t += DT) {
+      s.tick();
+      assert.ok(tori.hidden || Math.hypot(b.x - last.x, b.z - last.z) < 1, `${id}: nobody jumps in front of you`);
+      last = { x: b.x, z: b.z };
+    }
+  }
 });

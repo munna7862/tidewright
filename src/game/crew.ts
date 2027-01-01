@@ -177,6 +177,10 @@ export class Crew {
   /** Seconds in deep water or on a way that leads nowhere. */
   private bother = 0;
   private clock = 0;
+  /** Set while you talk: whoever is with you stops for it. */
+  talking = false;
+  /** Begins a talk; set by whoever keeps their minds. */
+  talk: (() => void) | null = null;
   /** It has been said that the stores belong to both. */
   private shared = false;
   /** Has come in and sat down, this visit. */
@@ -282,22 +286,48 @@ export class Crew {
     const name = NAMES[mate.who];
     return [{
       id: 'mate', x: b.x, y: b.y + 1.3, z: b.z, near: 3.5, faint: true, aim: 0.93,
-      label: !this.met ? `Say hello to ${name}` : this.order === 'along' ? (this.site ? `Ask ${name} to stay and work here` : `Ask ${name} to wait here`) : `Ask ${name} to come along`,
+      label: !this.met ? `Say hello to ${name}` : `${this.request}${this.talk ? '  (Q: talk)' : ''}`,
+      ...(this.met && this.talk && { turn: this.talk, turnsTo: 'Talk' }),
       act: () => {
         if (!this.met) return this.greet();
-        this.order = this.order === 'along' ? 'stay' : 'along';
-        this.forget();
-        this.quiet = 0;
-        this.said.delete(this.order);
-        // An answer comes at once, and no chatter from before is said after it.
-        const kept = this.tell.filter((t) => t.keep);
-        this.tell.length = 0;
-        this.say(this.order, 8);
-        if (this.tell[0]) this.tell[0].now = true;
-        this.tell.push(...kept);
-        this.waving = 0;
+        this.ask();
       },
     }];
+  }
+
+  /** What you would ask whoever is with you, in the words of a prompt. */
+  get request(): string {
+    const name = NAMES[this.mate.who];
+    return this.order === 'along' ? (this.site ? `Ask ${name} to stay and work here` : `Ask ${name} to wait here`) : `Ask ${name} to come along`;
+  }
+
+  /** Asks the other one to wait, or to come along again. */
+  ask(): void {
+    this.order = this.order === 'along' ? 'stay' : 'along';
+    this.forget();
+    this.quiet = 0;
+    this.said.delete(this.order);
+    // An answer comes at once, and no chatter from before is said after it.
+    const kept = this.tell.filter((t) => t.keep);
+    this.tell.length = 0;
+    this.say(this.order, 8);
+    if (this.tell[0]) this.tell[0].now = true;
+    this.tell.push(...kept);
+    this.waving = 0;
+  }
+
+  /** What the other one is busy with, in that one's own words. */
+  get doing(): string {
+    const { job } = this;
+    const site = this.site;
+    const what = site instanceof Hall ? 'the house you have drawn' : site ? `the ${plan(site).name}` : '';
+    if (!job) return this.order === 'stay' ? 'Nothing at all. You asked me to wait, and I am very good at it.' : site ? `I am thinking about ${what}. Thinking is half of it.` : 'I am with you. That is the whole plan, and I like it.';
+    const say: Record<Job['kind'], string> = {
+      haul: `There are logs lying about, and they will not carry themselves${what ? ` to ${what}` : ''}.`, deliver: `These go on the pile for ${what}.`, fell: `We need wood for ${what}. I have my eye on a tree.`,
+      vine: 'We are short of rope, so I am after vines.', rope: 'I am twisting rope. Over, under, and pull.', build: `I am at work on ${what}. Hand me a nail?`,
+      tend: 'The garden and the animals. Somebody has to, and I like it.', plant: 'I am putting a seedling in beside each of yours.', fish: 'Fishing. Hush.',
+    };
+    return say[job.kind];
   }
 
   /** Whether a house wall stands between you and a spot. */
@@ -507,6 +537,15 @@ export class Crew {
       return;
     }
     if (!this.met) return this.wait(dt);
+    if (this.talking) {
+      this.still(dt);
+      if (mate.act !== 'sit') {
+        this.face(you.body.x, you.body.z, dt);
+        mate.act = 'talk';
+      }
+      mate.phase = (this.clock / 1.6) % 1;
+      return;
+    }
     this.waving = Math.max(0, this.waving - dt);
     if (this.job && this.stale(this.job)) this.forget();
     this.sinceThought += dt;
