@@ -203,6 +203,12 @@ export const within = (h: HomeState, x: number, z: number, margin = 0): boolean 
   const { w, d } = plan(h);
   return Math.abs(p.x) < w + margin && Math.abs(p.z) < d + margin;
 };
+/** Right before the door or the gate of a plot, where nothing may stand. */
+export const gated = (h: HomeState, x: number, z: number): boolean => {
+  const { gate, d } = plan(h);
+  const p = inward(h, x, z);
+  return !floats(h.kind) && Math.abs(p.x - gate.x) < 0.95 && p.z > d - 0.3 && p.z < d + (h.kind ? 1.6 : 3);
+};
 /** Under a roof with walls all round, for ears and rain. */
 export const roofed = (h: HomeState, x: number, y: number, z: number): boolean =>
   h.sheltered ? h.sheltered(x, y, z) : h.built >= HAS.roof && within(h, x, z, -HOUSE.wall) && y > h.y - 0.5 && y < h.y + 3.4;

@@ -2,6 +2,7 @@ import { nearestOnLine } from '../core/spline.ts';
 import { CAUSEWAY, HALF, LOCK, RIVER } from '../world/layout.ts';
 import { STEP, type Shape } from '../world/scatter.ts';
 import { HAS, HOUSE, inward, outward, plan, type Comforts, type HomeState, type Piece, type Plan, type Plot, wanted, within } from './homes.ts';
+import type { Room } from './lights.ts';
 
 /**
  * Houses of your own drawing. They stand on a grid of square cells, storey on storey, and every floor, wall and roof
@@ -652,7 +653,7 @@ export class Hall implements HomeState {
       if (top > 0) banks.push({ ...e, top: top + 0.05 });
     }
     return {
-      far, nodes: null, dug, banks, up: this.bits.length - marks.length, marks, i0, i1, j0, j1, x0: i0 * CELL, x1: (i1 + 1) * CELL, z0: BACK + j0 * CELL, z1: BACK + (j1 + 1) * CELL,
+      far, nodes: null, chambers: new Map(), dug, banks, up: this.bits.length - marks.length, marks, i0, i1, j0, j1, x0: i0 * CELL, x1: (i1 + 1) * CELL, z0: BACK + j0 * CELL, z1: BACK + (j1 + 1) * CELL,
       flights, closed, walls: null, lot: null, comforts: undefined,
       under: `${this.at.x},${this.at.z} ${solid.length} ${solid.reduce((t, p) => (t * 31 + p.i * 7 + p.j) % 1000003, 7)}`,
     };
@@ -721,7 +722,11 @@ export class Hall implements HomeState {
 
   /** The same with room for the steps before every door. */
   claims(x: number, z: number, margin: number): boolean {
-    if (this.holds(x, z, margin)) return true;
+    return this.holds(x, z, margin) || this.steps(x, z, margin);
+  }
+
+  /** Whether the steps in front of a door come down here. */
+  steps(x: number, z: number, margin: number): boolean {
     const p = inward(this.at, x, z);
     return this.flights.some((f) => {
       const [dx, dz] = WAYS[f.way]!;
@@ -739,6 +744,40 @@ export class Hall implements HomeState {
     const [i0, i1, j0, j1] = [Math.floor((p.x - a) / CELL), Math.floor((p.x + a) / CELL), Math.floor((p.z - BACK - a) / CELL), Math.floor((p.z - BACK + a) / CELL)];
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (this.cells.get(cellKey(0, i, j))?.up) return true;
     return false;
+  }
+
+  /** The room that a spot is in, from wall to wall, as one box. */
+  room(x: number, y: number, z: number): Room | null {
+    const l = this.storey(y);
+    const { i, j } = this.cell(x, z);
+    const key = cellKey(l, i, j);
+    const known = this.know.chambers.get(key);
+    if (known !== undefined) return known;
+    let box: Room | null = null;
+    if (this.inside(l, i, j)) {
+      const cells = [{ i, j }];
+      const seen = new Set([key]);
+      let [i0, i1, j0, j1] = [i, i, j, j];
+      for (let n = 0; n < cells.length; n++) {
+        const c = cells[n]!;
+        [i0, i1, j0, j1] = [Math.min(i0, c.i), Math.max(i1, c.i), Math.min(j0, c.j), Math.max(j1, c.j)];
+        for (let w = 0; w < 4; w++) {
+          const e = this.edgeAt(l, edgeOf(c.i, c.j, w));
+          if (e?.up && CLOSES.has(e.bit)) continue;
+          const q = { i: c.i + WAYS[w]![0], j: c.j + WAYS[w]![1] };
+          const k = cellKey(l, q.i, q.j);
+          if (seen.has(k) || !this.inside(l, q.i, q.j)) continue;
+          seen.add(k);
+          cells.push(q);
+        }
+      }
+      const at = outward(this.at, ((i0 + i1 + 1) * CELL) / 2, BACK + ((j0 + j1 + 1) * CELL) / 2);
+      // Under a roof the room goes up into it.
+      const open = cells.some((c) => this.roofAt(l, c.i, c.j)?.up);
+      box = { ...at, turn: this.turn, w: ((i1 - i0 + 1) * CELL) / 2, d: ((j1 - j0 + 1) * CELL) / 2, y0: this.y + l * RISE - 0.1, y1: this.y + (l + 1) * RISE + (open ? 3 : -0.06) };
+    }
+    this.know.chambers.set(key, box);
+    return box;
   }
 
   /** Out of the rain, and out of the wind. */
@@ -776,6 +815,11 @@ export class Hall implements HomeState {
       name: 'house of your own', w, d, front: 1.5, steep: 9, most: MOST_HALLS, gate: { x: gate ? gate.x - cx : 0, half: DOOR.half },
       post: spare(-1, 0.8), stack: spare(1, 1.4), pieces: NONE, done: '',
     };
+  }
+
+  /** The middle of every table top that stands under a roof. */
+  get tables(): { x: number; y: number; z: number }[] {
+    return this.bits.filter((p) => p.bit === 'table' && p.up && stance(p).cells.every((c) => this.covered(p.l, c.i, c.j))).map((p) => ({ ...outward(this.at, stance(p).x, stance(p).z), y: this.y + p.l * RISE + 0.77 }));
   }
 
   /** Beds, fires and seats, as the people in it know them. */
@@ -1111,7 +1155,7 @@ export const FLIGHT = 0.76;
 export interface Bank { i: number; j: number; d: number; top: number }
 interface Facts {
   /** Rows and columns with the marks. */
-  far: { i0: number; i1: number; j0: number; j1: number }; nodes: Node[] | null;
+  far: { i0: number; i1: number; j0: number; j1: number }; nodes: Node[] | null; chambers: Map<number, Room | null>;
   dug: Set<number>; banks: readonly Bank[];
   up: number; marks: readonly Placed[]; i0: number; i1: number; j0: number; j1: number; x0: number; x1: number; z0: number; z1: number;
   flights: readonly Flight[]; closed: Set<number>; walls: readonly (Box & { wall: boolean })[] | null; lot: Plan | null; comforts: Comforts | undefined; under: string;

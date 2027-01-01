@@ -180,7 +180,7 @@ async function main(): Promise<void> {
 
   const touched = byTouch();
   const keys = touched ? 'Your left thumb walks, and runs if it slides far. Your right thumb looks around. Tap the words that appear to do things.'
-    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, H draws a house of your own, piece by piece, F takes out your fishing rod, T your seedlings, V whistles for your cycle, Q turns or changes what is in your hands, C changes to your companion, I shows or hides the row of things along the top, Tab opens your map and journal.';
+    : 'W A S D walk, mouse looks, Shift runs, Space jumps, E does things, B pegs out what you want to build, H draws a house of your own, piece by piece, L lights your lantern, F takes out your fishing rod, T your seedlings, V whistles for your cycle, Q turns or changes what is in your hands, C changes to your companion, I shows or hides the row of things along the top, Tab opens your map and journal.';
   note.textContent = keys;
   if (save) {
     begin.textContent = 'Go on';
@@ -284,6 +284,7 @@ async function main(): Promise<void> {
     game.input.asKey($('t-plant'), 'KeyT');
     game.input.asKey($('t-cycle'), 'KeyV');
     game.input.asKey($('t-draw'), 'KeyH');
+    game.input.asKey($('t-light'), 'KeyL');
     setInterval(() => {
       const { axe, drawing } = game.homestead;
       const pegging = game.homestead.pegging ?? drawing;
@@ -303,8 +304,11 @@ async function main(): Promise<void> {
       $('t-rod').textContent = game.homestead.angling.out ? 'Rod away' : 'Fish';
       $('t-swap').textContent = `Be ${NAMES[game.crew.mate.who]}`;
       $('t-build').textContent = !pegging ? 'Build' : game.homestead.following ? 'Next' : 'Put away';
-      $('t-wheel').hidden = !!drawing || (!pegging && !game.turning && game.story.carried.length < 2);
-      $('t-wheel').textContent = pegging ? 'Turn' : game.turning ? 'Other kind' : 'Other wheel';
+      const { lights } = game.homestead;
+      $('t-light').hidden = !!pegging || riding || (!lights.held && !game.dim);
+      $('t-light').textContent = lights.held ? 'Put out' : 'Lantern';
+      $('t-wheel').hidden = !!drawing || (!pegging && !game.turning && !game.choosing && game.story.carried.length < 2);
+      $('t-wheel').textContent = pegging ? 'Turn' : lights.placing ? 'Other light' : game.choosing ? 'Set down a light' : game.turning ? 'Other kind' : 'Other wheel';
     }, 250);
   }
   let sure = false;

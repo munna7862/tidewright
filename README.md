@@ -29,6 +29,7 @@ Then open the address it prints, normally http://localhost:5173.
 | Q | Change which wheel, seed or dish is in your hand |
 | B | Peg out something to build; B again changes what, Q turns it |
 | H | Draw a house of your own, piece by piece; 1 to 0, Q or the wheel choose the piece, E puts it up, X takes one away |
+| L | Light your lantern, or put it out; with it in hand Q chooses torches, lanterns, lamp posts and fire bowls to set down |
 | F | Take out the fishing rod, or put it away |
 | I | Names, small or hidden: the row of everything you have along the top |
 | V | Whistle for your cycle, or ring its bell |
@@ -66,6 +67,8 @@ An old cycle with a second seat stands beside the path at Landing Bay. Press E t
 Smoke stands over the sands east of Landing Bay: a ship lies there, broken in two. Open her crates, and hold E to lift the fallen mast off the door in her hold. Tori, Kira and Lyra come out. Without a house they camp on the beach, and once you have one they walk home with you. They sleep in the loft, and every morning there are logs, a rope and fish by the door, and the garden has been watered.
 
 Two logs and a rope make a pair of fishing rods at any rope post. Press F by open water, look where the float should go and press E to cast. When the float goes under, press E at once and hold it to reel in. Let go whenever the fish runs, or the line parts. Twelve kinds live around Skerrow. Some come only at night, at sunrise and sunset, at low tide or in the rain, and the deep water needs a boat. The journal keeps count and says where to look next. Fish goes into the larder, and cooks well.
+
+Press L for a lantern in your hand. With it lit, Q goes on to lights that you can set down with E: a torch for one piece of wood, a lantern that hangs on a wall or a tree or stands on a floor, a lamp post, and a fire bowl. They come on by themselves at dusk. Look at one of yours with your lantern in hand to take it down again, and you get back what it was made of. Lamps already stand at the landing stage and the quay, the mill's door lamps burn once it is mended, and the posts along the causeway once the great light turns. Candles stand on the tables of your own houses, and the cycle has a lamp.
 
 You are not alone. Juno waves at you when you land. Walk up to her and she comes along: she measures and fells trees, carries logs, pulls down vines, twists rope and hammers on whatever you have begun, so it goes up faster with two. In the garden and the field she waters and picks, and she sows what you leave empty for a while. She brings in the eggs and milks the cow. Look at her and press E to ask her to wait or to come along. Press C to see the island through her eyes, while Tam, the other one, works on beside you. She sails with you too, and fishes beside you when you cast a line. Their names are set in one place, `NAMES` in `src/game/crew.ts`.
 

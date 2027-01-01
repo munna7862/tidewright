@@ -150,6 +150,12 @@ export class GuestsModel {
     };
   }
 
+  /** Where the free hand of one of them is, or null before she has been drawn. */
+  hand(who: GuestName): THREE.Matrix4 | null {
+    const f = this.figures.get(who);
+    return f?.mesh.visible ? f.left : null;
+  }
+
   /** `near` says whether they will soon be met. */
   update(dt: number, guests: Guests, eye: THREE.Vector3, near: boolean, ground: (x: number, z: number) => number): void {
     if (near || guests.out) this.prepare();
