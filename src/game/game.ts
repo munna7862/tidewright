@@ -585,7 +585,7 @@ export class Game {
       return deed && (deed.label === 'Step ashore' || Math.abs(boat.speed) < 0.25) ? deed : null;
     }
     const { cycle } = this;
-    if (cycle.state.riding) return Math.abs(cycle.speed) < 1.2 && this.sinceRide > 0.5 ? { id: 'off', x: 0, y: 0, z: 0, near: 0, label: 'Get off the cycle', act: () => this.mount(false) } : null;
+    if (cycle.state.riding) return Math.abs(cycle.speed) < 3 && this.sinceRide > 0.5 ? { id: 'off', x: 0, y: 0, z: 0, near: 0, label: 'Get off the cycle', act: () => this.mount(false) } : null;
     const eye = this.engine.camera.position;
     const look = new THREE.Vector3(0, 0, -1).applyQuaternion(this.engine.camera.quaternion);
     if (this.homestead.pegging) return this.homestead.pegDeed;
