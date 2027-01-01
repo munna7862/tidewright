@@ -115,6 +115,7 @@ export class Homestead {
       }
       if (state.axe) this.once('late', 'New trees grow on Skerrow. Coconut palms lean over the beaches, and bamboo, bananas and mangoes stand a short walk east of Landing Bay.');
     }
+    if (state.axe) this.once('streams', 'Water runs from the hills now. A stream comes down to the sea west of Landing Bay. Follow it up from the path to the mill, and you will hear it fall.');
     this.farm = new Farm({
       homes: this.homes, works: this.works, labour: (id, dt, seconds, tool) => this.labour(id, dt, seconds, tool), say: (t, good) => this.say(t, good), once: (k, t) => this.once(k, t),
     }, state.farm);
@@ -127,7 +128,7 @@ export class Homestead {
   }
 
   /** Tells it about the land. Until then no house can be begun. */
-  survey(height: Plot['height'], path: Plot['path']): void {
+  survey(height: Plot['height'], path: Plot['path'], stream?: Plot['stream']): void {
     this.woods.ground = height;
     this.grove.settle(height);
     const { rocks } = this.woods;
@@ -135,7 +136,7 @@ export class Homestead {
     const from = { x: Infinity, z: 0 };
     const near: [number, number, number][] = [];
     this.plot = {
-      height, path,
+      height, path, stream: stream ?? (() => Infinity),
       blocked: (x, z, room) => {
         let tree = false;
         this.woods.near(x, z, 1.2 + room, (t, d) => {

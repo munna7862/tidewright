@@ -1,4 +1,5 @@
 import { HALF, place } from '../world/layout.ts';
+import type { Spot } from '../world/streams.ts';
 import { newLight, NOTCHES, type LightState } from './light.ts';
 import { newDial, REACH, type DialState } from './dial.ts';
 import { BUILT_BOATS, newBoat, type BoatState, type BuiltBoat } from './boat.ts';
@@ -6,7 +7,7 @@ import { MOORED, newLock, type LockState } from './lock.ts';
 import { newCrew, type CrewState } from './crew.ts';
 import { FISH, FISH_KINDS, type AnglingState } from './angling.ts';
 import { CROP_KINDS, BEDS, DISHES, emptyLarder, WATERING, type Crop, type FarmState } from './farm.ts';
-import { KINDS, PLANS, type HomeState } from './homes.ts';
+import { KINDS, plan, PLANS, type HomeState } from './homes.ts';
 import { MOST_HOMES, type HomesteadState } from './homestead.ts';
 import { DAMP, MOST_PLANTED, type GroveState } from './grove.ts';
 import { TREE_KINDS } from './woods.ts';
@@ -39,6 +40,8 @@ export interface Save {
   beam: boolean;
   mill: MillState;
   homestead: HomesteadState;
+  /** Ground that was built on or planted before the streams came, which they leave alone. */
+  kept: Spot[];
   crew: CrewState;
 }
 
@@ -135,6 +138,18 @@ function readCrew(v: unknown): CrewState {
   };
 }
 
+/** What stood on the island before there were streams. */
+function readKept(v: unknown, home: HomesteadState): Spot[] {
+  if (Array.isArray(v)) {
+    return array(v, 400).map(record).map((k) => ({ x: number(k.x, -HALF, HALF, NaN), z: number(k.z, -HALF, HALF, NaN), r: number(k.r, 0, 40, 4) })).filter((k) => !Number.isNaN(k.x + k.z));
+  }
+  const round = (n: number): number => Math.round(n * 10) / 10;
+  return [
+    ...[...home.homes, ...home.works].map((h) => ({ x: round(h.x), z: round(h.z), r: round(Math.hypot(plan(h).w, plan(h).d) + 2) })),
+    ...(home.grove?.trees ?? []).map((t) => ({ x: round(t.x), z: round(t.z), r: 1.5 })),
+  ];
+}
+
 /** Reads a save that may be old, damaged or edited by hand. Returns null if it is not one at all. */
 export function readSave(text: string | null): Save | null {
   if (!text) return null;
@@ -181,13 +196,15 @@ export function readSave(text: string | null): Save | null {
   const light: LightState = {
     ...placed, lit, notch, wound: number(l.wound, 0, 1, 0), mended: l.mended === true && lit && placed.panel && NOTCHES[notch] === 10,
   };
+  const homestead = readHomestead(raw.homestead);
   return {
     version: 1,
     found: THINGS.filter((t) => used[t] || bag.includes(t)),
     bag,
     light,
     beam: raw.beam === true,
-    homestead: readHomestead(raw.homestead),
+    homestead,
+    kept: readKept(raw.kept, homestead),
     crew: readCrew(raw.crew),
     dial: { hand: number(d.hand, -REACH, REACH, newDial().hand), mended: d.mended === true },
     boat: afloat ? { x: b.x!, z: b.z!, turn: b.turn!, aboard: b.aboard === true && mine === 0, known: b.known === true } : newBoat(),

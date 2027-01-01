@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { resample } from '../src/core/spline.ts';
-import { CAUSEWAY, HALF, LOCK, PADS, PATHS, PLACES, TARN, WORLD_SIZE } from '../src/world/layout.ts';
+import { CAUSEWAY, HALF, LOCK, PADS, PATHS, PLACES, TARN, WORLD_SIZE, STREAMS } from '../src/world/layout.ts';
 import { Ground, buildTerrain } from '../src/world/terrain.ts';
 
 const terrain = buildTerrain();
@@ -16,7 +16,10 @@ test('the same seed always makes the same island', () => {
   assert.deepEqual(a.mask, b.mask);
   // A fixed print of the ground: a different one here means a different island for someone.
   // Changing the island on purpose changes this line.
-  assert.equal(createHash('sha256').update(new Uint8Array(a.height.buffer)).digest('hex').slice(0, 16), '90dc85302a0a7d4d');
+  assert.equal(createHash('sha256').update(new Uint8Array(a.height.buffer)).digest('hex').slice(0, 16), '0c40db400d14426a');
+  // Without the streams it is still the island that the oldest saves were made on.
+  const dry = buildTerrain({ ...small, kept: STREAMS.map((s) => ({ x: s.points[3]![0], z: s.points[3]![1], r: 1 })) });
+  assert.equal(createHash('sha256').update(new Uint8Array(dry.height.buffer)).digest('hex').slice(0, 16), '90dc85302a0a7d4d');
 });
 
 test('every height is a real number and the edge of the world is deep water', () => {

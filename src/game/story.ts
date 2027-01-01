@@ -99,7 +99,11 @@ export class Story {
   private wind = 0;
   private weak = 0;
 
-  constructor(save: Save | null) {
+  /** Streams that do not run in this game. */
+  private readonly dry: ReadonlySet<string>;
+
+  constructor(save: Save | null, dry: readonly string[] = []) {
+    this.dry = new Set(dry);
     this.mill = new Mill(save?.mill);
     this.light = new Light(save?.light);
     this.lock = new Lock(save?.lock);
@@ -170,6 +174,7 @@ export class Story {
     if (gate) this.say(`The ${gate.which} gates ${gate.open ? 'stand wide open' : 'are shut'}.${gate.open && gate.which === 'upper' && this.lock.state.barge < LOCK.upperGate ? ' Now the barge can be hauled in.' : ''}`);
     if (home) this.say('The barge comes to rest against the quay. Harrow Lock is open to boats again.', true, true);
     for (const p of PLACES) {
+      if (p.stream && this.dry.has(p.stream)) continue;
       if (this.places.has(p.id) || Math.hypot(x - p.x, z - p.z) > p.radius) continue;
       this.places.add(p.id);
       this.arrived = p.name;

@@ -1,6 +1,7 @@
 import { clamp, smoothstep, wrapAngle } from '../core/math.ts';
+import { nearestOnLine } from '../core/spline.ts';
 import { RIVER_HALF_WIDTH, TARN } from './layout.ts';
-import type { Ground } from './terrain.ts';
+import type { Ground, River } from './terrain.ts';
 
 /** Half the width of the drawn river, a little more than its bed so the banks hide its edge. */
 export const RIBBON = RIVER_HALF_WIDTH + 5;
@@ -18,14 +19,49 @@ export function riverSurface(level: number, bed: number, sea: number): number {
   return own * level + (1 - own) * Math.min(level, Math.max(bed + 0.22, sea - 0.04));
 }
 
-/** Level of the tarn or the river at a spot, or -Infinity. */
+/** Metres from the nearest stream's edge; below zero is in its bed. */
+export function toStream(ground: Ground, x: number, z: number): number {
+  let best = Infinity;
+  for (const s of ground.terrain.streams) {
+    const [x0, x1, z0, z1] = boxOf(s);
+    if (x < x0 - 60 || x > x1 + 60 || z < z0 - 60 || z > z1 + 60) continue;
+    best = Math.min(best, nearestOnLine(s.points, x, z).dist - s.half);
+  }
+  return best;
+}
+
+/** Level of the tarn, the river or a stream at a spot, or -Infinity. */
 export function freshWaterAt(ground: Ground, x: number, z: number, sea: number): number {
   const tx = x - TARN.x;
   const tz = z - TARN.z;
   const r = Math.hypot(tx, tz);
   if (r < TARN.radius - 6 || (r < TARN.radius + 18 && r < tarnReach(ground, tx, tz))) return TARN.level;
-  const { points, levels } = ground.terrain.river;
-  let best = RIBBON * RIBBON;
+  const river = alongLine(ground, ground.terrain.river, RIBBON, x, z, sea);
+  if (river > -Infinity) return river;
+  for (const s of ground.terrain.streams) {
+    const level = alongLine(ground, s, s.half + 8, x, z, sea);
+    if (level > -Infinity) return level;
+  }
+  return -Infinity;
+}
+
+/** The boxes round each course, so that most of the island is ruled out at once. */
+const boxes = new WeakMap<River, readonly [number, number, number, number]>();
+function boxOf(line: River): readonly [number, number, number, number] {
+  let b = boxes.get(line);
+  if (!b) {
+    const [xs, zs] = [line.points.map((p) => p[0]), line.points.map((p) => p[1])];
+    boxes.set(line, b = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)]);
+  }
+  return b;
+}
+
+/** Level of one water at a spot no further than `reach` from its middle, or -Infinity. */
+function alongLine(ground: Ground, line: River, reach: number, x: number, z: number, sea: number): number {
+  const [x0, x1, z0, z1] = boxOf(line);
+  if (x < x0 - reach || x > x1 + reach || z < z0 - reach || z > z1 + reach) return -Infinity;
+  const { points, levels } = line;
+  let best = reach * reach;
   let found = -Infinity;
   for (let i = 0; i < points.length - 1; i++) {
     const [ax, az] = points[i]!;
@@ -37,6 +73,10 @@ export function freshWaterAt(ground: Ground, x: number, z: number, sea: number):
     const d = (ax + dx * t - x) ** 2 + (az + dz * t - z) ** 2;
     if (d >= best) continue;
     best = d;
+    if (line.widths && d > (line.widths[i]! + (line.widths[i + 1]! - line.widths[i]!) * t) ** 2) {
+      found = -Infinity;
+      continue;
+    }
     const at = (k: number): number => riverSurface(levels[k]!, ground.height(...points[k]!), sea);
     found = at(i) + (at(i + 1) - at(i)) * t;
   }

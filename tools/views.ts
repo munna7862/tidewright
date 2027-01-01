@@ -155,4 +155,13 @@ export const VIEWS: Record<string, Shot> = {
   'rod-fight': { x: 40, z: 684, up: 1.65, yaw: 3.4, pitch: -0.12, hours: 18.6, rod: { phase: 'fight', t: 3, tension: 0.7, float: [43, 696] } },
   'rod-catch': { x: 40, z: 684, up: 1.65, yaw: 3.4, pitch: -0.02, hours: 9.5, rod: { phase: 'landed', t: 1.6, fish: { kind: 'mackerel', kg: 0.7 }, float: [43, 696] } },
   'rod-juno': { x: 41.5, z: 687, at: [37.9, 4.1, 685.9], up: 1.8, hours: 17.5, rod: { phase: 'idle', t: 0, mate: { x: 37.6, z: 685.5, yaw: 3.3, float: [38, 700], fish: { kind: 'bass', kg: 1.8 } } } },
+  'kettle': { x: -119, z: 490, at: [-128, 24, 464], up: 1.7, hours: 10.5 },
+  'kettle-top': { x: -138, z: 446, at: [-124, 20, 485], up: 2.4, hours: 16 },
+  'long-fall': { x: 174, z: -176, at: [200, 96, -219], up: 1.7, hours: 13.5 },
+  'long-fall-far': { x: 92, z: -76, at: [200, 92, -219], up: 1.7, hours: 15.5 },
+  'long-fall-foot': { x: 187, z: -207, at: [199, 92, -218], up: 1.7, hours: 12 },
+  'beck': { x: -114, z: 560, at: [-121, 14, 528], up: 1.7, hours: 9 },
+  'beck-path': { x: -100, z: 592, at: [-116, 5, 581], up: 1.7, hours: 17 },
+  'beck-mouth': { x: -100, z: 690, at: [-122, 1, 672], up: 2.2, hours: 11 },
+  'harrow-bed': { x: 356, z: 200, at: [372, 33, 236], up: 1.7, hours: 11 },
 };
